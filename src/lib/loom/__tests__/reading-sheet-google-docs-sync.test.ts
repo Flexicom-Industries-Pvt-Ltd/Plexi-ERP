@@ -3,6 +3,9 @@ import {
   serializeLoomReadingPayload,
   reconcileServerLoomReadings,
   getLoomEntryKey,
+  buildEntrySerializationMap,
+  extractChangedEntriesForSave,
+  getNormalizedShiftCandidates,
 } from "../reading-sheet-google-docs-sync";
 import { LoomReadingEntryItem } from "../loom-reading-types";
 
@@ -166,6 +169,45 @@ describe("Loom Reading Sheet Google Docs-Style Realtime Sync", () => {
 
       const merged = reconcileServerLoomReadings(local, remote, null);
       expect(merged[0].photoUrl).toBeNull();
+    });
+  });
+
+  describe("extractChangedEntriesForSave & buildEntrySerializationMap", () => {
+    it("extracts only modified or newly added split rows for compact auto-save payloads", () => {
+      const initialEntries = [baseEntry(1, 1), baseEntry(2, 1), baseEntry(3, 1)];
+      const baseline = buildEntrySerializationMap(initialEntries);
+
+      const editedEntries = [
+        baseEntry(1, 1),
+        { ...baseEntry(2, 1), r3Reading: 1650 },
+        baseEntry(3, 1),
+        baseEntry(2, 2),
+      ];
+
+      const changed = extractChangedEntriesForSave(editedEntries, baseline);
+      expect(changed.map((e) => `${e.loomNumber}_${e.rowSequence}`)).toEqual(["2_1", "2_2"]);
+    });
+
+    it("ignores pure whitespace differences that normalize cleanly", () => {
+      const initialEntries = [baseEntry(1, 1)];
+      const baseline = buildEntrySerializationMap(initialEntries);
+      const unchangedWithSpaces = [{ ...baseEntry(1, 1), remarks: "  Good " }];
+
+      expect(extractChangedEntriesForSave(unchangedWithSpaces, baseline)).toHaveLength(0);
+    });
+  });
+
+  describe("getNormalizedShiftCandidates", () => {
+    it("resolves Shift A (Day) and Shift B (Night) aliases cleanly", () => {
+      const dayCandidates = getNormalizedShiftCandidates("Shift A (Day)");
+      expect(dayCandidates).toContain("DAY");
+      expect(dayCandidates).toContain("Day Shift");
+      expect(dayCandidates).toContain("Shift A (Day)");
+
+      const nightCandidates = getNormalizedShiftCandidates("Shift B (Night)");
+      expect(nightCandidates).toContain("NIGHT");
+      expect(nightCandidates).toContain("Night Shift");
+      expect(nightCandidates).toContain("Shift B (Night)");
     });
   });
 });
