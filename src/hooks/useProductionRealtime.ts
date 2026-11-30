@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, useCallback } from "react";
+import { useEffect, useRef, useState, useCallback, useMemo } from "react";
 import { ProductionSyncEvent, ProductionSyncUser } from "@/lib/realtime/production-bus";
 
 interface UseProductionRealtimeOptions {
@@ -89,6 +89,10 @@ export function useProductionRealtime({
   const lastLocalSaveTimestampRef = useRef<number>(0);
   const onSyncRef = useRef(onSync);
   onSyncRef.current = onSync;
+  const activeUserRef = useRef(activeUser);
+  activeUserRef.current = activeUser;
+  const currentUserRef = useRef(currentUser);
+  currentUserRef.current = currentUser;
 
   const markLocalEdit = useCallback(() => {
     lastLocalSaveTimestampRef.current = Date.now();
@@ -277,9 +281,9 @@ export function useProductionRealtime({
         shift: params?.shift || shift,
         metadata: params?.metadata,
         user: {
-          name: activeUser.name || currentUser?.name || "Operator",
-          email: activeUser.email || currentUser?.email || undefined,
-          role: activeUser.role || currentUser?.role || "Staff",
+          name: activeUserRef.current.name || currentUserRef.current?.name || "Operator",
+          email: activeUserRef.current.email || currentUserRef.current?.email || undefined,
+          role: activeUserRef.current.role || currentUserRef.current?.role || "Staff",
         },
         timestamp: eventTimestamp,
       };
@@ -313,17 +317,20 @@ export function useProductionRealtime({
         console.warn("Failed to notify server of production sync event", err);
       }
     },
-    [mod, sheet, date, shift, activeUser, currentUser]
+    [mod, sheet, date, shift]
   );
 
-  return {
-    isConnected,
-    clientId: clientIdRef.current,
-    lastUpdatedBy,
-    lastUpdatedAt,
-    lastAction,
-    isSelfUpdate,
-    broadcastSync,
-    markLocalEdit,
-  };
+  return useMemo(
+    () => ({
+      isConnected,
+      clientId: clientIdRef.current,
+      lastUpdatedBy,
+      lastUpdatedAt,
+      lastAction,
+      isSelfUpdate,
+      broadcastSync,
+      markLocalEdit,
+    }),
+    [isConnected, lastUpdatedBy, lastUpdatedAt, lastAction, isSelfUpdate, broadcastSync, markLocalEdit]
+  );
 }
