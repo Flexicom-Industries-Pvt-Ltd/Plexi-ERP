@@ -14,6 +14,36 @@ export function getLoomEntryKey(loomNumber: number, rowSequence: number = 1): st
   return `${loomNumber}_${rowSequence || 1}`;
 }
 
+export function getNormalizedShiftCandidates(shiftName: string): string[] {
+  const clean = (shiftName || "").trim();
+  const upper = clean.toUpperCase();
+  const candidates = new Set<string>([clean, upper, clean.toLowerCase()]);
+
+  if (
+    upper === "DAY" ||
+    upper === "DAY SHIFT" ||
+    upper === "SHIFT A" ||
+    upper === "SHIFT A (DAY)" ||
+    upper.includes("(DAY)")
+  ) {
+    ["DAY", "Day Shift", "Day", "Shift A", "Shift A (Day)", "DAY SHIFT", "SHIFT A (DAY)"].forEach((c) =>
+      candidates.add(c)
+    );
+  } else if (
+    upper === "NIGHT" ||
+    upper === "NIGHT SHIFT" ||
+    upper === "SHIFT B" ||
+    upper === "SHIFT B (NIGHT)" ||
+    upper.includes("(NIGHT)")
+  ) {
+    ["NIGHT", "Night Shift", "Night", "Shift B", "Shift B (Night)", "NIGHT SHIFT", "SHIFT B (NIGHT)"].forEach((c) =>
+      candidates.add(c)
+    );
+  }
+
+  return Array.from(candidates).filter(Boolean);
+}
+
 export interface LoomReadingSheetMetadata {
   preparedBy?: string;
   checkedBy?: string;
@@ -24,6 +54,96 @@ export interface LoomReadingSheetMetadata {
   shiftHours?: number;
   timeSlots?: string[];
   initialTimeSlot?: string;
+}
+
+export function normalizeEntryForSerialization(e: LoomReadingEntryItem) {
+  return {
+    loomNumber: e.loomNumber,
+    rowSequence: e.rowSequence || 1,
+    operatorName: e.operatorName ? e.operatorName.trim() : null,
+    size: e.size ? e.size.trim() : null,
+    denier: e.denier ? e.denier.trim() : null,
+    qualityType: e.qualityType ? e.qualityType.trim() : null,
+    initialReading:
+      e.initialReading !== null && e.initialReading !== undefined && !isNaN(Number(e.initialReading))
+        ? Number(e.initialReading)
+        : null,
+    r1Reading:
+      e.r1Reading !== null && e.r1Reading !== undefined && !isNaN(Number(e.r1Reading))
+        ? Number(e.r1Reading)
+        : null,
+    r2Reading:
+      e.r2Reading !== null && e.r2Reading !== undefined && !isNaN(Number(e.r2Reading))
+        ? Number(e.r2Reading)
+        : null,
+    r3Reading:
+      e.r3Reading !== null && e.r3Reading !== undefined && !isNaN(Number(e.r3Reading))
+        ? Number(e.r3Reading)
+        : null,
+    r4Reading:
+      e.r4Reading !== null && e.r4Reading !== undefined && !isNaN(Number(e.r4Reading))
+        ? Number(e.r4Reading)
+        : null,
+    r5Reading:
+      e.r5Reading !== null && e.r5Reading !== undefined && !isNaN(Number(e.r5Reading))
+        ? Number(e.r5Reading)
+        : null,
+    r6Reading:
+      e.r6Reading !== null && e.r6Reading !== undefined && !isNaN(Number(e.r6Reading))
+        ? Number(e.r6Reading)
+        : null,
+    breakdownReason: e.breakdownReason || null,
+    breakdownMinutes: Number(e.breakdownMinutes) || 0,
+    changeoverTargetQuality: e.changeoverTargetQuality || null,
+    status: e.status || "RUNNING",
+    remarks: e.remarks ? e.remarks.trim() : null,
+    photoUrl: e.photoUrl || null,
+    intervalPhotos: e.intervalPhotos || null,
+  };
+}
+
+export function serializeSheetMetadata(
+  date: string,
+  shiftName: string,
+  metadata?: LoomReadingSheetMetadata
+): string {
+  return JSON.stringify({
+    date,
+    shiftName,
+    preparedBy: (metadata?.preparedBy || "").trim(),
+    checkedBy: (metadata?.checkedBy || "").trim(),
+    approvedBy: (metadata?.approvedBy || "").trim(),
+    totalWastageKg: parseFloat(String(metadata?.totalWastageKg || 0)) || 0,
+    remarks: (metadata?.remarks || "").trim(),
+    status: (metadata?.status || "DRAFT").trim(),
+  });
+}
+
+export function buildEntrySerializationMap(entries: LoomReadingEntryItem[]): Map<string, string> {
+  const map = new Map<string, string>();
+  for (const e of entries) {
+    map.set(
+      getLoomEntryKey(e.loomNumber, e.rowSequence),
+      JSON.stringify(normalizeEntryForSerialization(e))
+    );
+  }
+  return map;
+}
+
+export function extractChangedEntriesForSave(
+  entries: LoomReadingEntryItem[],
+  savedMap: Map<string, string>
+): LoomReadingEntryItem[] {
+  if (savedMap.size === 0) return entries;
+  const changed: LoomReadingEntryItem[] = [];
+  for (const e of entries) {
+    const key = getLoomEntryKey(e.loomNumber, e.rowSequence);
+    const currentHash = JSON.stringify(normalizeEntryForSerialization(e));
+    if (savedMap.get(key) !== currentHash) {
+      changed.push(e);
+    }
+  }
+  return changed;
 }
 
 /**
@@ -50,28 +170,7 @@ export function serializeLoomReadingPayload(
     totalWastageKg: parseFloat(String(metadata?.totalWastageKg || 0)) || 0,
     remarks: (metadata?.remarks || "").trim(),
     status: (metadata?.status || "DRAFT").trim(),
-    entries: sortedEntries.map((e) => ({
-      loomNumber: e.loomNumber,
-      rowSequence: e.rowSequence || 1,
-      operatorName: e.operatorName ? e.operatorName.trim() : null,
-      size: e.size ? e.size.trim() : null,
-      denier: e.denier ? e.denier.trim() : null,
-      qualityType: e.qualityType ? e.qualityType.trim() : null,
-      initialReading: e.initialReading !== null && e.initialReading !== undefined && !isNaN(Number(e.initialReading)) ? Number(e.initialReading) : null,
-      r1Reading: e.r1Reading !== null && e.r1Reading !== undefined && !isNaN(Number(e.r1Reading)) ? Number(e.r1Reading) : null,
-      r2Reading: e.r2Reading !== null && e.r2Reading !== undefined && !isNaN(Number(e.r2Reading)) ? Number(e.r2Reading) : null,
-      r3Reading: e.r3Reading !== null && e.r3Reading !== undefined && !isNaN(Number(e.r3Reading)) ? Number(e.r3Reading) : null,
-      r4Reading: e.r4Reading !== null && e.r4Reading !== undefined && !isNaN(Number(e.r4Reading)) ? Number(e.r4Reading) : null,
-      r5Reading: e.r5Reading !== null && e.r5Reading !== undefined && !isNaN(Number(e.r5Reading)) ? Number(e.r5Reading) : null,
-      r6Reading: e.r6Reading !== null && e.r6Reading !== undefined && !isNaN(Number(e.r6Reading)) ? Number(e.r6Reading) : null,
-      breakdownReason: e.breakdownReason || null,
-      breakdownMinutes: Number(e.breakdownMinutes) || 0,
-      changeoverTargetQuality: e.changeoverTargetQuality || null,
-      status: e.status || "RUNNING",
-      remarks: e.remarks ? e.remarks.trim() : null,
-      photoUrl: e.photoUrl || null,
-      intervalPhotos: e.intervalPhotos || null,
-    })),
+    entries: sortedEntries.map(normalizeEntryForSerialization),
   });
 }
 
