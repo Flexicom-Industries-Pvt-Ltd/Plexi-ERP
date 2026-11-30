@@ -43,6 +43,8 @@ import {
   serializeLoomReadingPayload,
   reconcileServerLoomReadings,
   getLoomEntryKey,
+  buildEntrySerializationMap,
+  extractChangedEntriesForSave,
   ActiveFocusedCell,
 } from "@/lib/loom/reading-sheet-google-docs-sync";
 import {
@@ -138,8 +140,10 @@ export function LoomReadingSheetSection() {
   const [loading, setLoading] = useState<boolean>(true);
   const [saving, setSaving] = useState<boolean>(false);
   const [autoSaving, setAutoSaving] = useState<boolean>(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [lastAutoSavedAt, setLastAutoSavedAt] = useState<Date | null>(null);
   const lastSavedPayloadRef = useRef<string>("");
+  const savedEntriesMapRef = useRef<Map<string, string>>(new Map());
   const latestPayloadRef = useRef<any>(null);
   const isInitialMountRef = useRef<boolean>(true);
   const lastUserEditTimeRef = useRef<number>(0);
@@ -245,8 +249,11 @@ export function LoomReadingSheetSection() {
     setTimeout(() => setNotification(null), 4000);
   };
 
-  // Persist selected date & shift to localStorage
+  const flushUnsavedChangesRef = useRef<(() => void) | null>(null);
+
+  // Persist selected date & shift to localStorage (flushing dirty edits first)
   const handleDateChange = (newDate: string) => {
+    flushUnsavedChangesRef.current?.();
     setSelectedDate(newDate);
     if (typeof window !== "undefined") {
       localStorage.setItem("loom_reading_selected_date", newDate);
@@ -254,6 +261,7 @@ export function LoomReadingSheetSection() {
   };
 
   const handleShiftChange = (newShift: string) => {
+    flushUnsavedChangesRef.current?.();
     setSelectedShift(newShift);
     if (typeof window !== "undefined") {
       localStorage.setItem("loom_reading_selected_shift", newShift);
@@ -341,6 +349,8 @@ export function LoomReadingSheetSection() {
           computedEntries,
           metadata
         );
+        savedEntriesMapRef.current = buildEntrySerializationMap(computedEntries);
+        setSaveError(null);
         isInitialMountRef.current = false;
       } else {
         if (!hasUnsavedLocalEditsRef.current) {
@@ -369,6 +379,7 @@ export function LoomReadingSheetSection() {
               reconciled,
               metadata
             );
+            savedEntriesMapRef.current = buildEntrySerializationMap(reconciled);
           }
 
           return reconciled;
@@ -419,10 +430,38 @@ export function LoomReadingSheetSection() {
     },
   });
 
+  const realtimeClientIdRef = useRef(realtime.clientId);
+  realtimeClientIdRef.current = realtime.clientId;
+  const broadcastSyncRef = useRef(realtime.broadcastSync);
+  broadcastSyncRef.current = realtime.broadcastSync;
+
   // Immediate or debounced auto-save function with in-flight queuing
   const isSavingRef = useRef(false);
   const pendingSaveRef = useRef<string | null>(null);
   const triggerAutoSaveRef = useRef<((isImmediate?: boolean, keepalive?: boolean) => Promise<void>) | null>(null);
+
+  const buildCompactSaveBody = useCallback((currentPayload: any) => {
+    const deletedEntries = Array.from(deletedEntriesRef.current).map((k) => {
+      const [loomNum, rowSeq] = k.split("_").map(Number);
+      return { loomNumber: loomNum, rowSequence: rowSeq };
+    });
+
+    const changedEntries = extractChangedEntriesForSave(
+      currentPayload.entries || [],
+      savedEntriesMapRef.current
+    );
+
+    return {
+      ...currentPayload,
+      entries: changedEntries.map((e: any) => ({
+        ...e,
+        photoUrl: e.photoUrl || null,
+      })),
+      incremental: savedEntriesMapRef.current.size > 0,
+      clientId: realtimeClientIdRef.current,
+      deletedEntries,
+    };
+  }, []);
 
   const triggerAutoSave = useCallback(async (isImmediate: boolean = false, keepalive: boolean = false) => {
     if (!latestPayloadRef.current || isInitialMountRef.current) return;
@@ -446,37 +485,44 @@ export function LoomReadingSheetSection() {
     }
 
     try {
-      const deletedEntries = Array.from(deletedEntriesRef.current).map((k) => {
-        const [loomNum, rowSeq] = k.split("_").map(Number);
-        return { loomNumber: loomNum, rowSequence: rowSeq };
-      });
-
-      const bodyPayload = {
-        ...currentPayload,
-        entries: (currentPayload.entries || []).map((e: any) => ({
-          ...e,
-          photoUrl: e.photoUrl || null,
-        })),
-        clientId: realtime.clientId,
-        deletedEntries,
-      };
+      const bodyPayload = buildCompactSaveBody(currentPayload);
+      const bodyJson = JSON.stringify(bodyPayload);
 
       const res = await fetch("/api/production/loom/reading-sheet", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(bodyPayload),
-        keepalive,
+        body: bodyJson,
+        keepalive: keepalive && bodyJson.length <= 60000,
       });
 
       if (res.ok) {
         lastSavedPayloadRef.current = serialized;
+        savedEntriesMapRef.current = buildEntrySerializationMap(currentPayload.entries || []);
         hasUnsavedLocalEditsRef.current = false;
         deletedEntriesRef.current.clear();
+        setSaveError(null);
         setLastAutoSavedAt(new Date());
-        realtime.broadcastSync({ action: "SAVE", date: selectedDate, shift: selectedShift });
+        broadcastSyncRef.current?.({
+          action: "SAVE",
+          date: currentPayload.date,
+          shift: currentPayload.shiftName,
+        });
+      } else {
+        let errMessage = `Auto-save failed (HTTP ${res.status})`;
+        try {
+          const errJson = await res.json();
+          if (errJson?.error) errMessage = errJson.error;
+        } catch {
+          // ignore non-JSON error body
+        }
+        console.error("Auto-save HTTP error:", res.status, errMessage);
+        setSaveError(errMessage);
+        showNotification(errMessage, "error");
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error("Auto-save error:", err);
+      const errMessage = err?.message || "Network error while auto-saving";
+      setSaveError(errMessage);
     } finally {
       isSavingRef.current = false;
       if (!isImmediate) {
@@ -487,11 +533,48 @@ export function LoomReadingSheetSection() {
         triggerAutoSaveRef.current?.(false);
       }
     }
-  }, [realtime, selectedDate, selectedShift]);
+  }, [buildCompactSaveBody]);
 
   useEffect(() => {
     triggerAutoSaveRef.current = triggerAutoSave;
   }, [triggerAutoSave]);
+
+  const flushUnsavedChanges = useCallback(() => {
+    if (!latestPayloadRef.current || isInitialMountRef.current) return;
+    const currentPayload = latestPayloadRef.current;
+    const serialized = serializeLoomReadingPayload(
+      currentPayload.date,
+      currentPayload.shiftName,
+      currentPayload.entries || [],
+      currentPayload
+    );
+    if (serialized === lastSavedPayloadRef.current && deletedEntriesRef.current.size === 0) {
+      return;
+    }
+
+    const bodyPayload = buildCompactSaveBody(currentPayload);
+    const bodyJson = JSON.stringify(bodyPayload);
+
+    fetch("/api/production/loom/reading-sheet", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: bodyJson,
+      keepalive: bodyJson.length <= 60000,
+    })
+      .then((res) => {
+        if (res.ok) {
+          lastSavedPayloadRef.current = serialized;
+          savedEntriesMapRef.current = buildEntrySerializationMap(currentPayload.entries || []);
+          hasUnsavedLocalEditsRef.current = false;
+          deletedEntriesRef.current.clear();
+        }
+      })
+      .catch(() => {});
+  }, [buildCompactSaveBody]);
+
+  useEffect(() => {
+    flushUnsavedChangesRef.current = flushUnsavedChanges;
+  }, [flushUnsavedChanges]);
 
   const setFocusedCell = useCallback((loomNumber: number, rowSequence: number, field: string) => {
     activeFocusedCellRef.current = { loomNumber, rowSequence, field };
@@ -499,8 +582,8 @@ export function LoomReadingSheetSection() {
 
   const clearFocusedCell = useCallback(() => {
     activeFocusedCellRef.current = null;
-    triggerAutoSave(true);
-  }, [triggerAutoSave]);
+    triggerAutoSaveRef.current?.(true);
+  }, []);
 
   // Sync latestPayloadRef and flush immediately for dropdown/changeover events or debounce (350ms) for typing
   useEffect(() => {
@@ -557,43 +640,26 @@ export function LoomReadingSheetSection() {
     triggerAutoSave,
   ]);
 
-  // Immediate flush on page reload, tab close, or navigation hide
+  // Immediate flush on page reload, tab close, navigation hide, or component unmount (SPA tab switch)
   useEffect(() => {
-    const handleUnloadOrHide = () => {
-      if (latestPayloadRef.current && !isInitialMountRef.current) {
-        const payloadToFlush = {
-          ...latestPayloadRef.current,
-          entries: (latestPayloadRef.current.entries || []).map((e: any) => ({
-            ...e,
-            photoUrl: e.photoUrl || null,
-          })),
-        };
-        const serialized = JSON.stringify(payloadToFlush);
-        if (serialized !== lastSavedPayloadRef.current) {
-          fetch("/api/production/loom/reading-sheet", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: serialized,
-            keepalive: true,
-          }).catch(() => {});
-          lastSavedPayloadRef.current = serialized;
-        }
-      }
-    };
-
-    window.addEventListener("beforeunload", handleUnloadOrHide);
-    window.addEventListener("pagehide", handleUnloadOrHide);
     const handleVisibility = () => {
       if (document.visibilityState === "hidden") {
-        handleUnloadOrHide();
+        flushUnsavedChangesRef.current?.();
       }
     };
+    const handlePageHideOrUnload = () => {
+      flushUnsavedChangesRef.current?.();
+    };
+
+    window.addEventListener("beforeunload", handlePageHideOrUnload);
+    window.addEventListener("pagehide", handlePageHideOrUnload);
     document.addEventListener("visibilitychange", handleVisibility);
 
     return () => {
-      window.removeEventListener("beforeunload", handleUnloadOrHide);
-      window.removeEventListener("pagehide", handleUnloadOrHide);
+      window.removeEventListener("beforeunload", handlePageHideOrUnload);
+      window.removeEventListener("pagehide", handlePageHideOrUnload);
       document.removeEventListener("visibilitychange", handleVisibility);
+      flushUnsavedChangesRef.current?.();
     };
   }, []);
 
@@ -796,8 +862,10 @@ export function LoomReadingSheetSection() {
         entries,
         payload
       );
+      savedEntriesMapRef.current = buildEntrySerializationMap(entries);
       hasUnsavedLocalEditsRef.current = false;
       deletedEntriesRef.current.clear();
+      setSaveError(null);
       setLastAutoSavedAt(new Date());
 
       realtime.broadcastSync({
@@ -1078,6 +1146,16 @@ export function LoomReadingSheetSection() {
                     <span className="h-2 w-2 rounded-full bg-amber-500 animate-ping shrink-0" />
                     <span>Auto-saving...</span>
                   </div>
+                ) : saveError ? (
+                  <button
+                    type="button"
+                    onClick={() => triggerAutoSave(false)}
+                    title={`${saveError} — click to retry saving`}
+                    className="inline-flex items-center justify-center gap-1.5 w-full text-xs text-rose-700 bg-rose-50 hover:bg-rose-100 px-2.5 py-1 rounded-xl border border-rose-300 font-semibold shadow-2xs whitespace-nowrap cursor-pointer transition-colors"
+                  >
+                    <AlertCircle className="h-3.5 w-3.5 text-rose-600 shrink-0" />
+                    <span>Save failed · Retry</span>
+                  </button>
                 ) : lastAutoSavedAt ? (
                   <div className="inline-flex items-center justify-center gap-1.5 w-full text-xs text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-xl border border-emerald-200 font-medium shadow-2xs whitespace-nowrap">
                     <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
@@ -1345,7 +1423,11 @@ export function LoomReadingSheetSection() {
             <input
               type="number"
               value={totalWastageKg}
-              onChange={(e) => setTotalWastageKg(e.target.value)}
+              onChange={(e) => {
+                hasUnsavedLocalEditsRef.current = true;
+                realtime.markLocalEdit();
+                setTotalWastageKg(e.target.value);
+              }}
               onBlur={() => triggerAutoSave(true)}
               className="w-20 px-2 py-0.5 text-base font-extrabold text-rose-700 font-mono bg-rose-50/50 border border-rose-200 rounded-lg outline-none focus:bg-white focus:border-rose-400"
               placeholder="0"
@@ -2345,7 +2427,11 @@ export function LoomReadingSheetSection() {
             <input
               type="text"
               value={preparedBy}
-              onChange={(e) => setPreparedBy(e.target.value)}
+              onChange={(e) => {
+                hasUnsavedLocalEditsRef.current = true;
+                realtime.markLocalEdit();
+                setPreparedBy(e.target.value);
+              }}
               onBlur={() => triggerAutoSave(true)}
               placeholder="e.g. Ravinder Kumar"
               className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg outline-none focus:bg-white focus:border-slate-800 transition-all font-medium"
@@ -2359,7 +2445,11 @@ export function LoomReadingSheetSection() {
             <input
               type="text"
               value={checkedBy}
-              onChange={(e) => setCheckedBy(e.target.value)}
+              onChange={(e) => {
+                hasUnsavedLocalEditsRef.current = true;
+                realtime.markLocalEdit();
+                setCheckedBy(e.target.value);
+              }}
               onBlur={() => triggerAutoSave(true)}
               placeholder="e.g. Suresh Sharma"
               className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg outline-none focus:bg-white focus:border-slate-800 transition-all font-medium"
@@ -2373,7 +2463,11 @@ export function LoomReadingSheetSection() {
             <input
               type="text"
               value={approvedBy}
-              onChange={(e) => setApprovedBy(e.target.value)}
+              onChange={(e) => {
+                hasUnsavedLocalEditsRef.current = true;
+                realtime.markLocalEdit();
+                setApprovedBy(e.target.value);
+              }}
               onBlur={() => triggerAutoSave(true)}
               placeholder="e.g. Plant Manager"
               className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg outline-none focus:bg-white focus:border-slate-800 transition-all font-medium"
@@ -3108,7 +3202,11 @@ export function LoomReadingSheetSection() {
               <input
                 type="text"
                 value={preparedBy}
-                onChange={(e) => setPreparedBy(e.target.value)}
+                onChange={(e) => {
+                hasUnsavedLocalEditsRef.current = true;
+                realtime.markLocalEdit();
+                setPreparedBy(e.target.value);
+              }}
                 onBlur={() => triggerAutoSave(true)}
                 placeholder="Loom Shed In-Charge"
                 className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg outline-none font-medium focus:bg-white"
@@ -3119,7 +3217,11 @@ export function LoomReadingSheetSection() {
               <input
                 type="text"
                 value={checkedBy}
-                onChange={(e) => setCheckedBy(e.target.value)}
+                onChange={(e) => {
+                hasUnsavedLocalEditsRef.current = true;
+                realtime.markLocalEdit();
+                setCheckedBy(e.target.value);
+              }}
                 onBlur={() => triggerAutoSave(true)}
                 placeholder="Shift Supervisor"
                 className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg outline-none font-medium focus:bg-white"
@@ -3130,7 +3232,11 @@ export function LoomReadingSheetSection() {
               <input
                 type="text"
                 value={approvedBy}
-                onChange={(e) => setApprovedBy(e.target.value)}
+                onChange={(e) => {
+                hasUnsavedLocalEditsRef.current = true;
+                realtime.markLocalEdit();
+                setApprovedBy(e.target.value);
+              }}
                 onBlur={() => triggerAutoSave(true)}
                 placeholder="Plant Manager"
                 className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg outline-none font-medium focus:bg-white"
