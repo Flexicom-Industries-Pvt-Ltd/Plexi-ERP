@@ -35,23 +35,24 @@ export async function logAudit(params: LogAuditParams) {
       console.warn("Could not retrieve headers for audit log", e);
     }
 
-    // Insert the log record in the background
-    // We don't await this so it doesn't block the request response
-    db.auditLog.create({
-      data: {
-        userId,
-        action: params.action,
-        module: params.module,
-        entityId: params.entityId,
-        oldValues: params.oldValues || null,
-        newValues: params.newValues || null,
-        ipAddress,
-        userAgent,
-        durationMs: params.durationMs,
-      },
-    }).catch((dbError) => {
-      console.error("[AuditLog DB Error]: Failed to save audit log", dbError);
-    });
+    // Persist the audit log so serverless invocations do not exit before writing
+    await db.auditLog
+      .create({
+        data: {
+          userId,
+          action: params.action,
+          module: params.module,
+          entityId: params.entityId,
+          oldValues: params.oldValues || null,
+          newValues: params.newValues || null,
+          ipAddress,
+          userAgent,
+          durationMs: params.durationMs,
+        },
+      })
+      .catch((dbError) => {
+        console.error("[AuditLog DB Error]: Failed to save audit log", dbError);
+      });
 
   } catch (error) {
     console.error("[AuditLog Error]: Failed to process audit log", error);
