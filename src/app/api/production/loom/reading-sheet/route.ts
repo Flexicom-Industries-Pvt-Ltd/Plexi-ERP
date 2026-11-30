@@ -579,8 +579,18 @@ export async function POST(request: NextRequest) {
         },
       });
 
-      // Non-destructive atomic row-level upserts per (sheetId, loomNumber, rowSequence)
-      // Preserves concurrent edits from other devices / operators
+      // Diff-based atomic row-level upserts per (sheetId, loomNumber, rowSequence)
+      // Avoids ~91 unnecessary DB writes on every 400ms auto-save keystroke
+      const existingSheetEntries = await db.loomReadingEntry.findMany({
+        where: { sheetId: savedSheet.id },
+      });
+      const existingEntryMap = new Map<string, (typeof existingSheetEntries)[number]>();
+      existingSheetEntries.forEach((ex) => {
+        existingEntryMap.set(`${ex.loomNumber}_${ex.rowSequence || 1}`, ex);
+      });
+
+      const changedUpsertOps: (() => Promise<any>)[] = [];
+
       for (const item of processedEntries) {
         const entryPayload = {
           operatorName: item.operatorName,
@@ -611,22 +621,58 @@ export async function POST(request: NextRequest) {
           intervalPhotos: (item.intervalPhotos as any) ?? Prisma.JsonNull,
         };
 
-        await db.loomReadingEntry.upsert({
-          where: {
-            sheetId_loomNumber_rowSequence: {
-              sheetId: savedSheet.id,
-              loomNumber: item.loomNumber,
-              rowSequence: item.rowSequence,
-            },
-          },
-          update: entryPayload,
-          create: {
-            sheetId: savedSheet.id,
-            loomNumber: item.loomNumber,
-            rowSequence: item.rowSequence,
-            ...entryPayload,
-          },
-        });
+        const existing = existingEntryMap.get(`${item.loomNumber}_${item.rowSequence}`);
+        const hasDiff =
+          !existing ||
+          (existing.operatorName ?? null) !== (entryPayload.operatorName ?? null) ||
+          (existing.size ?? null) !== (entryPayload.size ?? null) ||
+          (existing.denier ?? null) !== (entryPayload.denier ?? null) ||
+          (existing.qualityType ?? null) !== (entryPayload.qualityType ?? null) ||
+          (existing.initialReading ?? null) !== (entryPayload.initialReading ?? null) ||
+          (existing.r1Reading ?? null) !== (entryPayload.r1Reading ?? null) ||
+          (existing.r2Reading ?? null) !== (entryPayload.r2Reading ?? null) ||
+          (existing.r3Reading ?? null) !== (entryPayload.r3Reading ?? null) ||
+          (existing.r4Reading ?? null) !== (entryPayload.r4Reading ?? null) ||
+          (existing.r5Reading ?? null) !== (entryPayload.r5Reading ?? null) ||
+          (existing.r6Reading ?? null) !== (entryPayload.r6Reading ?? null) ||
+          (existing.totalProduction ?? 0) !== (entryPayload.totalProduction ?? 0) ||
+          (existing.breakdownReason ?? null) !== (entryPayload.breakdownReason ?? null) ||
+          (existing.breakdownMinutes ?? 0) !== (entryPayload.breakdownMinutes ?? 0) ||
+          (existing.changeoverTargetQuality ?? null) !== (entryPayload.changeoverTargetQuality ?? null) ||
+          (existing.efficiencyPct ?? 0) !== (entryPayload.efficiencyPct ?? 0) ||
+          (existing.status ?? "RUNNING") !== (entryPayload.status ?? "RUNNING") ||
+          (existing.remarks ?? null) !== (entryPayload.remarks ?? null) ||
+          (existing.photoUrl ?? null) !== (entryPayload.photoUrl ?? null) ||
+          JSON.stringify(existing.intervalPhotos ?? null) !==
+            JSON.stringify(item.intervalPhotos ?? null);
+
+        if (hasDiff) {
+          changedUpsertOps.push(() =>
+            db.loomReadingEntry.upsert({
+              where: {
+                sheetId_loomNumber_rowSequence: {
+                  sheetId: savedSheet.id,
+                  loomNumber: item.loomNumber,
+                  rowSequence: item.rowSequence,
+                },
+              },
+              update: entryPayload,
+              create: {
+                sheetId: savedSheet.id,
+                loomNumber: item.loomNumber,
+                rowSequence: item.rowSequence,
+                ...entryPayload,
+              },
+            })
+          );
+        }
+      }
+
+      const UPSERT_CHUNK_SIZE = 20;
+      for (let i = 0; i < changedUpsertOps.length; i += UPSERT_CHUNK_SIZE) {
+        await Promise.all(
+          changedUpsertOps.slice(i, i + UPSERT_CHUNK_SIZE).map((op) => op())
+        );
       }
 
       // Explicit deletion of split rows if requested (batched in single deleteMany query)
@@ -713,36 +759,49 @@ export async function POST(request: NextRequest) {
               });
             }
 
-            // 2. Save Roll Stock for previous quality if meters were produced
+            // 2. Idempotently upsert WIP Roll Stock for previous quality if meters were produced
             if (co.totalProduction > 0) {
               const rollType = prevQuality.toUpperCase().includes("LPP") ? "LPP" : "PP";
-              const today = new Date();
-              const datePart = `${today.getFullYear()}${(today.getMonth() + 1).toString().padStart(2, "0")}${today.getDate().toString().padStart(2, "0")}`;
-              const rollNumber = `PR-${rollType}-${datePart}-L${loomNum}-${Date.now().toString().slice(-4)}`;
+              const datePart = date.replace(/-/g, "");
+              const shiftSlug = targetShiftName.toUpperCase().includes("NIGHT") ? "N" : "D";
+              const rollNumber = `PR-${rollType}-${datePart}-L${loomNum}-${shiftSlug}-CO${co.rowSequence}`;
+              const estWeight = Math.round(co.totalProduction * ESTIMATED_KG_PER_METER * 100) / 100;
+              const charData = {
+                loomNumber: loomNum,
+                previousQuality: prevQuality,
+                newQuality: targetQuality,
+                size: co.size,
+                denier: co.denier,
+                date,
+                shiftName: targetShiftName,
+                operatorName: co.operatorName,
+                downtimeMinutes: co.breakdownMinutes,
+                rollStockSource: "LOOM_CHANGEOVER",
+              };
+              const rollRemarks = `Roll Stock from Loom #${loomNum} Changeover: ${prevQuality} -> ${targetQuality} (${co.totalProduction}m)`;
 
-              await db.productionRoll.create({
-                data: {
-                  rollNumber,
-                  rollType,
-                  weight: Math.round(co.totalProduction * ESTIMATED_KG_PER_METER * 100) / 100,
-                  length: co.totalProduction,
-                  qualityStatus: "PASSED",
-                  sourcePhase: "LOOM",
-                  characteristics: {
-                    loomNumber: loomNum,
-                    previousQuality: prevQuality,
-                    newQuality: targetQuality,
-                    size: co.size,
-                    denier: co.denier,
-                    date,
-                    shiftName: targetShiftName,
-                    operatorName: co.operatorName,
-                    downtimeMinutes: co.breakdownMinutes,
-                    rollStockSource: "LOOM_CHANGEOVER",
+              await db.productionRoll
+                .upsert({
+                  where: { rollNumber },
+                  update: {
+                    rollType,
+                    weight: estWeight,
+                    length: co.totalProduction,
+                    characteristics: charData,
+                    remarks: rollRemarks,
                   },
-                  remarks: `Roll Stock from Loom #${loomNum} Changeover: ${prevQuality} -> ${targetQuality} (${co.totalProduction}m)`,
-                },
-              }).catch((rollErr) => console.error("Roll stock creation notice:", rollErr?.message));
+                  create: {
+                    rollNumber,
+                    rollType,
+                    weight: estWeight,
+                    length: co.totalProduction,
+                    qualityStatus: "PASSED",
+                    sourcePhase: "LOOM",
+                    characteristics: charData,
+                    remarks: rollRemarks,
+                  },
+                })
+                .catch((rollErr) => console.error("Roll stock upsert notice:", rollErr?.message));
             }
 
             // 3. Upsert LoomChangeover tracking record
@@ -786,6 +845,12 @@ export async function POST(request: NextRequest) {
         },
       });
 
+      const syncUser = {
+        name: authResult.session?.user?.name || authResult.session?.user?.email || "Operator",
+        email: authResult.session?.user?.email || undefined,
+        role: (authResult.session?.user as any)?.roleName || (authResult.session?.user as any)?.role || "Staff",
+      };
+
       emitProductionSync({
         module: "loom",
         sheet: "reading-sheet",
@@ -793,12 +858,30 @@ export async function POST(request: NextRequest) {
         date,
         shift: shiftName,
         clientId: body.clientId,
-        user: {
-          name: authResult.session?.user?.name || authResult.session?.user?.email || "Operator",
-          email: authResult.session?.user?.email || undefined,
-          role: (authResult.session?.user as any)?.roleName || (authResult.session?.user as any)?.role || "Staff",
-        },
+        user: syncUser,
       });
+
+      const hasChangeovers = processedEntries.some(
+        (e) =>
+          (e.breakdownReason === "Change Over" || e.status === "CHANGEOVER") &&
+          Boolean(e.changeoverTargetQuality && e.changeoverTargetQuality.trim())
+      );
+      if (hasChangeovers) {
+        emitProductionSync({
+          module: "loom",
+          sheet: "summary",
+          action: "CHANGEOVER_SYNC",
+          clientId: body.clientId,
+          user: syncUser,
+        });
+        emitProductionSync({
+          module: "loom",
+          sheet: "changeover",
+          action: "CHANGEOVER_LOG",
+          clientId: body.clientId,
+          user: syncUser,
+        });
+      }
 
       return NextResponse.json({
         success: true,
