@@ -163,6 +163,16 @@ export function LoomSummarySection() {
     },
   });
 
+  // Refresh Loom Summary automatically whenever a Reading Sheet changeover syncs
+  useProductionRealtime({
+    module: "loom",
+    sheet: "reading-sheet",
+    onSync: (event) => {
+      if (event?.clientId && event.clientId === realtime.clientId) return;
+      fetchSummary();
+    },
+  });
+
   const recipeList: RecipeLoomSummaryItem[] = data?.recipeSummaries || [];
   const rawLoomList: LoomMachineSummaryItem[] = data?.loomSummaries || [];
   const availableRecipes = data?.availableRecipes || [];

@@ -7,20 +7,23 @@ import { LoomChangeoverLogItem } from "@/app/api/production/loom/changeover/rout
 
 export interface PrintLoomChangeoverOptions {
   logs: LoomChangeoverLogItem[];
+  breakdownLogs?: LoomChangeoverLogItem[];
   kpis?: {
     totalLogs: number;
+    breakdownCount?: number;
     totalDowntimeMinutes: number;
+    totalBreakdownMinutes?: number;
     totalDowntimeHours: number;
     avgDowntimeMinutes: number;
     uniqueLoomsCount: number;
-    scheduledCount: number;
+    scheduledCount?: number;
   };
   filterDate?: string;
   filterShift?: string;
 }
 
 export function generateLoomChangeoverHtml(options: PrintLoomChangeoverOptions): string {
-  const { logs, kpis, filterDate, filterShift } = options;
+  const { logs, breakdownLogs = [], kpis, filterDate, filterShift } = options;
   const genTimestamp = new Date().toLocaleString("en-IN", {
     day: "2-digit",
     month: "short",
@@ -314,6 +317,48 @@ export function generateLoomChangeoverHtml(options: PrintLoomChangeoverOptions):
         </tr>
       </tfoot>
     </table>
+
+    ${
+      breakdownLogs.length > 0
+        ? `
+    <div class="doc-main-heading" style="margin-top: 8px; margin-bottom: 4px;">MACHINE BREAKDOWNS & DOWNTIME LOG</div>
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th style="width: 28px; text-align: center;">#</th>
+          <th style="width: 60px; text-align: center;">Date</th>
+          <th style="width: 55px; text-align: center;">Shift</th>
+          <th style="width: 48px; text-align: center;">Loom #</th>
+          <th style="width: 75px;">Operator</th>
+          <th style="width: 110px;">Quality</th>
+          <th style="width: 90px;">Breakdown Reason</th>
+          <th style="width: 60px; text-align: right;">Time (Mins)</th>
+          <th style="width: 120px;">Remarks</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${breakdownLogs
+          .map(
+            (b, idx) => `
+          <tr>
+            <td style="text-align: center; font-weight: 800; color: #475569;">#${idx + 1}</td>
+            <td style="text-align: center; font-family: monospace; font-weight: 700;">${b.date}</td>
+            <td style="text-align: center; font-weight: 600;">${b.shiftName}</td>
+            <td style="text-align: center; font-weight: 900; font-family: monospace;">#${b.loomNumber}</td>
+            <td>${b.operatorName}</td>
+            <td style="font-family: monospace;">${b.fromQuality}</td>
+            <td style="font-weight: 700;">${b.breakdownReason || "Breakdown"}</td>
+            <td style="text-align: right; font-family: monospace; font-weight: 800; color: #9a3412;">${b.downtimeMinutes > 0 ? `${b.downtimeMinutes}m` : "0m"}</td>
+            <td>${b.remarks || "—"}</td>
+          </tr>
+        `
+          )
+          .join("")}
+      </tbody>
+    </table>
+    `
+        : ""
+    }
 
     <!-- SIGN-OFFS -->
     <table class="signoff-table">

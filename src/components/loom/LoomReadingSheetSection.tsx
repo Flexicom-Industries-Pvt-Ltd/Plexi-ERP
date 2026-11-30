@@ -45,6 +45,10 @@ import {
   getLoomEntryKey,
   ActiveFocusedCell,
 } from "@/lib/loom/reading-sheet-google-docs-sync";
+import {
+  applyEntryChangeWithChangeoverSplit,
+  computeChangeoverSlotLocks,
+} from "@/lib/loom/changeover-split";
 import { exportLoomReadingSheetExcel } from "@/lib/loom/loom-reading-export";
 import { printLoomReadingSheet } from "@/lib/loom/print-loom-reading";
 import { LoomReadingPrintPreviewModal } from "./LoomReadingPrintPreviewModal";
@@ -142,6 +146,7 @@ export function LoomReadingSheetSection() {
   const activeFocusedCellRef = useRef<ActiveFocusedCell | null>(null);
   const hasUnsavedLocalEditsRef = useRef<boolean>(false);
   const deletedEntriesRef = useRef<Set<string>>(new Set());
+  const flushImmediatelyRef = useRef<boolean>(false);
 
   const [data, setData] = useState<ReadingSheetData | null>(null);
   const [entries, setEntries] = useState<LoomReadingEntryItem[]>([]);
@@ -338,6 +343,15 @@ export function LoomReadingSheetSection() {
         );
         isInitialMountRef.current = false;
       } else {
+        if (!hasUnsavedLocalEditsRef.current) {
+          setPreparedBy((p) => metadata.preparedBy || p);
+          setCheckedBy((c) => metadata.checkedBy || c);
+          setApprovedBy((a) => metadata.approvedBy || a);
+          setTotalWastageKg((w) => (metadata.totalWastageKg ? String(metadata.totalWastageKg) : w));
+          setSheetRemarks((r) => metadata.remarks || r);
+          setSheetStatus((s) => metadata.status || s);
+        }
+
         // Reconcile server data while isolating active focused cell typing
         setEntries((currentLocal) => {
           const reconciled = reconcileServerLoomReadings(
@@ -349,13 +363,6 @@ export function LoomReadingSheetSection() {
           );
 
           if (!hasUnsavedLocalEditsRef.current) {
-            setPreparedBy((p) => metadata.preparedBy || p);
-            setCheckedBy((c) => metadata.checkedBy || c);
-            setApprovedBy((a) => metadata.approvedBy || a);
-            setTotalWastageKg((w) => (metadata.totalWastageKg ? String(metadata.totalWastageKg) : w));
-            setSheetRemarks((r) => metadata.remarks || r);
-            setSheetStatus((s) => metadata.status || s);
-
             lastSavedPayloadRef.current = serializeLoomReadingPayload(
               date,
               json.sheet?.shiftName || shift,
@@ -495,7 +502,7 @@ export function LoomReadingSheetSection() {
     triggerAutoSave(true);
   }, [triggerAutoSave]);
 
-  // Sync latestPayloadRef and debounce auto-save (400ms)
+  // Sync latestPayloadRef and flush immediately for dropdown/changeover events or debounce (350ms) for typing
   useEffect(() => {
     if (loading || isInitialMountRef.current || !data || entries.length === 0) return;
 
@@ -522,11 +529,17 @@ export function LoomReadingSheetSection() {
       entries,
       payload
     );
-    if (serialized === lastSavedPayloadRef.current && deletedEntriesRef.current.size === 0) return;
+    if (serialized === lastSavedPayloadRef.current && deletedEntriesRef.current.size === 0) {
+      flushImmediatelyRef.current = false;
+      return;
+    }
+
+    const immediate = flushImmediatelyRef.current;
+    flushImmediatelyRef.current = false;
 
     const timer = setTimeout(() => {
-      triggerAutoSave(false);
-    }, 400);
+      triggerAutoSave(immediate);
+    }, immediate ? 0 : 350);
 
     return () => clearTimeout(timer);
   }, [
@@ -584,7 +597,7 @@ export function LoomReadingSheetSection() {
     };
   }, []);
 
-  // Handle live reading and breakdown changes with instant recalculation
+  // Handle live reading and breakdown changes with automatic Change Over split & recalculation
   const handleEntryChange = (
     loomNumber: number,
     rowSequence: number = 1,
@@ -594,148 +607,39 @@ export function LoomReadingSheetSection() {
     lastUserEditTimeRef.current = Date.now();
     hasUnsavedLocalEditsRef.current = true;
     realtime.markLocalEdit();
-    setEntries((prev) =>
-      prev.map((item) => {
-        if (item.loomNumber !== loomNumber || (item.rowSequence || 1) !== (rowSequence || 1)) {
-          return item;
-        }
 
-        const updated: LoomReadingEntryItem = {
-          ...item,
-          [field]: value,
-        };
+    const availableQualities = data?.availableQualities || [];
+    const shiftHours = data?.sheet?.shiftHours || 12;
 
-        // Recalculate deltas if any reading field changed
-        if (
-          field === "initialReading" ||
-          field === "r1Reading" ||
-          field === "r2Reading" ||
-          field === "r3Reading" ||
-          field === "r4Reading" ||
-          field === "r5Reading" ||
-          field === "r6Reading"
-        ) {
-          const { r1Prod, r2Prod, r3Prod, r4Prod, r5Prod, r6Prod, totalProduction } = computeIntervalDeltas(updated);
-          updated.r1Prod = r1Prod;
-          updated.r2Prod = r2Prod;
-          updated.r3Prod = r3Prod;
-          updated.r4Prod = r4Prod;
-          updated.r5Prod = r5Prod;
-          updated.r6Prod = r6Prod;
-          updated.totalProduction = totalProduction;
+    let createdTarget: string | null = null;
+    let shouldFlush = false;
 
-          if (totalProduction > 0 && updated.status === "IDLE") {
-            updated.status = "RUNNING";
-          }
-        }
-
-        // If breakdownReason changed
-        if (field === "breakdownReason") {
-          if (value === "Change Over") {
-            if (updated.status === "RUNNING") {
-              updated.status = "CHANGEOVER";
-            }
-          } else if (item.breakdownReason === "Change Over") {
-            updated.changeoverTargetQuality = null;
-            if (updated.status === "CHANGEOVER") {
-              updated.status = "RUNNING";
-            }
-          }
-        }
-
-        // Auto-fetch Size and Denier when qualityType changes
-        if (field === "qualityType") {
-          const rawQ = String(value || "").trim().toLowerCase();
-          const foundQ = (data?.availableQualities || []).find(
-            (q) => q.code.toLowerCase().trim() === rawQ
-          );
-          if (foundQ) {
-            if (foundQ.size) {
-              updated.size = foundQ.size;
-            } else if (foundQ.reedSpaceCm) {
-              updated.size = String(foundQ.reedSpaceCm * 10);
-            }
-            if (foundQ.denier) {
-              updated.denier = String(foundQ.denier);
-            }
-          }
-        }
-
-        // Live calculate efficiency whenever meters, quality, or breakdown minutes change
-        const bdMinutes = Number(updated.breakdownMinutes) || 0;
-        const eff = computeLoomEfficiency(
-          updated.totalProduction || 0,
-          updated.qualityType,
-          bdMinutes,
-          data?.sheet?.shiftHours || 12
-        );
-        updated.efficiencyPct = eff.efficiencyPct;
-
-        return updated;
-      })
-    );
-  };
-
-  // Add a new quality change split row for the specified loom
-  const handleAddSplitRow = (loomNumber: number) => {
-    hasUnsavedLocalEditsRef.current = true;
     setEntries((prev) => {
-      const loomRows = prev.filter((e) => e.loomNumber === loomNumber);
-      const maxSeq = Math.max(...loomRows.map((e) => e.rowSequence || 1), 1);
-      const lastRow = loomRows[loomRows.length - 1];
-
-      const lastReading =
-        lastRow.r6Reading ??
-        lastRow.r5Reading ??
-        lastRow.r4Reading ??
-        lastRow.r3Reading ??
-        lastRow.r2Reading ??
-        lastRow.r1Reading ??
-        lastRow.initialReading ??
-        null;
-
-      const targetQuality = lastRow.changeoverTargetQuality || "";
-      const targetQObj = (data?.availableQualities || []).find(
-        (q) => q.code.toLowerCase().trim() === targetQuality.toLowerCase().trim()
-      );
-
-      const newRow: LoomReadingEntryItem = {
+      const result = applyEntryChangeWithChangeoverSplit(prev, {
         loomNumber,
-        rowSequence: maxSeq + 1,
-        operatorName: lastRow.operatorName,
-        size: targetQObj?.size || (targetQObj?.reedSpaceCm ? String(targetQObj.reedSpaceCm * 10) : lastRow.size),
-        denier: targetQObj?.denier ? String(targetQObj.denier) : lastRow.denier,
-        qualityType: targetQuality || "",
-        initialReading: lastReading,
-        r1Reading: null,
-        r1Prod: null,
-        r2Reading: null,
-        r2Prod: null,
-        r3Reading: null,
-        r3Prod: null,
-        r4Reading: null,
-        r4Prod: null,
-        r5Reading: null,
-        r5Prod: null,
-        r6Reading: null,
-        r6Prod: null,
-        totalProduction: 0,
-        breakdownReason: null,
-        breakdownMinutes: 0,
-        changeoverTargetQuality: null,
-        efficiencyPct: 0,
-        status: "RUNNING",
-        remarks: targetQuality ? `Changeover to ${targetQuality}` : "Quality Change",
-      };
+        rowSequence,
+        field,
+        value,
+        availableQualities,
+        shiftHours,
+      });
 
-      const lastIdx = prev.findLastIndex((e) => e.loomNumber === loomNumber);
-      const updated = [...prev];
-      updated.splice(lastIdx + 1, 0, newRow);
-      return updated;
+      result.splitRemovedKeys.forEach((k) => deletedEntriesRef.current.add(k));
+      if (result.splitCreated) {
+        createdTarget = String(value || "");
+      }
+      if (result.shouldFlushImmediately) {
+        shouldFlush = true;
+      }
+      return result.nextEntries;
     });
 
-    showNotification(`Added quality change split row for Loom #${loomNumber}`);
-    triggerAutoSave(true);
+    if (shouldFlush) {
+      flushImmediatelyRef.current = true;
+    }
+    if (createdTarget) {
+      showNotification(`Changeover row added below for Loom #${loomNumber} → ${createdTarget}`);
+    }
   };
 
   // Remove a split row for the specified loom
@@ -743,12 +647,23 @@ export function LoomReadingSheetSection() {
     if (rowSequence <= 1) return;
     deletedEntriesRef.current.add(getLoomEntryKey(loomNumber, rowSequence));
     hasUnsavedLocalEditsRef.current = true;
+    flushImmediatelyRef.current = true;
     setEntries((prev) =>
       prev.filter((e) => !(e.loomNumber === loomNumber && (e.rowSequence || 1) === rowSequence))
     );
-    showNotification(`Removed split row for Loom #${loomNumber}`);
-    triggerAutoSave(true);
+    showNotification(`Removed changeover split row for Loom #${loomNumber}`);
   };
+
+  // Group entries by loomNumber once so per-row slot lock lookup is O(1)
+  const loomRowsByNumber = useMemo(() => {
+    const map = new Map<number, LoomReadingEntryItem[]>();
+    for (const row of entries) {
+      const list = map.get(row.loomNumber) || [];
+      list.push(row);
+      map.set(row.loomNumber, list);
+    }
+    return map;
+  }, [entries]);
 
   // Live Calculated KPIs
   const timeSlots = data?.sheet?.timeSlots || ["10:00", "12:00", "02:00", "04:00", "06:00", "08:00"];
@@ -1145,104 +1060,114 @@ export function LoomReadingSheetSection() {
             </div>
           </div>
 
-          {/* Action Buttons */}
-          <div className="flex flex-wrap items-center gap-2">
-            <RealtimeSyncBadge
-              isConnected={realtime.isConnected}
-              lastUpdatedBy={realtime.lastUpdatedBy}
-              lastUpdatedAt={realtime.lastUpdatedAt}
-              lastAction={realtime.lastAction}
-              isSelfUpdate={realtime.isSelfUpdate}
-            />
+          {/* Stable Non-Jumping Status + Action Buttons */}
+          <div className="flex flex-col items-end gap-2 shrink-0">
+            <div className="flex items-center gap-2">
+              <RealtimeSyncBadge
+                isConnected={realtime.isConnected}
+                lastUpdatedBy={realtime.lastUpdatedBy}
+                lastUpdatedAt={realtime.lastUpdatedAt}
+                lastAction={realtime.lastAction}
+                isSelfUpdate={realtime.isSelfUpdate}
+              />
 
-            {/* Real-time Auto-Save Status Pill */}
-            {autoSaving ? (
-              <div className="flex items-center gap-1.5 text-xs text-amber-700 bg-amber-50 px-2.5 py-1.5 rounded-xl border border-amber-200 animate-pulse font-medium shadow-2xs">
-                <div className="h-2 w-2 rounded-full bg-amber-500 animate-ping" />
-                <span>Auto-saving...</span>
+              {/* Fixed-width Auto-Save Status Pill prevents Submit Sheet from wrapping/jumping */}
+              <div className="min-w-[156px] flex justify-end">
+                {autoSaving ? (
+                  <div className="inline-flex items-center justify-center gap-1.5 w-full text-xs text-amber-700 bg-amber-50 px-2.5 py-1 rounded-xl border border-amber-200 font-medium shadow-2xs whitespace-nowrap">
+                    <span className="h-2 w-2 rounded-full bg-amber-500 animate-ping shrink-0" />
+                    <span>Auto-saving...</span>
+                  </div>
+                ) : lastAutoSavedAt ? (
+                  <div className="inline-flex items-center justify-center gap-1.5 w-full text-xs text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-xl border border-emerald-200 font-medium shadow-2xs whitespace-nowrap">
+                    <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                    <span className="font-mono text-[11px]">
+                      Saved {lastAutoSavedAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}
+                    </span>
+                  </div>
+                ) : (
+                  <div className="inline-flex items-center justify-center gap-1.5 w-full text-xs text-slate-500 bg-slate-50 px-2.5 py-1 rounded-xl border border-slate-200 font-medium whitespace-nowrap">
+                    <CloudCheck className="h-3.5 w-3.5 text-slate-400 shrink-0" />
+                    <span>Auto-save ready</span>
+                  </div>
+                )}
               </div>
-            ) : lastAutoSavedAt ? (
-              <div className="flex items-center gap-1.5 text-xs text-emerald-700 bg-emerald-50 px-2.5 py-1.5 rounded-xl border border-emerald-200 font-medium shadow-2xs">
-                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
-                <span className="hidden sm:inline">
-                  Auto-saved {lastAutoSavedAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}
-                </span>
-                <span className="sm:hidden">Auto-saved</span>
-              </div>
-            ) : null}
+            </div>
 
-            <button
-              onClick={() => setBulkModalOpen(true)}
-              className="px-3 py-1.5 text-xs font-semibold rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 transition-all inline-flex items-center gap-1.5 shadow-2xs cursor-pointer"
-            >
-              <Users className="h-3.5 w-3.5 text-slate-500" />
-              <span>Assign Range</span>
-            </button>
+            <div className="flex items-center gap-2 whitespace-nowrap">
+              <button
+                onClick={() => setBulkModalOpen(true)}
+                className="px-3 py-1.5 text-xs font-semibold rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 transition-all inline-flex items-center gap-1.5 shadow-2xs cursor-pointer"
+              >
+                <Users className="h-3.5 w-3.5 text-slate-500" />
+                <span>Assign Range</span>
+              </button>
 
-            <button
-              onClick={() =>
-                exportLoomReadingSheetExcel({
-                  date: selectedDate,
-                  shiftName: selectedShift,
-                  preparedBy,
-                  checkedBy,
-                  approvedBy,
-                  timeSlots,
-                  initialTimeSlot,
-                  entries: filteredEntries,
-                  kpis: {
-                    totalLooms: 91,
-                    runningLoomsCount: liveTotals.runningLooms,
-                    idleLoomsCount: liveTotals.idleLooms,
-                    totalShiftMeters: liveTotals.totalShiftMeters,
-                    totalShiftKg: liveTotals.totalShiftKg,
-                    totalWastageKg: parseFloat(totalWastageKg) || 0,
-                    averageEfficiency: liveTotals.averageEfficiency,
-                    totalBreakdownMins: liveTotals.totalBreakdownMins,
-                    intervalTotals: [],
-                  },
-                  filterActiveOnly: false,
-                })
-              }
-              className="px-3 py-1.5 text-xs font-semibold rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 transition-all inline-flex items-center gap-1.5 shadow-2xs cursor-pointer"
-              title={isFiltered ? `Export filtered ${filteredEntries.length} looms to Excel` : "Export 2-hours reading sheet to Excel"}
-            >
-              <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" />
-              <span>Excel Export</span>
-              {isFiltered && (
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 shrink-0" />
-              )}
-            </button>
+              <button
+                onClick={() =>
+                  exportLoomReadingSheetExcel({
+                    date: selectedDate,
+                    shiftName: selectedShift,
+                    preparedBy,
+                    checkedBy,
+                    approvedBy,
+                    timeSlots,
+                    initialTimeSlot,
+                    entries: filteredEntries,
+                    kpis: {
+                      totalLooms: 91,
+                      runningLoomsCount: liveTotals.runningLooms,
+                      idleLoomsCount: liveTotals.idleLooms,
+                      totalShiftMeters: liveTotals.totalShiftMeters,
+                      totalShiftKg: liveTotals.totalShiftKg,
+                      totalWastageKg: parseFloat(totalWastageKg) || 0,
+                      averageEfficiency: liveTotals.averageEfficiency,
+                      totalBreakdownMins: liveTotals.totalBreakdownMins,
+                      intervalTotals: [],
+                    },
+                    filterActiveOnly: false,
+                  })
+                }
+                className="px-3 py-1.5 text-xs font-semibold rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 transition-all inline-flex items-center gap-1.5 shadow-2xs cursor-pointer"
+                title={isFiltered ? `Export filtered ${filteredEntries.length} looms to Excel` : "Export 2-hours reading sheet to Excel"}
+              >
+                <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" />
+                <span>Excel Export</span>
+                {isFiltered && (
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 shrink-0" />
+                )}
+              </button>
 
-            <button
-              onClick={() => setPreviewModalOpen(true)}
-              className="px-3 py-1.5 text-xs font-semibold rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 transition-all inline-flex items-center gap-1.5 shadow-2xs cursor-pointer"
-              title={isFiltered ? `Preview & print filtered ${filteredEntries.length} looms` : "Preview & print A4 sheet"}
-            >
-              <Printer className="h-3.5 w-3.5 text-slate-600" />
-              <span>Print Preview</span>
-              {isFiltered && (
-                <span className="h-1.5 w-1.5 rounded-full bg-amber-500 shrink-0" />
-              )}
-            </button>
+              <button
+                onClick={() => setPreviewModalOpen(true)}
+                className="px-3 py-1.5 text-xs font-semibold rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 transition-all inline-flex items-center gap-1.5 shadow-2xs cursor-pointer"
+                title={isFiltered ? `Preview & print filtered ${filteredEntries.length} looms` : "Preview & print A4 sheet"}
+              >
+                <Printer className="h-3.5 w-3.5 text-slate-600" />
+                <span>Print Preview</span>
+                {isFiltered && (
+                  <span className="h-1.5 w-1.5 rounded-full bg-amber-500 shrink-0" />
+                )}
+              </button>
 
-            <button
-              onClick={() => setResetModalOpen(true)}
-              className="px-2.5 py-1.5 text-xs font-semibold rounded-xl border border-slate-200 hover:border-rose-300 hover:bg-rose-50 text-slate-500 hover:text-rose-600 transition-all inline-flex items-center gap-1 cursor-pointer"
-              title="Reset Sheet to Blank"
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-            </button>
+              <button
+                onClick={() => setResetModalOpen(true)}
+                className="px-2.5 py-1.5 text-xs font-semibold rounded-xl border border-slate-200 hover:border-rose-300 hover:bg-rose-50 text-slate-500 hover:text-rose-600 transition-all inline-flex items-center gap-1 cursor-pointer"
+                title="Reset Sheet to Blank"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+              </button>
 
-            <button
-              onClick={() => handleSaveSheet("SUBMITTED")}
-              disabled={saving || autoSaving}
-              className="px-4 py-1.5 text-xs font-bold rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm transition-all inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-              title="Submit and finalize this shift reading sheet"
-            >
-              <Check className="h-3.5 w-3.5" />
-              <span>{saving && sheetStatus === "SUBMITTED" ? "Submitting..." : "Submit Sheet"}</span>
-            </button>
+              <button
+                onClick={() => handleSaveSheet("SUBMITTED")}
+                disabled={saving}
+                className="px-4 py-1.5 text-xs font-bold rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm transition-all inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                title="Submit and finalize this shift reading sheet"
+              >
+                <Check className="h-3.5 w-3.5" />
+                <span>{saving && sheetStatus === "SUBMITTED" ? "Submitting..." : "Submit Sheet"}</span>
+              </button>
+            </div>
           </div>
         </div>
 
@@ -1835,13 +1760,36 @@ export function LoomReadingSheetSection() {
                   const rowSeq = e.rowSequence || 1;
                   const isSplitRow = rowSeq > 1;
 
-                  const isInitialLocked = isSlotLocked(initialTimeSlot);
-                  const isR1Locked = isSlotLocked(timeSlots[0] || "10:00");
-                  const isR2Locked = isSlotLocked(timeSlots[1] || "12:00");
-                  const isR3Locked = isSlotLocked(timeSlots[2] || "14:00");
-                  const isR4Locked = isSlotLocked(timeSlots[3] || "16:00");
-                  const isR5Locked = isSlotLocked(timeSlots[4] || "18:00");
-                  const isR6Locked = isSlotLocked(timeSlots[5] || "20:00");
+                  const slotLocks = computeChangeoverSlotLocks(
+                    e,
+                    loomRowsByNumber.get(e.loomNumber) || [e],
+                    {
+                      slotDate: selectedDate,
+                      shiftName: selectedShift,
+                      initialTimeSlot,
+                      timeSlots,
+                      isBaseSlotLocked: isSlotLocked,
+                    }
+                  );
+
+                  const [
+                    isInitialLocked,
+                    isR1Locked,
+                    isR2Locked,
+                    isR3Locked,
+                    isR4Locked,
+                    isR5Locked,
+                    isR6Locked,
+                  ] = slotLocks.locked;
+                  const [
+                    initialLockReason,
+                    r1LockReason,
+                    r2LockReason,
+                    r3LockReason,
+                    r4LockReason,
+                    r5LockReason,
+                    r6LockReason,
+                  ] = slotLocks.reasons;
 
                   return (
                     <tr
@@ -1849,6 +1797,8 @@ export function LoomReadingSheetSection() {
                       className={`hover:bg-slate-50 transition-colors group ${
                         isSplitRow
                           ? "bg-amber-50/20"
+                          : slotLocks.isOldClosedRow
+                          ? "bg-amber-50/10"
                           : e.status === "STOP"
                           ? "bg-rose-50/30"
                           : e.status === "CLEANING"
@@ -1858,10 +1808,12 @@ export function LoomReadingSheetSection() {
                           : "bg-slate-50/50 text-slate-400"
                       }`}
                     >
-                      {/* Sticky Loom Number Column with Split Action */}
+                      {/* Sticky Loom Number Column */}
                       <td className={`sticky left-0 z-10 py-2 px-3 text-center font-black font-mono text-sm border-r-2 border-slate-300 shadow-[2px_0_5px_-2px_rgba(0,0,0,0.08)] ${
                         isSplitRow
                           ? "bg-amber-100/90 text-amber-950"
+                          : slotLocks.isOldClosedRow
+                          ? "bg-slate-200/80 text-slate-700"
                           : e.status === "STOP"
                           ? "bg-rose-100/80 text-rose-950"
                           : e.status === "CLEANING"
@@ -1870,22 +1822,17 @@ export function LoomReadingSheetSection() {
                           ? "bg-white text-slate-950 group-hover:bg-slate-50"
                           : "bg-slate-100 text-slate-500 group-hover:bg-slate-100"
                       }`}>
-                        <div className="flex items-center justify-center gap-1.5">
+                        <div className="flex items-center justify-center gap-1">
                           <span>#{e.loomNumber}</span>
                           {isSplitRow ? (
-                            <span className="text-[10px] font-bold text-amber-800 bg-amber-200/80 px-1 py-0.5 rounded">
-                              C/O
+                            <span className="text-[9px] font-bold text-amber-800 bg-amber-200/80 px-1 py-0.5 rounded">
+                              NEW
                             </span>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => handleAddSplitRow(e.loomNumber)}
-                              title="Add quality changeover split row for this loom"
-                              className="opacity-0 group-hover:opacity-100 p-0.5 rounded hover:bg-slate-200 text-slate-600 transition-opacity cursor-pointer"
-                            >
-                              <Plus className="w-3.5 h-3.5" />
-                            </button>
-                          )}
+                          ) : slotLocks.isOldClosedRow ? (
+                            <span className="text-[9px] font-bold text-slate-600 bg-slate-200 px-1 py-0.5 rounded">
+                              OLD
+                            </span>
+                          ) : null}
                         </div>
                       </td>
 
@@ -1973,16 +1920,23 @@ export function LoomReadingSheetSection() {
                       <td className="py-1 px-1.5 border-r border-slate-100 min-w-[170px]">
                         <UniversalQualityInput
                           value={e.qualityType || ""}
+                          disabled={slotLocks.isOldClosedRow}
                           onChange={(newCode) => {
                             handleEntryChange(e.loomNumber, rowSeq, "qualityType", newCode);
-                            triggerAutoSave(true);
                           }}
                           onFocus={() => setFocusedCell(e.loomNumber, rowSeq, "qualityType")}
                           onBlur={clearFocusedCell}
                           options={data?.availableQualities || []}
                           placeholder="— Quality —"
                           compact={true}
-                          inputClassName="h-7 text-xs font-bold"
+                          title={
+                            slotLocks.isOldClosedRow
+                              ? "Locked after Change Over to new quality"
+                              : undefined
+                          }
+                          inputClassName={`h-7 text-xs font-bold ${
+                            slotLocks.isOldClosedRow ? "bg-slate-100 text-slate-500 cursor-not-allowed" : ""
+                          }`}
                         />
                       </td>
 
@@ -2004,7 +1958,7 @@ export function LoomReadingSheetSection() {
                           onFocus={() => setFocusedCell(e.loomNumber, rowSeq, "initialReading")}
                           onBlur={clearFocusedCell}
                           placeholder="I/R"
-                          title={isInitialLocked ? `Auto-locked (>2h window past ${initialTimeSlot}). Supervisor unlock required.` : "Initial reading"}
+                          title={initialLockReason || (isInitialLocked ? `Auto-locked (>2h window past ${initialTimeSlot}). Supervisor unlock required.` : "Initial reading")}
                           className={`w-full px-2 py-1.5 text-xs text-right font-mono font-black rounded-lg outline-none transition-all ${
                             isInitialLocked
                               ? "bg-slate-100 text-slate-400 cursor-not-allowed border-slate-200 select-none"
@@ -2031,7 +1985,7 @@ export function LoomReadingSheetSection() {
                           onFocus={() => setFocusedCell(e.loomNumber, rowSeq, "r1Reading")}
                           onBlur={clearFocusedCell}
                           placeholder="—"
-                          title={isR1Locked ? `Auto-locked (>2h window past ${timeSlots[0] || "10:00"}). Supervisor unlock required.` : undefined}
+                          title={r1LockReason || (isR1Locked ? `Auto-locked (>2h window past ${timeSlots[0] || "10:00"}). Supervisor unlock required.` : undefined)}
                           className={`w-full px-2 py-1.5 text-xs text-right font-mono rounded-lg outline-none transition-all ${
                             isR1Locked
                               ? "bg-slate-100 text-slate-400 cursor-not-allowed border-slate-200 select-none"
@@ -2061,7 +2015,7 @@ export function LoomReadingSheetSection() {
                           onFocus={() => setFocusedCell(e.loomNumber, rowSeq, "r2Reading")}
                           onBlur={clearFocusedCell}
                           placeholder="—"
-                          title={isR2Locked ? `Auto-locked (>2h window past ${timeSlots[1] || "12:00"}). Supervisor unlock required.` : undefined}
+                          title={r2LockReason || (isR2Locked ? `Auto-locked (>2h window past ${timeSlots[1] || "12:00"}). Supervisor unlock required.` : undefined)}
                           className={`w-full px-2 py-1.5 text-xs text-right font-mono rounded-lg outline-none transition-all ${
                             isR2Locked
                               ? "bg-slate-100 text-slate-400 cursor-not-allowed border-slate-200 select-none"
@@ -2091,7 +2045,7 @@ export function LoomReadingSheetSection() {
                           onFocus={() => setFocusedCell(e.loomNumber, rowSeq, "r3Reading")}
                           onBlur={clearFocusedCell}
                           placeholder="—"
-                          title={isR3Locked ? `Auto-locked (>2h window past ${timeSlots[2] || "14:00"}). Supervisor unlock required.` : undefined}
+                          title={r3LockReason || (isR3Locked ? `Auto-locked (>2h window past ${timeSlots[2] || "14:00"}). Supervisor unlock required.` : undefined)}
                           className={`w-full px-2 py-1.5 text-xs text-right font-mono rounded-lg outline-none transition-all ${
                             isR3Locked
                               ? "bg-slate-100 text-slate-400 cursor-not-allowed border-slate-200 select-none"
@@ -2121,7 +2075,7 @@ export function LoomReadingSheetSection() {
                           onFocus={() => setFocusedCell(e.loomNumber, rowSeq, "r4Reading")}
                           onBlur={clearFocusedCell}
                           placeholder="—"
-                          title={isR4Locked ? `Auto-locked (>2h window past ${timeSlots[3] || "16:00"}). Supervisor unlock required.` : undefined}
+                          title={r4LockReason || (isR4Locked ? `Auto-locked (>2h window past ${timeSlots[3] || "16:00"}). Supervisor unlock required.` : undefined)}
                           className={`w-full px-2 py-1.5 text-xs text-right font-mono rounded-lg outline-none transition-all ${
                             isR4Locked
                               ? "bg-slate-100 text-slate-400 cursor-not-allowed border-slate-200 select-none"
@@ -2151,7 +2105,7 @@ export function LoomReadingSheetSection() {
                           onFocus={() => setFocusedCell(e.loomNumber, rowSeq, "r5Reading")}
                           onBlur={clearFocusedCell}
                           placeholder="—"
-                          title={isR5Locked ? `Auto-locked (>2h window past ${timeSlots[4] || "18:00"}). Supervisor unlock required.` : undefined}
+                          title={r5LockReason || (isR5Locked ? `Auto-locked (>2h window past ${timeSlots[4] || "18:00"}). Supervisor unlock required.` : undefined)}
                           className={`w-full px-2 py-1.5 text-xs text-right font-mono rounded-lg outline-none transition-all ${
                             isR5Locked
                               ? "bg-slate-100 text-slate-400 cursor-not-allowed border-slate-200 select-none"
@@ -2181,7 +2135,7 @@ export function LoomReadingSheetSection() {
                           onFocus={() => setFocusedCell(e.loomNumber, rowSeq, "r6Reading")}
                           onBlur={clearFocusedCell}
                           placeholder="End Read"
-                          title={isR6Locked ? `Auto-locked (>2h window past ${timeSlots[5] || "20:00"}). Supervisor unlock required.` : "Final reading"}
+                          title={r6LockReason || (isR6Locked ? `Auto-locked (>2h window past ${timeSlots[5] || "20:00"}). Supervisor unlock required.` : "Final reading")}
                           className={`w-full px-2 py-1.5 text-xs text-right font-mono font-black rounded-lg outline-none transition-all ${
                             isR6Locked
                               ? "bg-slate-100 text-slate-400 cursor-not-allowed border-slate-200 select-none"
@@ -2244,7 +2198,6 @@ export function LoomReadingSheetSection() {
                             value={e.changeoverTargetQuality || ""}
                             onChange={(newCode) => {
                               handleEntryChange(e.loomNumber, rowSeq, "changeoverTargetQuality", newCode || null);
-                              triggerAutoSave(true);
                             }}
                             onFocus={() => setFocusedCell(e.loomNumber, rowSeq, "changeoverTargetQuality")}
                             onBlur={clearFocusedCell}
@@ -2812,22 +2765,36 @@ export function LoomReadingSheetSection() {
               const isExpanded = expandedLooms.has(cardKey);
               const isSplitRow = rowSeq > 1;
 
-              const isInitialLocked = isSlotLocked(initialTimeSlot);
-              const isR1Locked = isSlotLocked(timeSlots[0] || "10:00");
-              const isR2Locked = isSlotLocked(timeSlots[1] || "12:00");
-              const isR3Locked = isSlotLocked(timeSlots[2] || "14:00");
-              const isR4Locked = isSlotLocked(timeSlots[3] || "16:00");
-              const isR5Locked = isSlotLocked(timeSlots[4] || "18:00");
-              const isR6Locked = isSlotLocked(timeSlots[5] || "20:00");
+              const slotLocks = computeChangeoverSlotLocks(
+                e,
+                loomRowsByNumber.get(e.loomNumber) || [e],
+                {
+                  slotDate: selectedDate,
+                  shiftName: selectedShift,
+                  initialTimeSlot,
+                  timeSlots,
+                  isBaseSlotLocked: isSlotLocked,
+                }
+              );
+
+              const [
+                isInitialLocked,
+                isR1Locked,
+                isR2Locked,
+                isR3Locked,
+                isR4Locked,
+                isR5Locked,
+                isR6Locked,
+              ] = slotLocks.locked;
 
               const intervals = [
-                { label: `I/R (${initialTimeSlot})`, field: "initialReading" as const, val: e.initialReading, prod: null, locked: isInitialLocked },
-                { label: timeSlots[0] || "10:00", field: "r1Reading" as const, val: e.r1Reading, prod: e.r1Prod, locked: isR1Locked },
-                { label: timeSlots[1] || "12:00", field: "r2Reading" as const, val: e.r2Reading, prod: e.r2Prod, locked: isR2Locked },
-                { label: timeSlots[2] || "14:00", field: "r3Reading" as const, val: e.r3Reading, prod: e.r3Prod, locked: isR3Locked },
-                { label: timeSlots[3] || "16:00", field: "r4Reading" as const, val: e.r4Reading, prod: e.r4Prod, locked: isR4Locked },
-                { label: timeSlots[4] || "18:00", field: "r5Reading" as const, val: e.r5Reading, prod: e.r5Prod, locked: isR5Locked },
-                { label: timeSlots[5] || "20:00", field: "r6Reading" as const, val: e.r6Reading, prod: e.r6Prod, locked: isR6Locked },
+                { label: `I/R (${initialTimeSlot})`, field: "initialReading" as const, val: e.initialReading, prod: null, locked: isInitialLocked, reason: slotLocks.reasons[0] },
+                { label: timeSlots[0] || "10:00", field: "r1Reading" as const, val: e.r1Reading, prod: e.r1Prod, locked: isR1Locked, reason: slotLocks.reasons[1] },
+                { label: timeSlots[1] || "12:00", field: "r2Reading" as const, val: e.r2Reading, prod: e.r2Prod, locked: isR2Locked, reason: slotLocks.reasons[2] },
+                { label: timeSlots[2] || "14:00", field: "r3Reading" as const, val: e.r3Reading, prod: e.r3Prod, locked: isR3Locked, reason: slotLocks.reasons[3] },
+                { label: timeSlots[3] || "16:00", field: "r4Reading" as const, val: e.r4Reading, prod: e.r4Prod, locked: isR4Locked, reason: slotLocks.reasons[4] },
+                { label: timeSlots[4] || "18:00", field: "r5Reading" as const, val: e.r5Reading, prod: e.r5Prod, locked: isR5Locked, reason: slotLocks.reasons[5] },
+                { label: timeSlots[5] || "20:00", field: "r6Reading" as const, val: e.r6Reading, prod: e.r6Prod, locked: isR6Locked, reason: slotLocks.reasons[6] },
               ];
 
               return (
@@ -3098,7 +3065,7 @@ export function LoomReadingSheetSection() {
                           </div>
                         </div>
 
-                        {/* Changeover Target Quality */}
+                        {/* Changeover Target Quality (auto-splits below cleanly) */}
                         {(e.breakdownReason === "Change Over" || e.changeoverTargetQuality) && (
                           <div className="pt-1.5 border-t border-amber-200/60 space-y-1.5">
                             <label className="block text-[10px] font-bold text-amber-900">Target Changeover Quality:</label>
@@ -3106,7 +3073,6 @@ export function LoomReadingSheetSection() {
                               value={e.changeoverTargetQuality || ""}
                               onChange={(newCode) => {
                                 handleEntryChange(e.loomNumber, rowSeq, "changeoverTargetQuality", newCode || null);
-                                triggerAutoSave(true);
                               }}
                               onFocus={() => setFocusedCell(e.loomNumber, rowSeq, "changeoverTargetQuality")}
                               onBlur={clearFocusedCell}
@@ -3115,14 +3081,11 @@ export function LoomReadingSheetSection() {
                               compact={true}
                               inputClassName="h-8 text-xs font-bold text-amber-950 border-amber-300 bg-white"
                             />
-                            <button
-                              type="button"
-                              onClick={() => handleAddSplitRow(e.loomNumber)}
-                              className="w-full py-1.5 px-2 text-xs font-bold text-amber-900 bg-amber-100 hover:bg-amber-200 border border-amber-300 rounded-lg transition-colors flex items-center justify-center gap-1 cursor-pointer"
-                            >
-                              <Plus className="h-3.5 w-3.5" />
-                              <span>Add Split Row for New Quality</span>
-                            </button>
+                            {slotLocks.isOldClosedRow && (
+                              <p className="text-[10px] font-semibold text-amber-800 bg-amber-100/80 px-2 py-1 rounded border border-amber-200">
+                                Split row auto-created below; remaining slots locked on old quality.
+                              </p>
+                            )}
                           </div>
                         )}
                       </div>
