@@ -1,10 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
+import { randomUUID } from "crypto";
 import { Prisma } from "@/generated/prisma";
 import { db } from "@/lib/db";
 import { requireLoomApiPermission } from "@/lib/loom/permissions";
 import { logAudit } from "@/lib/audit-logger";
 import { withResourceLock } from "@/lib/concurrency-lock";
 import { emitProductionSync } from "@/lib/realtime/production-bus";
+import { getNormalizedShiftCandidates } from "@/lib/loom/reading-sheet-google-docs-sync";
 import {
   LoomReadingEntryItem,
   IntervalKpiSummary,
@@ -19,24 +21,16 @@ import {
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
-function getNormalizedShiftCandidates(shiftName: string): string[] {
-  const clean = (shiftName || "").trim();
-  const upper = clean.toUpperCase();
-  const candidates = new Set<string>([clean, upper, clean.toLowerCase()]);
-  if (upper === "DAY" || upper === "DAY SHIFT" || upper === "SHIFT A") {
-    candidates.add("DAY");
-    candidates.add("Day Shift");
-    candidates.add("Day");
-    candidates.add("Shift A");
-    candidates.add("DAY SHIFT");
-  } else if (upper === "NIGHT" || upper === "NIGHT SHIFT" || upper === "SHIFT B") {
-    candidates.add("NIGHT");
-    candidates.add("Night Shift");
-    candidates.add("Night");
-    candidates.add("Shift B");
-    candidates.add("NIGHT SHIFT");
-  }
-  return Array.from(candidates);
+function safeTrimText(value: unknown): string | null {
+  if (value === null || value === undefined) return null;
+  const trimmed = String(value).trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function safeNullableNumber(value: unknown): number | null {
+  if (value === null || value === undefined || value === "") return null;
+  const num = typeof value === "number" ? value : Number(value);
+  return Number.isFinite(num) ? num : null;
 }
 
 export async function GET(request: NextRequest) {
@@ -331,7 +325,7 @@ export async function GET(request: NextRequest) {
       sheet: {
         id: existingSheet?.id || null,
         date: dateParam,
-        shiftName: shiftNameParam,
+        shiftName: existingSheet?.shiftName || shiftNameParam,
         shiftId: existingSheet?.shiftId || null,
         shiftHours: existingSheet?.shiftHours || 12,
         timeSlots,
@@ -440,80 +434,76 @@ export async function POST(request: NextRequest) {
         remarks = "",
         status = "DRAFT",
         shiftHours = 12,
+        incremental = false,
       } = body;
 
-      // Validate & re-calculate entries
+      const safeShiftHours = Number(shiftHours) > 0 ? Number(shiftHours) : 12;
+
+      const loomRowSeqTracker = new Map<number, number>();
+      const processedEntries = (entries as LoomReadingEntryItem[])
+        .filter((e) => e && Number.isFinite(Number(e.loomNumber)))
+        .map((e) => {
+          const { r1Prod, r2Prod, r3Prod, r4Prod, r5Prod, r6Prod, totalProduction } = computeIntervalDeltas(e);
+          const bdMinutes = Math.round(Number(e.breakdownMinutes) || 0);
+          const bdReason = safeTrimText(e.breakdownReason);
+          const qualityType = safeTrimText(e.qualityType);
+          const effCalc = computeLoomEfficiency(totalProduction, qualityType, bdMinutes, safeShiftHours);
+          const efficiencyPct = effCalc.efficiencyPct;
+
+          const loomNum = Number(e.loomNumber);
+          const nextSeq = (loomRowSeqTracker.get(loomNum) || 0) + 1;
+          loomRowSeqTracker.set(loomNum, nextSeq);
+          const rowSeq = typeof e.rowSequence === "number" && e.rowSequence > 0 ? e.rowSequence : nextSeq;
+
+          return {
+            loomNumber: loomNum,
+            rowSequence: rowSeq,
+            operatorName: safeTrimText(e.operatorName),
+            size: safeTrimText(e.size),
+            denier: safeTrimText(e.denier),
+            qualityType,
+            initialReading: safeNullableNumber(e.initialReading),
+            r1Reading: safeNullableNumber(e.r1Reading),
+            r1Prod,
+            r2Reading: safeNullableNumber(e.r2Reading),
+            r2Prod,
+            r3Reading: safeNullableNumber(e.r3Reading),
+            r3Prod,
+            r4Reading: safeNullableNumber(e.r4Reading),
+            r4Prod,
+            r5Reading: safeNullableNumber(e.r5Reading),
+            r5Prod,
+            r6Reading: safeNullableNumber(e.r6Reading),
+            r6Prod,
+            totalProduction,
+            breakdownReason: bdReason,
+            breakdownMinutes: bdMinutes,
+            changeoverTargetQuality: safeTrimText(e.changeoverTargetQuality),
+            efficiencyPct,
+            status: safeTrimText(e.status) || "RUNNING",
+            remarks: safeTrimText(e.remarks),
+            photoUrl: safeTrimText(e.photoUrl),
+            intervalPhotos: e.intervalPhotos ?? null,
+          };
+        });
+
+      const validDeletions = Array.isArray(body.deletedEntries)
+        ? body.deletedEntries
+            .filter((del: any) => del && del.loomNumber && del.rowSequence)
+            .map((del: any) => ({
+              loomNumber: Number(del.loomNumber),
+              rowSequence: Number(del.rowSequence),
+            }))
+        : [];
+      const deletionKeySet = new Set(validDeletions.map((d: any) => `${d.loomNumber}_${d.rowSequence}`));
+
       let sheetTotalMeters = 0;
       let runningCount = 0;
       let idleCount = 0;
       let totalBreakdownMins = 0;
-      let totalRunningEffSum = 0;
-      let runningWithEffCount = 0;
-
-      const loomRowSeqTracker = new Map<number, number>();
-      const processedEntries = (entries as LoomReadingEntryItem[]).map((e) => {
-        const { r1Prod, r2Prod, r3Prod, r4Prod, r5Prod, r6Prod, totalProduction } = computeIntervalDeltas(e);
-        const bdMinutes = Number(e.breakdownMinutes) || 0;
-        const bdReason = e.breakdownReason?.trim() || null;
-        const effCalc = computeLoomEfficiency(totalProduction, e.qualityType, bdMinutes, shiftHours);
-        const efficiencyPct = effCalc.efficiencyPct;
-
-        sheetTotalMeters += totalProduction;
-        totalBreakdownMins += bdMinutes;
-
-        const isRunning = (e.status === "RUNNING" || totalProduction > 0) && e.status !== "STOP";
-        if (isRunning) {
-          runningCount++;
-          if (efficiencyPct > 0) {
-            totalRunningEffSum += efficiencyPct;
-            runningWithEffCount++;
-          }
-        } else {
-          idleCount++;
-        }
-
-        const loomNum = Number(e.loomNumber);
-        const nextSeq = (loomRowSeqTracker.get(loomNum) || 0) + 1;
-        loomRowSeqTracker.set(loomNum, nextSeq);
-        const rowSeq = typeof e.rowSequence === "number" && e.rowSequence > 0 ? e.rowSequence : nextSeq;
-
-        return {
-          loomNumber: loomNum,
-          rowSequence: rowSeq,
-          operatorName: e.operatorName?.trim() || null,
-          size: e.size?.trim() || null,
-          denier: e.denier?.trim() || null,
-          qualityType: e.qualityType?.trim() || null,
-          initialReading: typeof e.initialReading === "number" && !isNaN(e.initialReading) ? e.initialReading : null,
-          r1Reading: typeof e.r1Reading === "number" && !isNaN(e.r1Reading) ? e.r1Reading : null,
-          r1Prod,
-          r2Reading: typeof e.r2Reading === "number" && !isNaN(e.r2Reading) ? e.r2Reading : null,
-          r2Prod,
-          r3Reading: typeof e.r3Reading === "number" && !isNaN(e.r3Reading) ? e.r3Reading : null,
-          r3Prod,
-          r4Reading: typeof e.r4Reading === "number" && !isNaN(e.r4Reading) ? e.r4Reading : null,
-          r4Prod,
-          r5Reading: typeof e.r5Reading === "number" && !isNaN(e.r5Reading) ? e.r5Reading : null,
-          r5Prod,
-          r6Reading: typeof e.r6Reading === "number" && !isNaN(e.r6Reading) ? e.r6Reading : null,
-          r6Prod,
-          totalProduction,
-          breakdownReason: bdReason,
-          breakdownMinutes: bdMinutes,
-          changeoverTargetQuality: e.changeoverTargetQuality ? String(e.changeoverTargetQuality).trim() : null,
-          efficiencyPct,
-          status: e.status || "RUNNING",
-          remarks: e.remarks?.trim() || null,
-          photoUrl: e.photoUrl?.trim() || null,
-          intervalPhotos: e.intervalPhotos || null,
-        };
-      });
-
-      const averageEfficiency = runningWithEffCount > 0
-        ? Math.round((totalRunningEffSum / runningWithEffCount) * 10) / 10
-        : 0;
-
-      const totalShiftKg = Math.round(sheetTotalMeters * ESTIMATED_KG_PER_METER * 100) / 100;
+      let averageEfficiency = 0;
+      let totalShiftKg = 0;
+      let resolvedShiftNameForSync = shiftName;
 
       const lockKey = `loom_reading_sheet:${date}:${shiftName}`;
       const savedSheet = await withResourceLock(lockKey, async () => {
@@ -523,9 +513,13 @@ export async function POST(request: NextRequest) {
             date,
             shiftName: { in: candidateShiftNames, mode: "insensitive" },
           },
+          include: {
+            entries: true,
+          },
         });
 
         const targetShiftName = existingSheet?.shiftName || shiftName;
+        resolvedShiftNameForSync = targetShiftName;
 
         const isNight = candidateShiftNames.some(
           (n) => n.toUpperCase().includes("NIGHT") || n.toUpperCase().includes("SHIFT B")
@@ -535,164 +529,269 @@ export async function POST(request: NextRequest) {
           ? ["22:00", "00:00", "02:00", "04:00", "06:00", "08:00"]
           : ["10:00", "12:00", "14:00", "16:00", "18:00", "20:00"]);
 
-        // Upsert sheet record directly
-        const sheet = await db.loomReadingSheet.upsert({
-        where: {
-          date_shiftName: {
-            date,
-            shiftName: targetShiftName,
-          },
-        },
-        update: {
-          preparedBy,
-          checkedBy,
-          approvedBy,
-          totalLoomProductionMeters: sheetTotalMeters,
-          totalLoomProductionKg: totalShiftKg,
-          totalWastageKg: Number(totalWastageKg) || 0,
-          runningLoomsCount: runningCount,
-          idleLoomsCount: idleCount,
-          averageEfficiency,
-          totalBreakdownMins,
-          remarks,
-          status,
-          timeSlots: resolvedTimeSlots,
-          initialTimeSlot: resolvedInitialTimeSlot,
-        },
-        create: {
-          date,
-          shiftName: targetShiftName,
-          preparedBy,
-          checkedBy,
-          approvedBy,
-          totalLoomProductionMeters: sheetTotalMeters,
-          totalLoomProductionKg: totalShiftKg,
-          totalWastageKg: Number(totalWastageKg) || 0,
-          runningLoomsCount: runningCount,
-          idleLoomsCount: idleCount,
-          averageEfficiency,
-          totalBreakdownMins,
-          remarks,
-          status,
-          timeSlots: resolvedTimeSlots,
-          initialTimeSlot: resolvedInitialTimeSlot,
-        },
-      });
+        const existingEntries = existingSheet?.entries || [];
+        const existingEntryMap = new Map<string, (typeof existingEntries)[number]>();
+        existingEntries.forEach((ex) => {
+          existingEntryMap.set(`${ex.loomNumber}_${ex.rowSequence || 1}`, ex);
+        });
 
-      // Diff-based atomic row-level upserts per (sheetId, loomNumber, rowSequence)
-      // Avoids ~91 unnecessary DB writes on every 400ms auto-save keystroke
-      const existingSheetEntries = await db.loomReadingEntry.findMany({
-        where: { sheetId: savedSheet.id },
-      });
-      const existingEntryMap = new Map<string, (typeof existingSheetEntries)[number]>();
-      existingSheetEntries.forEach((ex) => {
-        existingEntryMap.set(`${ex.loomNumber}_${ex.rowSequence || 1}`, ex);
-      });
-
-      const changedUpsertOps: (() => Promise<any>)[] = [];
-
-      for (const item of processedEntries) {
-        const entryPayload = {
-          operatorName: item.operatorName,
-          size: item.size,
-          denier: item.denier,
-          qualityType: item.qualityType,
-          initialReading: item.initialReading,
-          r1Reading: item.r1Reading,
-          r1Prod: item.r1Prod,
-          r2Reading: item.r2Reading,
-          r2Prod: item.r2Prod,
-          r3Reading: item.r3Reading,
-          r3Prod: item.r3Prod,
-          r4Reading: item.r4Reading,
-          r4Prod: item.r4Prod,
-          r5Reading: item.r5Reading,
-          r5Prod: item.r5Prod,
-          r6Reading: item.r6Reading,
-          r6Prod: item.r6Prod,
-          totalProduction: item.totalProduction,
-          breakdownReason: item.breakdownReason,
-          breakdownMinutes: item.breakdownMinutes,
-          changeoverTargetQuality: item.changeoverTargetQuality,
-          efficiencyPct: item.efficiencyPct,
-          status: item.status,
-          remarks: item.remarks,
-          photoUrl: item.photoUrl ? String(item.photoUrl).trim() : null,
-          intervalPhotos: (item.intervalPhotos as any) ?? Prisma.JsonNull,
-        };
-
-        const existing = existingEntryMap.get(`${item.loomNumber}_${item.rowSequence}`);
-        const hasDiff =
-          !existing ||
-          (existing.operatorName ?? null) !== (entryPayload.operatorName ?? null) ||
-          (existing.size ?? null) !== (entryPayload.size ?? null) ||
-          (existing.denier ?? null) !== (entryPayload.denier ?? null) ||
-          (existing.qualityType ?? null) !== (entryPayload.qualityType ?? null) ||
-          (existing.initialReading ?? null) !== (entryPayload.initialReading ?? null) ||
-          (existing.r1Reading ?? null) !== (entryPayload.r1Reading ?? null) ||
-          (existing.r2Reading ?? null) !== (entryPayload.r2Reading ?? null) ||
-          (existing.r3Reading ?? null) !== (entryPayload.r3Reading ?? null) ||
-          (existing.r4Reading ?? null) !== (entryPayload.r4Reading ?? null) ||
-          (existing.r5Reading ?? null) !== (entryPayload.r5Reading ?? null) ||
-          (existing.r6Reading ?? null) !== (entryPayload.r6Reading ?? null) ||
-          (existing.totalProduction ?? 0) !== (entryPayload.totalProduction ?? 0) ||
-          (existing.breakdownReason ?? null) !== (entryPayload.breakdownReason ?? null) ||
-          (existing.breakdownMinutes ?? 0) !== (entryPayload.breakdownMinutes ?? 0) ||
-          (existing.changeoverTargetQuality ?? null) !== (entryPayload.changeoverTargetQuality ?? null) ||
-          (existing.efficiencyPct ?? 0) !== (entryPayload.efficiencyPct ?? 0) ||
-          (existing.status ?? "RUNNING") !== (entryPayload.status ?? "RUNNING") ||
-          (existing.remarks ?? null) !== (entryPayload.remarks ?? null) ||
-          (existing.photoUrl ?? null) !== (entryPayload.photoUrl ?? null) ||
-          JSON.stringify(existing.intervalPhotos ?? null) !==
-            JSON.stringify(item.intervalPhotos ?? null);
-
-        if (hasDiff) {
-          changedUpsertOps.push(() =>
-            db.loomReadingEntry.upsert({
-              where: {
-                sheetId_loomNumber_rowSequence: {
-                  sheetId: savedSheet.id,
-                  loomNumber: item.loomNumber,
-                  rowSequence: item.rowSequence,
-                },
-              },
-              update: entryPayload,
-              create: {
-                sheetId: savedSheet.id,
-                loomNumber: item.loomNumber,
-                rowSequence: item.rowSequence,
-                ...entryPayload,
-              },
-            })
-          );
-        }
-      }
-
-      const UPSERT_CHUNK_SIZE = 20;
-      for (let i = 0; i < changedUpsertOps.length; i += UPSERT_CHUNK_SIZE) {
-        await Promise.all(
-          changedUpsertOps.slice(i, i + UPSERT_CHUNK_SIZE).map((op) => op())
-        );
-      }
-
-      // Explicit deletion of split rows if requested (batched in single deleteMany query)
-      if (Array.isArray(body.deletedEntries) && body.deletedEntries.length > 0) {
-        const validDeletions = body.deletedEntries
-          .filter((del: any) => del && del.loomNumber && del.rowSequence)
-          .map((del: any) => ({
-            loomNumber: Number(del.loomNumber),
-            rowSequence: Number(del.rowSequence),
-          }));
-
-        if (validDeletions.length > 0) {
-          await db.loomReadingEntry.deleteMany({
-            where: {
-              sheetId: savedSheet.id,
-              OR: validDeletions,
-            },
+        // Merge incoming delta/full entries with existing persisted rows for accurate KPIs
+        const mergedForTotals = new Map<string, {
+          totalProduction: number;
+          breakdownMinutes: number;
+          efficiencyPct: number;
+          status: string;
+        }>();
+        for (const [k, ex] of existingEntryMap.entries()) {
+          if (deletionKeySet.has(k)) continue;
+          mergedForTotals.set(k, {
+            totalProduction: ex.totalProduction || 0,
+            breakdownMinutes: ex.breakdownMinutes || 0,
+            efficiencyPct: ex.efficiencyPct || 0,
+            status: ex.status || "RUNNING",
           });
         }
-      }
+        for (const item of processedEntries) {
+          const k = `${item.loomNumber}_${item.rowSequence}`;
+          if (deletionKeySet.has(k)) continue;
+          mergedForTotals.set(k, {
+            totalProduction: item.totalProduction,
+            breakdownMinutes: item.breakdownMinutes,
+            efficiencyPct: item.efficiencyPct,
+            status: item.status,
+          });
+        }
+
+        let totalRunningEffSum = 0;
+        let runningWithEffCount = 0;
+        sheetTotalMeters = 0;
+        totalBreakdownMins = 0;
+        runningCount = 0;
+        idleCount = 0;
+
+        for (const row of mergedForTotals.values()) {
+          sheetTotalMeters += row.totalProduction;
+          totalBreakdownMins += row.breakdownMinutes;
+          const isRunning = (row.status === "RUNNING" || row.totalProduction > 0) && row.status !== "STOP";
+          if (isRunning) {
+            runningCount++;
+            if (row.efficiencyPct > 0) {
+              totalRunningEffSum += row.efficiencyPct;
+              runningWithEffCount++;
+            }
+          } else {
+            idleCount++;
+          }
+        }
+
+        if (incremental && mergedForTotals.size < TOTAL_FACTORY_LOOMS) {
+          idleCount = Array.from(mergedForTotals.values()).filter(
+            (r) => (r.status === "IDLE" || r.status === "STOP") && r.totalProduction <= 0
+          ).length;
+          runningCount = Math.max(0, TOTAL_FACTORY_LOOMS - idleCount);
+        }
+
+        averageEfficiency = runningWithEffCount > 0
+          ? Math.round((totalRunningEffSum / runningWithEffCount) * 10) / 10
+          : 0;
+        totalShiftKg = Math.round(sheetTotalMeters * ESTIMATED_KG_PER_METER * 100) / 100;
+
+        // Filter only changed rows to minimize SQL write volume
+        const changedEntries = processedEntries.filter((item) => {
+          const existing = existingEntryMap.get(`${item.loomNumber}_${item.rowSequence}`);
+          if (!existing) return true;
+          return (
+            (existing.operatorName ?? null) !== (item.operatorName ?? null) ||
+            (existing.size ?? null) !== (item.size ?? null) ||
+            (existing.denier ?? null) !== (item.denier ?? null) ||
+            (existing.qualityType ?? null) !== (item.qualityType ?? null) ||
+            (existing.initialReading ?? null) !== (item.initialReading ?? null) ||
+            (existing.r1Reading ?? null) !== (item.r1Reading ?? null) ||
+            (existing.r2Reading ?? null) !== (item.r2Reading ?? null) ||
+            (existing.r3Reading ?? null) !== (item.r3Reading ?? null) ||
+            (existing.r4Reading ?? null) !== (item.r4Reading ?? null) ||
+            (existing.r5Reading ?? null) !== (item.r5Reading ?? null) ||
+            (existing.r6Reading ?? null) !== (item.r6Reading ?? null) ||
+            (existing.totalProduction ?? 0) !== (item.totalProduction ?? 0) ||
+            (existing.breakdownReason ?? null) !== (item.breakdownReason ?? null) ||
+            (existing.breakdownMinutes ?? 0) !== (item.breakdownMinutes ?? 0) ||
+            (existing.changeoverTargetQuality ?? null) !== (item.changeoverTargetQuality ?? null) ||
+            (existing.efficiencyPct ?? 0) !== (item.efficiencyPct ?? 0) ||
+            (existing.status ?? "RUNNING") !== (item.status ?? "RUNNING") ||
+            (existing.remarks ?? null) !== (item.remarks ?? null) ||
+            (existing.photoUrl ?? null) !== (item.photoUrl ?? null) ||
+            JSON.stringify(existing.intervalPhotos ?? null) !== JSON.stringify(item.intervalPhotos ?? null)
+          );
+        });
+
+        // Atomic transaction ensures sheet header and changed entries always commit together
+        const sheet = await db.$transaction(async (tx) => {
+          const upsertedSheet = await tx.loomReadingSheet.upsert({
+            where: {
+              date_shiftName: {
+                date,
+                shiftName: targetShiftName,
+              },
+            },
+            update: {
+              preparedBy,
+              checkedBy,
+              approvedBy,
+              totalLoomProductionMeters: sheetTotalMeters,
+              totalLoomProductionKg: totalShiftKg,
+              totalWastageKg: Number(totalWastageKg) || 0,
+              runningLoomsCount: runningCount,
+              idleLoomsCount: idleCount,
+              averageEfficiency,
+              totalBreakdownMins,
+              remarks,
+              status,
+              timeSlots: resolvedTimeSlots,
+              initialTimeSlot: resolvedInitialTimeSlot,
+            },
+            create: {
+              date,
+              shiftName: targetShiftName,
+              preparedBy,
+              checkedBy,
+              approvedBy,
+              totalLoomProductionMeters: sheetTotalMeters,
+              totalLoomProductionKg: totalShiftKg,
+              totalWastageKg: Number(totalWastageKg) || 0,
+              runningLoomsCount: runningCount,
+              idleLoomsCount: idleCount,
+              averageEfficiency,
+              totalBreakdownMins,
+              remarks,
+              status,
+              timeSlots: resolvedTimeSlots,
+              initialTimeSlot: resolvedInitialTimeSlot,
+            },
+          });
+
+          if (validDeletions.length > 0) {
+            await tx.loomReadingEntry.deleteMany({
+              where: {
+                sheetId: upsertedSheet.id,
+                OR: validDeletions,
+              },
+            });
+          }
+
+          const BATCH_SIZE = 50;
+          for (let i = 0; i < changedEntries.length; i += BATCH_SIZE) {
+            const batch = changedEntries.slice(i, i + BATCH_SIZE);
+            const valueRows = batch.map((item) => {
+              const intervalPhotosJson =
+                item.intervalPhotos !== null && item.intervalPhotos !== undefined
+                  ? JSON.stringify(item.intervalPhotos)
+                  : null;
+              return Prisma.sql`(
+                ${randomUUID()},
+                ${upsertedSheet.id},
+                ${item.loomNumber}::integer,
+                ${item.rowSequence}::integer,
+                ${item.operatorName}::text,
+                ${item.size}::text,
+                ${item.denier}::text,
+                ${item.qualityType}::text,
+                ${item.initialReading}::double precision,
+                ${item.r1Reading}::double precision,
+                ${item.r1Prod}::double precision,
+                ${item.r2Reading}::double precision,
+                ${item.r2Prod}::double precision,
+                ${item.r3Reading}::double precision,
+                ${item.r3Prod}::double precision,
+                ${item.r4Reading}::double precision,
+                ${item.r4Prod}::double precision,
+                ${item.r5Reading}::double precision,
+                ${item.r5Prod}::double precision,
+                ${item.r6Reading}::double precision,
+                ${item.r6Prod}::double precision,
+                ${item.totalProduction}::double precision,
+                ${item.breakdownReason}::text,
+                ${item.breakdownMinutes}::integer,
+                ${item.changeoverTargetQuality}::text,
+                ${item.efficiencyPct}::double precision,
+                ${item.status}::text,
+                ${item.remarks}::text,
+                ${item.photoUrl}::text,
+                ${intervalPhotosJson}::jsonb,
+                NOW(),
+                NOW()
+              )`;
+            });
+
+            await tx.$executeRaw`
+              INSERT INTO "LoomReadingEntry" (
+                "id",
+                "sheetId",
+                "loomNumber",
+                "rowSequence",
+                "operatorName",
+                "size",
+                "denier",
+                "qualityType",
+                "initialReading",
+                "r1Reading",
+                "r1Prod",
+                "r2Reading",
+                "r2Prod",
+                "r3Reading",
+                "r3Prod",
+                "r4Reading",
+                "r4Prod",
+                "r5Reading",
+                "r5Prod",
+                "r6Reading",
+                "r6Prod",
+                "totalProduction",
+                "breakdownReason",
+                "breakdownMinutes",
+                "changeoverTargetQuality",
+                "efficiencyPct",
+                "status",
+                "remarks",
+                "photoUrl",
+                "intervalPhotos",
+                "createdAt",
+                "updatedAt"
+              )
+              VALUES ${Prisma.join(valueRows)}
+              ON CONFLICT ("sheetId", "loomNumber", "rowSequence")
+              DO UPDATE SET
+                "operatorName" = EXCLUDED."operatorName",
+                "size" = EXCLUDED."size",
+                "denier" = EXCLUDED."denier",
+                "qualityType" = EXCLUDED."qualityType",
+                "initialReading" = EXCLUDED."initialReading",
+                "r1Reading" = EXCLUDED."r1Reading",
+                "r1Prod" = EXCLUDED."r1Prod",
+                "r2Reading" = EXCLUDED."r2Reading",
+                "r2Prod" = EXCLUDED."r2Prod",
+                "r3Reading" = EXCLUDED."r3Reading",
+                "r3Prod" = EXCLUDED."r3Prod",
+                "r4Reading" = EXCLUDED."r4Reading",
+                "r4Prod" = EXCLUDED."r4Prod",
+                "r5Reading" = EXCLUDED."r5Reading",
+                "r5Prod" = EXCLUDED."r5Prod",
+                "r6Reading" = EXCLUDED."r6Reading",
+                "r6Prod" = EXCLUDED."r6Prod",
+                "totalProduction" = EXCLUDED."totalProduction",
+                "breakdownReason" = EXCLUDED."breakdownReason",
+                "breakdownMinutes" = EXCLUDED."breakdownMinutes",
+                "changeoverTargetQuality" = EXCLUDED."changeoverTargetQuality",
+                "efficiencyPct" = EXCLUDED."efficiencyPct",
+                "status" = EXCLUDED."status",
+                "remarks" = EXCLUDED."remarks",
+                "photoUrl" = EXCLUDED."photoUrl",
+                "intervalPhotos" = EXCLUDED."intervalPhotos",
+                "updatedAt" = NOW()
+            `;
+          }
+
+          return upsertedSheet;
+        });
 
       if (processedEntries.length > 0) {
 
@@ -856,7 +955,7 @@ export async function POST(request: NextRequest) {
         sheet: "reading-sheet",
         action: "SAVE",
         date,
-        shift: shiftName,
+        shift: resolvedShiftNameForSync,
         clientId: body.clientId,
         user: syncUser,
       });
@@ -903,9 +1002,11 @@ export async function POST(request: NextRequest) {
       const start = Math.max(1, Number(startLoom) || 1);
       const end = Math.min(TOTAL_FACTORY_LOOMS, Number(endLoom) || TOTAL_FACTORY_LOOMS);
 
-      let sheet = await db.loomReadingSheet.findUnique({
+      const candidateShiftNames = getNormalizedShiftCandidates(shiftName);
+      let sheet = await db.loomReadingSheet.findFirst({
         where: {
-          date_shiftName: { date, shiftName },
+          date,
+          shiftName: { in: candidateShiftNames, mode: "insensitive" },
         },
       });
 
@@ -982,8 +1083,12 @@ export async function POST(request: NextRequest) {
     // ACTION 3: RESET_SHEET
     // -------------------------------------------------------------
     if (action === "RESET_SHEET") {
-      const existing = await db.loomReadingSheet.findUnique({
-        where: { date_shiftName: { date, shiftName } },
+      const candidateShiftNames = getNormalizedShiftCandidates(shiftName);
+      const existing = await db.loomReadingSheet.findFirst({
+        where: {
+          date,
+          shiftName: { in: candidateShiftNames, mode: "insensitive" },
+        },
       });
 
       if (existing) {
@@ -996,7 +1101,7 @@ export async function POST(request: NextRequest) {
           module: "LOOM",
           entityId: existing.id,
           newValues: {
-            details: `Reset 2 Hours Loom Reading Sheet for ${date} (${shiftName})`,
+            details: `Reset 2 Hours Loom Reading Sheet for ${date} (${existing.shiftName})`,
           },
         });
       }
@@ -1006,7 +1111,7 @@ export async function POST(request: NextRequest) {
         sheet: "reading-sheet",
         action: "CLEAR",
         date,
-        shift: shiftName,
+        shift: existing?.shiftName || shiftName,
         clientId: body.clientId,
         user: {
           name: authResult.session?.user?.name || authResult.session?.user?.email || "Operator",
