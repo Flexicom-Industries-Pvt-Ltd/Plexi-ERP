@@ -4,6 +4,7 @@ import {
   computeChangeoverSlotLocks,
   hasShiftSlotPassed,
 } from "../changeover-split";
+import { isTimeSlotLocked } from "../../tape-plant/telemetry-time-slots";
 import { LoomReadingEntryItem } from "../loom-reading-types";
 
 function makeEntry(overrides: Partial<LoomReadingEntryItem> = {}): LoomReadingEntryItem {
@@ -155,5 +156,116 @@ describe("Loom Single-Path Change Over Auto-Split & Slot Locking", () => {
     expect(hasShiftSlotPassed("2026-11-30", "Night Shift", "22:00", 1, nightClock)).toBe(true);
     expect(hasShiftSlotPassed("2026-11-30", "Night Shift", "00:00", 2, nightClock)).toBe(false);
     expect(hasShiftSlotPassed("2026-11-30", "Night Shift", "02:00", 3, nightClock)).toBe(false);
+  });
+
+  it("keeps the current active 2-hour window editable on New split rows across all Day Shift intervals", () => {
+    const daySlots = ["10:00", "12:00", "14:00", "16:00", "18:00", "20:00"];
+    const slotChecks = [
+      { hour: 10, min: 30, expectedOpenStartIdx: 1 }, // 10:00-12:00 active -> 10:00..20:00 open
+      { hour: 12, min: 30, expectedOpenStartIdx: 2 }, // 12:00-14:00 active -> 12:00..20:00 open
+      { hour: 15, min: 0, expectedOpenStartIdx: 3 },  // 14:00-16:00 active -> 14:00..20:00 open (15:00 case)
+      { hour: 17, min: 0, expectedOpenStartIdx: 4 },  // 16:00-18:00 active -> 16:00..20:00 open
+      { hour: 19, min: 0, expectedOpenStartIdx: 5 },  // 18:00-20:00 active -> 18:00..20:00 open
+    ];
+
+    for (const tc of slotChecks) {
+      const now = new Date(2026, 11, 1, tc.hour, tc.min, 0);
+      const blankOldRow = makeEntry({
+        initialReading: null,
+        r1Reading: null,
+        r1Prod: null,
+        r2Reading: null,
+        r2Prod: null,
+        totalProduction: 0,
+        breakdownReason: "Change Over",
+        changeoverTargetQuality: "AMB/PP/WHT/500/76/S1",
+      });
+      const step = applyEntryChangeWithChangeoverSplit([blankOldRow], {
+        loomNumber: 12,
+        rowSequence: 1,
+        field: "changeoverTargetQuality",
+        value: "AMB/PP/WHT/500/76/S1",
+        availableQualities: QUALITIES,
+      });
+      const [oldRow, newRow] = step.nextEntries;
+
+      const locks = computeChangeoverSlotLocks(newRow, [oldRow, newRow], {
+        slotDate: "2026-12-01",
+        shiftName: "DAY",
+        initialTimeSlot: "08:00",
+        timeSlots: daySlots,
+        isBaseSlotLocked: (slotTime) => isTimeSlotLocked("2026-12-01", slotTime, 120, "DAY", now),
+        now,
+      });
+
+      for (let i = 1; i <= 6; i++) {
+        expect(locks.locked[i]).toBe(i < tc.expectedOpenStartIdx);
+      }
+    }
+  });
+
+  it("still blocks pre-changeover slots covered on Old row while keeping current window open if not recorded on Old", () => {
+    // At 15:00 (14:00-16:00 active window): Old row recorded up to 12:00 (r2Reading), NOT 14:00
+    const now = new Date(2026, 11, 1, 15, 0, 0);
+    const parent = makeEntry({
+      breakdownReason: "Change Over",
+      changeoverTargetQuality: "AMB/PP/WHT/500/76/S1",
+      initialReading: 1000,
+      r1Reading: 1200,
+      r2Reading: 1450,
+    });
+    const step = applyEntryChangeWithChangeoverSplit([parent], {
+      loomNumber: 12,
+      rowSequence: 1,
+      field: "changeoverTargetQuality",
+      value: "AMB/PP/WHT/500/76/S1",
+      availableQualities: QUALITIES,
+    });
+    const [oldRow, newRow] = step.nextEntries;
+    const locks = computeChangeoverSlotLocks(newRow, [oldRow, newRow], {
+      slotDate: "2026-12-01",
+      shiftName: "DAY",
+      initialTimeSlot: "08:00",
+      timeSlots: ["10:00", "12:00", "14:00", "16:00", "18:00", "20:00"],
+      isBaseSlotLocked: (slotTime) => isTimeSlotLocked("2026-12-01", slotTime, 120, "DAY", now),
+      now,
+    });
+
+    // I/R (carried), 10:00, 12:00 locked; 14:00..20:00 open!
+    expect(locks.locked).toEqual([true, true, true, false, false, false, false]);
+  });
+
+  it("keeps active overnight Night Shift window editable on New split rows", () => {
+    // Shift date 2026-12-01 Night Shift at 01:00 AM on 2026-12-02 (00:00-02:00 active window)
+    const now = new Date(2026, 11, 2, 1, 0, 0);
+    const nightSlots = ["22:00", "00:00", "02:00", "04:00", "06:00", "08:00"];
+    const parent = makeEntry({
+      breakdownReason: "Change Over",
+      changeoverTargetQuality: "AMB/PP/WHT/500/76/S1",
+      initialReading: 1000,
+      r1Reading: 1180,
+      r2Reading: null,
+      r2Prod: null,
+      totalProduction: 180,
+    });
+    const step = applyEntryChangeWithChangeoverSplit([parent], {
+      loomNumber: 12,
+      rowSequence: 1,
+      field: "changeoverTargetQuality",
+      value: "AMB/PP/WHT/500/76/S1",
+      availableQualities: QUALITIES,
+    });
+    const [oldRow, newRow] = step.nextEntries;
+    const locks = computeChangeoverSlotLocks(newRow, [oldRow, newRow], {
+      slotDate: "2026-12-01",
+      shiftName: "NIGHT",
+      initialTimeSlot: "20:00",
+      timeSlots: nightSlots,
+      isBaseSlotLocked: (slotTime) => isTimeSlotLocked("2026-12-01", slotTime, 120, "NIGHT", now),
+      now,
+    });
+
+    // 20:00 (I/R carried/expired), 22:00 (covered & expired) locked; 00:00 (active!) .. 08:00 open!
+    expect(locks.locked).toEqual([true, true, false, false, false, false, false]);
   });
 });
