@@ -1027,11 +1027,11 @@ export function LoomReadingSheetSection() {
   const isSlotLocked = useCallback(
     (slotTime: string): boolean => {
       if (!slotTime) return false;
-      const expired = isTimeSlotLocked(selectedDate, slotTime, 120);
+      const expired = isTimeSlotLocked(selectedDate, slotTime, 120, selectedShift);
       if (!expired) return false;
       return !unlockedSlots.has(slotTime);
     },
-    [selectedDate, unlockedSlots]
+    [selectedDate, selectedShift, unlockedSlots]
   );
 
   const handleToggleSlotUnlock = async (slotTime: string) => {
