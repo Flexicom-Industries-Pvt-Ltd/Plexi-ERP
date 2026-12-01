@@ -69,15 +69,41 @@ export function generateShiftTimeSlots(
 /**
  * Checks whether a telemetry interval slot has expired and should auto-lock.
  * Default grace period is 120 minutes (2 hours) past the slot start time.
+ * When `shiftName` is provided, overnight Night Shift slots (00:00..08:00) and
+ * 12-hour Day Shift slots are anchored accurately relative to the shift date.
  */
 export function isTimeSlotLocked(
   slotDate: string,
   slotTime: string,
-  graceMinutes: number = 120
+  graceMinutes: number = 120,
+  shiftName?: string,
+  now: Date = new Date()
 ): boolean {
   if (!slotDate || !slotTime) return false;
 
-  const now = new Date();
+  const [slotH, slotM] = slotTime.split(":").map(Number);
+  if (isNaN(slotH)) return false;
+
+  if (shiftName) {
+    const [y, m, d] = slotDate.split("-").map(Number);
+    if (!Number.isFinite(y) || !Number.isFinite(m) || !Number.isFinite(d)) return false;
+
+    const upperShift = shiftName.toUpperCase();
+    const isNight = upperShift.includes("NIGHT") || upperShift.includes("SHIFT B");
+
+    const slotTimestamp = new Date(y, m - 1, d, slotH, slotM || 0, 0, 0);
+    if (isNight && slotH < 12) {
+      // Overnight Night Shift slots (00:00..08:00) occur on the following calendar morning
+      slotTimestamp.setDate(slotTimestamp.getDate() + 1);
+    } else if (!isNight && slotH < 8) {
+      // Afternoon Day Shift slots in 12h notation (e.g. 02:00..06:00) -> 14:00..18:00
+      slotTimestamp.setHours(slotH + 12);
+    }
+
+    const expiryTimestamp = slotTimestamp.getTime() + graceMinutes * 60 * 1000;
+    return now.getTime() > expiryTimestamp;
+  }
+
   const todayStr = now.toISOString().slice(0, 10);
 
   // Past dates are automatically locked
@@ -91,9 +117,6 @@ export function isTimeSlotLocked(
   }
 
   // Same day: evaluate slot time + grace period
-  const [slotH, slotM] = slotTime.split(":").map(Number);
-  if (isNaN(slotH)) return false;
-
   const slotTimestamp = new Date(now);
   slotTimestamp.setHours(slotH, slotM || 0, 0, 0);
 
