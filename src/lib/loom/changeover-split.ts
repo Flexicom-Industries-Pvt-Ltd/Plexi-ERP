@@ -165,14 +165,10 @@ export function computeChangeoverSlotLocks(
 
   if (isNewSplitRow && prevRow) {
     const prevLast = getLastRecordedSlotIndex(prevRow);
-    const passedIdx = getHighestPassedSlotIndex(
-      opts.slotDate,
-      opts.shiftName,
-      opts.initialTimeSlot,
-      opts.timeSlots,
-      opts.now
-    );
-    cutoffIndex = Math.max(prevLast, passedIdx);
+    // Lock only slots already recorded on the old quality row; elapsed 2h windows
+    // are enforced uniformly below via opts.isBaseSlotLocked (preserving the current
+    // active 2-hour interval across all slots & shifts, e.g. 14:00 at 15:00).
+    cutoffIndex = prevLast;
 
     // Block initialReading if auto-carried from a recorded previous reading
     if (prevLast >= 0 && isValidNumber(entry.initialReading)) {
@@ -183,7 +179,7 @@ export function computeChangeoverSlotLocks(
     for (let i = 1; i <= 6; i++) {
       if (i <= cutoffIndex) {
         locked[i] = true;
-        reasons[i] = "Time/slot already passed before Change Over";
+        reasons[i] = "Already recorded on pre-changeover quality row";
       }
     }
   }
