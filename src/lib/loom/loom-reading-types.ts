@@ -198,3 +198,80 @@ export function isLoomActive(entry: LoomReadingEntryItem): boolean {
   if (Boolean(entry.changeoverTargetQuality && entry.changeoverTargetQuality.trim())) return true;
   return false;
 }
+
+/**
+ * Counts unique physical looms (deduplicated across multi-row changeover splits)
+ * so Running + Idle never exceed total factory looms (e.g. 91).
+ */
+export function countUniqueLoomStatuses(
+  entries: ReadonlyArray<
+    Pick<
+      LoomReadingEntryItem,
+      | "loomNumber"
+      | "status"
+      | "totalProduction"
+      | "initialReading"
+      | "r1Reading"
+      | "r2Reading"
+      | "r3Reading"
+      | "r4Reading"
+      | "r5Reading"
+      | "r6Reading"
+      | "operatorName"
+      | "qualityType"
+      | "breakdownMinutes"
+      | "breakdownReason"
+      | "changeoverTargetQuality"
+    >
+  >,
+  options?: {
+    totalFactoryLooms?: number;
+    incrementalPartialSheet?: boolean;
+    mode?: "active" | "running";
+  }
+): {
+  runningLooms: number;
+  idleLooms: number;
+  totalLooms: number;
+} {
+  const totalFactoryLooms = options?.totalFactoryLooms ?? TOTAL_FACTORY_LOOMS;
+  const mode = options?.mode ?? "running";
+
+  const seenLooms = new Set<number>();
+  const runningLoomsSet = new Set<number>();
+  const explicitlyStoppedSet = new Set<number>();
+
+  for (const e of entries) {
+    const loomNum = Number(e.loomNumber);
+    if (!Number.isFinite(loomNum) || loomNum <= 0) continue;
+    seenLooms.add(loomNum);
+
+    const isRunning =
+      mode === "active"
+        ? isLoomActive(e as LoomReadingEntryItem)
+        : (e.status === "RUNNING" || e.status === "CHANGEOVER" || (e.totalProduction ?? 0) > 0) &&
+          e.status !== "STOP";
+
+    if (isRunning) {
+      runningLoomsSet.add(loomNum);
+    } else if (e.status === "IDLE" || e.status === "STOP") {
+      explicitlyStoppedSet.add(loomNum);
+    }
+  }
+
+  for (const loomNum of runningLoomsSet) {
+    explicitlyStoppedSet.delete(loomNum);
+  }
+
+  if (options?.incrementalPartialSheet && seenLooms.size < totalFactoryLooms) {
+    const idleLooms = Math.min(totalFactoryLooms, explicitlyStoppedSet.size);
+    const runningLooms = Math.max(0, totalFactoryLooms - idleLooms);
+    return { runningLooms, idleLooms, totalLooms: totalFactoryLooms };
+  }
+
+  const totalLooms = Math.max(totalFactoryLooms, seenLooms.size);
+  const runningLooms = Math.min(totalLooms, runningLoomsSet.size);
+  const idleLooms = Math.max(0, totalLooms - runningLooms);
+
+  return { runningLooms, idleLooms, totalLooms };
+}
