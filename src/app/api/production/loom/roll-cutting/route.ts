@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { requireLoomApiPermission } from "@/lib/loom/permissions";
 import { logAudit } from "@/lib/audit-logger";
 import { emitProductionSync } from "@/lib/realtime/production-bus";
+import { getNormalizedShiftCandidates } from "@/lib/loom/reading-sheet-google-docs-sync";
 import {
   LoomRollCuttingEntryItem,
   computeRollMeters,
@@ -12,26 +13,6 @@ import {
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
-
-function getNormalizedShiftCandidates(shiftName: string): string[] {
-  const clean = (shiftName || "").trim();
-  const upper = clean.toUpperCase();
-  const candidates = new Set<string>([clean, upper, clean.toLowerCase()]);
-  if (upper === "DAY" || upper === "DAY SHIFT" || upper === "SHIFT A") {
-    candidates.add("DAY");
-    candidates.add("Day Shift");
-    candidates.add("Day");
-    candidates.add("Shift A");
-    candidates.add("DAY SHIFT");
-  } else if (upper === "NIGHT" || upper === "NIGHT SHIFT" || upper === "SHIFT B") {
-    candidates.add("NIGHT");
-    candidates.add("Night Shift");
-    candidates.add("Night");
-    candidates.add("Shift B");
-    candidates.add("NIGHT SHIFT");
-  }
-  return Array.from(candidates);
-}
 
 /**
  * Generates a permanently unique, monotonic, server-side roll number following
@@ -146,7 +127,7 @@ export async function GET(request: NextRequest) {
       db.loomRollCuttingReport.findFirst({
         where: {
           date: dateParam,
-          shiftName: { in: candidateShiftNames },
+          shiftName: { in: candidateShiftNames, mode: "insensitive" },
         },
         include: {
           entries: {
@@ -511,7 +492,7 @@ export async function POST(request: NextRequest) {
       const existingReport = await db.loomRollCuttingReport.findFirst({
         where: {
           date,
-          shiftName: { in: candidateShiftNames },
+          shiftName: { in: candidateShiftNames, mode: "insensitive" },
         },
       });
 
