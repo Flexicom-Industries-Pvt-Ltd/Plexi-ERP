@@ -36,6 +36,7 @@ import {
   computeIntervalDeltas,
   computeLoomEfficiency,
   isLoomActive,
+  countUniqueLoomStatuses,
   LOOM_BREAKDOWN_REASONS,
   IntervalKpiSummary,
 } from "@/lib/loom/loom-reading-types";
@@ -747,8 +748,7 @@ export function LoomReadingSheetSection() {
     const totalBreakdownMins = entries.reduce((s, e) => s + (Number(e.breakdownMinutes) || 0), 0);
 
     const runningEntries = entries.filter((e) => isLoomActive(e));
-    const runningLooms = runningEntries.length;
-    const idleLooms = entries.length - runningLooms;
+    const { runningLooms, idleLooms } = countUniqueLoomStatuses(entries, { mode: "active" });
 
     const effValues = runningEntries
       .map((e) => e.efficiencyPct || 0)
@@ -875,8 +875,12 @@ export function LoomReadingSheetSection() {
       });
 
       if (targetStatus === "SUBMITTED") {
+        const rollSyncText =
+          json.rollSyncCount > 0
+            ? ` ${json.rollSyncCount} completed roll(s) synced to Roll Cutting & Roll Stock.`
+            : "";
         showNotification(
-          `Sheet submitted successfully: ${liveTotals.totalShiftMeters.toLocaleString()} m across ${liveTotals.runningLooms} running looms (Avg Eff: ${liveTotals.averageEfficiency}%).`
+          `Sheet submitted successfully: ${liveTotals.totalShiftMeters.toLocaleString()} m across ${liveTotals.runningLooms} running looms (Avg Eff: ${liveTotals.averageEfficiency}%).${rollSyncText}`
         );
       } else {
         showNotification(

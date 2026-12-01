@@ -1,5 +1,11 @@
 import { describe, it, expect, vi } from "vitest";
-import { computeIntervalDeltas, computeLoomEfficiency, isLoomActive, LoomReadingEntryItem } from "../loom-reading-types";
+import {
+  computeIntervalDeltas,
+  computeLoomEfficiency,
+  isLoomActive,
+  countUniqueLoomStatuses,
+  LoomReadingEntryItem,
+} from "../loom-reading-types";
 import { exportLoomReadingSheetExcel } from "../loom-reading-export";
 import { generateLoomReadingHtml } from "../print-loom-reading";
 import * as XLSX from "xlsx";
@@ -459,6 +465,59 @@ describe("2 Hours Loom Reading Export & Print Engine", () => {
       expect(nightSlots).toHaveLength(6);
       expect(dayInitial).toBe("08:00");
       expect(nightInitial).toBe("20:00");
+    });
+
+    it("should count unique physical looms (<= 91) even when 25 looms have changeover split rows", () => {
+      const entries: Array<Parameters<typeof countUniqueLoomStatuses>[0][number]> = [];
+      for (let i = 1; i <= 91; i++) {
+        entries.push({
+          loomNumber: i,
+          qualityType: "PP/W/500",
+          status: i <= 25 ? "CHANGEOVER" : "RUNNING",
+          breakdownReason: i <= 25 ? "Change Over" : null,
+          changeoverTargetQuality: i <= 25 ? "PP/Y/500" : null,
+          totalProduction: 100,
+          operatorName: "",
+          initialReading: null,
+          r1Reading: null,
+          r2Reading: null,
+          r3Reading: null,
+          r4Reading: null,
+          r5Reading: null,
+          r6Reading: null,
+          breakdownMinutes: 0,
+        });
+        if (i <= 25) {
+          entries.push({
+            loomNumber: i,
+            qualityType: "PP/Y/500",
+            status: "RUNNING",
+            totalProduction: 50,
+            operatorName: "",
+            initialReading: null,
+            r1Reading: null,
+            r2Reading: null,
+            r3Reading: null,
+            r4Reading: null,
+            r5Reading: null,
+            r6Reading: null,
+            breakdownMinutes: 0,
+            breakdownReason: null,
+            changeoverTargetQuality: null,
+          });
+        }
+      }
+
+      // 116 total rows across 91 physical looms
+      expect(entries).toHaveLength(116);
+      const activeCounts = countUniqueLoomStatuses(entries, { mode: "active" });
+      expect(activeCounts.runningLooms).toBe(91);
+      expect(activeCounts.idleLooms).toBe(0);
+      expect(activeCounts.totalLooms).toBe(91);
+
+      const runningCounts = countUniqueLoomStatuses(entries, { mode: "running" });
+      expect(runningCounts.runningLooms).toBe(91);
+      expect(runningCounts.idleLooms).toBe(0);
     });
   });
 });
