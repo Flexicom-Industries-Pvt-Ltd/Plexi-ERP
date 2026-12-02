@@ -6,6 +6,7 @@ import { requireLoomApiPermission } from "@/lib/loom/permissions";
 import { logAudit } from "@/lib/audit-logger";
 import { withResourceLock } from "@/lib/concurrency-lock";
 import { emitProductionSync } from "@/lib/realtime/production-bus";
+import { triggerOpportunisticPhotoPrune } from "@/lib/production/photo-retention";
 import { getNormalizedShiftCandidates } from "@/lib/loom/reading-sheet-google-docs-sync";
 import {
   SyncableReadingEntry,
@@ -40,6 +41,7 @@ function safeNullableNumber(value: unknown): number | null {
 }
 
 export async function GET(request: NextRequest) {
+  triggerOpportunisticPhotoPrune();
   const authResult = await requireLoomApiPermission("canRead");
   if (!authResult.ok) {
     return NextResponse.json({ error: authResult.error }, { status: authResult.status });
