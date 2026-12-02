@@ -1,18 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { auth } from "@/auth";
-import { Module } from "@/generated/prisma";
-import { logAudit } from "@/lib/audit-logger";
 import { fetchNeonStorageTelemetry } from "@/lib/telemetry/neon-storage";
-import { pruneExpiredGatePhotos } from "@/lib/gate/gate-photo-retention";
-import { pruneExpiredEvidencePhotos } from "@/lib/production/photo-retention";
 
 export const dynamic = "force-dynamic";
 
-function checkTelemetryPermission(session: any, requiredAction: "canRead" | "canUpdate") {
+function checkTelemetryPermission(session: any) {
   const permissions = session?.user?.permissions || [];
   if (session?.user?.role === "SUPERADMIN") return true;
-  return permissions.some((p: any) => p.module === "SETTINGS" && Boolean(p[requiredAction]));
+  return permissions.some((p: any) => p.module === "SETTINGS" && Boolean(p.canRead));
 }
 
 export async function GET(request: NextRequest) {
@@ -21,7 +17,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  if (!checkTelemetryPermission(session, "canRead")) {
+  if (!checkTelemetryPermission(session)) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
@@ -119,7 +115,6 @@ export async function GET(request: NextRequest) {
         moduleActivity,
         systemHealth,
         neonStorage,
-        canManageRetention: checkTelemetryPermission(session, "canUpdate"),
       },
       {
         headers: {
@@ -130,54 +125,5 @@ export async function GET(request: NextRequest) {
   } catch (error) {
     console.error("Telemetry fetch failed:", error);
     return NextResponse.json({ error: "Failed to fetch telemetry data" }, { status: 500 });
-  }
-}
-
-export async function POST(request: NextRequest) {
-  const session = await auth();
-  if (!session?.user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-
-  if (!checkTelemetryPermission(session, "canUpdate")) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
-
-  try {
-    const body = await request.json();
-    const action = body?.action;
-
-    if (action !== "PRUNE_EXPIRED_PHOTOS") {
-      return NextResponse.json({ error: `Unsupported action: ${action}` }, { status: 400 });
-    }
-
-    const [gateResult, productionResult] = await Promise.all([
-      pruneExpiredGatePhotos(3),
-      pruneExpiredEvidencePhotos(3),
-    ]);
-
-    const gatePruned = gateResult.totalPruned || 0;
-    const productionPruned = productionResult.totalPruned || 0;
-
-    await logAudit({
-      action: "UPDATE",
-      module: Module.SETTINGS,
-      entityId: "neon-storage-retention",
-      newValues: {
-        details: `Manual 3-day upload cleanup triggered from System Telemetry: ${gatePruned} Security Gate uploads and ${productionPruned} Production evidence photos pruned.`,
-      },
-    });
-
-    const neonStorage = await fetchNeonStorageTelemetry();
-
-    return NextResponse.json({
-      success: true,
-      gatePruned,
-      productionPruned,
-      neonStorage,
-    });
-  } catch (error) {
-    console.error("Telemetry retention cleanup failed:", error);
-    return NextResponse.json({ error: "Failed to run storage cleanup" }, { status: 500 });
   }
 }
