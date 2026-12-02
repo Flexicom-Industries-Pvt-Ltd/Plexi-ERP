@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { requireLoomApiPermission } from "@/lib/loom/permissions";
 import { logAudit } from "@/lib/audit-logger";
 import { emitProductionSync } from "@/lib/realtime/production-bus";
+import { triggerOpportunisticPhotoPrune } from "@/lib/production/photo-retention";
 import { getNormalizedShiftCandidates } from "@/lib/loom/reading-sheet-google-docs-sync";
 import {
   LoomRollCuttingEntryItem,
@@ -74,6 +75,7 @@ async function getGuaranteedServerRollNumber(targetDate?: string, offset: number
 }
 
 export async function GET(request: NextRequest) {
+  triggerOpportunisticPhotoPrune();
   const authResult = await requireLoomApiPermission("canRead");
   if (!authResult.ok) {
     return NextResponse.json({ error: authResult.error }, { status: authResult.status });
