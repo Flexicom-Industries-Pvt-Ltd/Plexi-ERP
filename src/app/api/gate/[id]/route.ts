@@ -3,6 +3,7 @@ import { requireApiAuth } from "@/lib/api-auth";
 import { apiError, apiSuccess } from "@/lib/api-response";
 import { Module } from "@/generated/prisma";
 import { GateService } from "@/services/gate.service";
+import { triggerOpportunisticGatePhotoPrune } from "@/lib/gate/gate-photo-retention";
 
 export const dynamic = "force-dynamic";
 
@@ -10,6 +11,7 @@ export async function GET(
   _request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  triggerOpportunisticGatePhotoPrune();
   const { id } = await params;
   const authResult = await requireApiAuth({
     module: Module.SECURITY_GATE,

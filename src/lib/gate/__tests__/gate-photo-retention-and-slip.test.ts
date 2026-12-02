@@ -51,7 +51,7 @@ describe("Gate Entry Photo Compression & Retention Pipeline", () => {
   });
 
   describe("Gate Photo 3-Day Auto-Purge & Retention", () => {
-    it("prunes expired truck and inspection photos older than 3 days and cleans up disk files", async () => {
+    it("prunes ALL expired uploaded files and base64 images older than 3 days (photos, slips, invoices) while cleaning disk files", async () => {
       const mockCandidateDocs = [
         {
           id: "doc-1",
@@ -68,20 +68,32 @@ describe("Gate Entry Photo Compression & Retention Pipeline", () => {
         {
           id: "doc-3",
           documentType: "Gross Weighbridge Slip",
-          fileUrl: "/uploads/gate-documents/weighbridge-789.pdf",
+          fileUrl: "data:image/webp;base64,UklGRpD4",
           remarks: "Gross: 24,560 kg",
+        },
+        {
+          id: "doc-4",
+          documentType: "Invoice",
+          fileUrl: "data:image/webp;base64,INV12345",
+          remarks: "Supplier invoice",
+        },
+        {
+          id: "doc-5",
+          documentType: "Other",
+          fileUrl: "local-check",
+          remarks: "No file uploaded placeholder",
         },
       ];
 
       (db.gateDocument.findMany as any).mockResolvedValue(mockCandidateDocs);
-      (db.gateDocument.updateMany as any).mockResolvedValue({ count: 2 });
+      (db.gateDocument.updateMany as any).mockResolvedValue({ count: 4 });
 
       const result = await pruneExpiredGatePhotos(3);
 
       expect(result.success).toBe(true);
-      expect(result.totalPruned).toBe(2); // Only doc-1 and doc-2 (photos), not doc-3 (slip/PDF)
+      expect(result.totalPruned).toBe(4);
       expect(db.gateDocument.updateMany).toHaveBeenCalledWith({
-        where: { id: { in: ["doc-1", "doc-2"] } },
+        where: { id: { in: ["doc-1", "doc-2", "doc-3", "doc-4"] } },
         data: { fileUrl: null },
       });
       expect(fsPromises.unlink).toHaveBeenCalledTimes(2);
