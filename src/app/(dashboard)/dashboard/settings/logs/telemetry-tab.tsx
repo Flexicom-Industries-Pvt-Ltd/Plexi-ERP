@@ -28,9 +28,7 @@ import {
   Image as ImageIcon,
   Layers,
   RefreshCw,
-  Trash2,
   Search,
-  CheckCircle2,
 } from "lucide-react";
 import type { NeonStorageTelemetry } from "@/lib/telemetry/neon-storage";
 
@@ -59,7 +57,6 @@ interface TelemetryData {
     memoryHeapTotalMB: number;
   };
   neonStorage?: NeonStorageTelemetry;
-  canManageRetention?: boolean;
 }
 
 const COLORS = ["#3b82f6", "#10b981", "#f59e0b", "#ef4444", "#8b5cf6", "#06b6d4", "#64748b"];
@@ -85,8 +82,6 @@ export function TelemetryTab() {
   const [data, setData] = useState<TelemetryData | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [pruning, setPruning] = useState(false);
-  const [pruneNotice, setPruneNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   // Storage drill-down filters
@@ -114,29 +109,6 @@ export function TelemetryTab() {
   useEffect(() => {
     fetchTelemetry(false);
   }, [fetchTelemetry]);
-
-  const handlePruneExpired = async () => {
-    setPruning(true);
-    setPruneNotice(null);
-    try {
-      const res = await fetch("/api/telemetry", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "PRUNE_EXPIRED_PHOTOS" }),
-      });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "Cleanup failed");
-
-      setData((prev) => (prev ? { ...prev, neonStorage: json.neonStorage } : prev));
-      setPruneNotice(
-        `Cleaned ${json.gatePruned} Gate upload(s) and ${json.productionPruned} Production photo(s) older than 3 days.`
-      );
-    } catch (err: any) {
-      setPruneNotice(err.message || "Failed to prune expired photos");
-    } finally {
-      setPruning(false);
-    }
-  };
 
   const filteredTables = useMemo(() => {
     const tables = data?.neonStorage?.tables || [];
@@ -219,24 +191,6 @@ export function TelemetryTab() {
             </div>
 
             <div className="flex items-center gap-2">
-              {data.canManageRetention && (
-                <button
-                  type="button"
-                  onClick={handlePruneExpired}
-                  disabled={pruning}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-800 transition-colors cursor-pointer disabled:opacity-50"
-                  title="Purge Security Gate & Production uploads older than 3 days"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  <span>
-                    {pruning
-                      ? "Pruning..."
-                      : storage.mediaStorage.totalExpiredMB > 0
-                      ? `Prune >3d Uploads (${storage.mediaStorage.totalExpiredMB} MB)`
-                      : "Prune >3d Uploads"}
-                  </span>
-                </button>
-              )}
               <button
                 type="button"
                 onClick={() => fetchTelemetry(true)}
@@ -248,13 +202,6 @@ export function TelemetryTab() {
               </button>
             </div>
           </div>
-
-          {pruneNotice && (
-            <div className="px-4 py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-medium flex items-center gap-2">
-              <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
-              <span>{pruneNotice}</span>
-            </div>
-          )}
 
           {/* ── 4 Neon Storage KPI Cards ── */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
