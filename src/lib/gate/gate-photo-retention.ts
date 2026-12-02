@@ -2,48 +2,31 @@ import { db } from "@/lib/db";
 import { format } from "date-fns";
 import path from "path";
 import { unlink } from "fs/promises";
+import { scheduleRetentionBackground } from "@/lib/retention/schedule-background";
 
 let lastGatePruneTimestamp = 0;
 const PRUNE_INTERVAL_MS = 4 * 60 * 60 * 1000; // Run at most once every 4 hours per server instance
 
-const PHOTO_DOCUMENT_TYPES = [
-  "truck photo",
-  "vehicle photo",
-  "truck / vehicle photo",
-  "driver photo",
-  "driver id / license photo",
-  "container photo",
-  "seal photo",
-  "cargo photo",
-  "physical condition photo",
-  "inspection photo",
-];
-
-function isPhotoDocument(documentType: string, fileUrl: string | null): boolean {
-  const normType = (documentType || "").toLowerCase().trim();
-  if (PHOTO_DOCUMENT_TYPES.some((pt) => normType.includes(pt))) {
-    return true;
-  }
-  if (normType.endsWith("photo") || normType.includes("photo") || normType.includes("image")) {
-    return true;
-  }
-  if (fileUrl) {
-    return /\.(jpg|jpeg|png|webp|gif|heic)(\?.*)?$/i.test(fileUrl);
-  }
-  return false;
+/**
+ * Checks whether a stored `GateDocument.fileUrl` represents an actual uploaded file/image
+ * (disk upload path, base64 data URI, or remote URL) rather than a placeholder flag.
+ */
+function isPrunableUploadedFile(fileUrl: string | null): boolean {
+  if (!fileUrl) return false;
+  const trimmed = fileUrl.trim();
+  return trimmed.length > 0 && trimmed !== "local-check";
 }
 
 /**
- * Prunes temporary gate entry evidence photos older than retentionDays (default 3 days)
+ * Prunes all uploaded gate entry files/images older than retentionDays (default 3 days)
  * from both physical server storage and the database.
- * Preserves the document verification record, timestamps, and audit trail.
+ * Preserves the document verification record, remarks, timestamps, and audit trail.
  */
 export async function pruneExpiredGatePhotos(retentionDays: number = 3) {
   const cutoffDate = new Date();
   cutoffDate.setDate(cutoffDate.getDate() - retentionDays);
 
   try {
-    // Find documents older than cutoffDate that have an uploaded fileUrl
     const candidateDocs = await db.gateDocument.findMany({
       where: {
         createdAt: { lt: cutoffDate },
@@ -57,10 +40,7 @@ export async function pruneExpiredGatePhotos(retentionDays: number = 3) {
       },
     });
 
-    // Filter to temporary inspection/truck photos
-    const docsToPrune = candidateDocs.filter((doc) =>
-      isPhotoDocument(doc.documentType, doc.fileUrl)
-    );
+    const docsToPrune = candidateDocs.filter((doc) => isPrunableUploadedFile(doc.fileUrl));
 
     let deletedFilesCount = 0;
 
@@ -105,7 +85,8 @@ export async function pruneExpiredGatePhotos(retentionDays: number = 3) {
 
 /**
  * Non-blocking opportunistic trigger for gate photo pruning.
- * Executes at most once every 4 hours per server container without impeding API response times.
+ * Uses Next.js `after()` so serverless runtimes complete the prune after responding,
+ * throttled to at most once every 4 hours per container.
  */
 export function triggerOpportunisticGatePhotoPrune(): void {
   const now = Date.now();
@@ -114,16 +95,14 @@ export function triggerOpportunisticGatePhotoPrune(): void {
   }
   lastGatePruneTimestamp = now;
 
-  // Run in next tick asynchronously
-  setTimeout(() => {
-    pruneExpiredGatePhotos(3)
-      .then((res) => {
-        if (res.totalPruned > 0) {
-          console.info(`[Gate Photo Retention] Pruned ${res.totalPruned} expired photos (>3 days old).`);
-        }
-      })
-      .catch((err) => {
-        console.warn("[Gate Photo Retention] Opportunistic prune error:", err);
-      });
-  }, 100);
+  scheduleRetentionBackground(async () => {
+    try {
+      const res = await pruneExpiredGatePhotos(3);
+      if (res.totalPruned > 0) {
+        console.info(`[Gate Photo Retention] Pruned ${res.totalPruned} expired uploads (>3 days old).`);
+      }
+    } catch (err) {
+      console.warn("[Gate Photo Retention] Opportunistic prune error:", err);
+    }
+  });
 }

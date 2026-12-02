@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
 import { Prisma } from "@/generated/prisma";
 import { format } from "date-fns";
+import { scheduleRetentionBackground } from "@/lib/retention/schedule-background";
 
 let lastPruneTimestamp = 0;
 const PRUNE_INTERVAL_MS = 4 * 60 * 60 * 1000; // Run at most once every 4 hours per container
@@ -54,13 +55,20 @@ export async function pruneExpiredEvidencePhotos(retentionDays: number = 3) {
         data: { photoUrl: null },
       }),
 
-      // 4. Loom 2H Reading Entries
+      // 4. Loom 2H Reading Entries (match either old sheet production date or createdAt)
       db.loomReadingEntry.updateMany({
         where: {
-          createdAt: { lt: cutoffDate },
           OR: [
-            { photoUrl: { not: null } },
-            { intervalPhotos: { not: Prisma.JsonNull } },
+            { createdAt: { lt: cutoffDate } },
+            { sheet: { date: { lt: cutoffDateStr } } },
+          ],
+          AND: [
+            {
+              OR: [
+                { photoUrl: { not: null } },
+                { intervalPhotos: { not: Prisma.JsonNull } },
+              ],
+            },
           ],
         },
         data: {
@@ -69,10 +77,13 @@ export async function pruneExpiredEvidencePhotos(retentionDays: number = 3) {
         },
       }),
 
-      // 5. Loom Roll Cutting Entries
+      // 5. Loom Roll Cutting Entries (match either old report date or createdAt)
       db.loomRollCuttingEntry.updateMany({
         where: {
-          createdAt: { lt: cutoffDate },
+          OR: [
+            { createdAt: { lt: cutoffDate } },
+            { report: { date: { lt: cutoffDateStr } } },
+          ],
           photoUrl: { not: null },
         },
         data: { photoUrl: null },
@@ -111,7 +122,7 @@ export async function pruneExpiredEvidencePhotos(retentionDays: number = 3) {
 /**
  * Opportunistically triggers a background photo prune if more than 4 hours
  * have elapsed since the last prune in this runtime.
- * Never blocks the calling request.
+ * Uses Next.js `after()` so serverless functions finish the DB update after responding.
  */
 export function triggerOpportunisticPhotoPrune() {
   const now = Date.now();
@@ -120,8 +131,14 @@ export function triggerOpportunisticPhotoPrune() {
   }
   lastPruneTimestamp = now;
 
-  // Run in background without awaiting
-  pruneExpiredEvidencePhotos(3).catch((err) => {
-    console.warn("Background photo pruning encountered error:", err);
+  scheduleRetentionBackground(async () => {
+    try {
+      const res = await pruneExpiredEvidencePhotos(3);
+      if (res.totalPruned > 0) {
+        console.info(`[Production Photo Retention] Pruned ${res.totalPruned} expired photos (>3 days old).`);
+      }
+    } catch (err) {
+      console.warn("Background photo pruning encountered error:", err);
+    }
   });
 }
