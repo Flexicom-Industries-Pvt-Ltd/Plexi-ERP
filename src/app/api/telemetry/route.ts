@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { auth } from "@/auth";
 import { fetchNeonStorageTelemetry } from "@/lib/telemetry/neon-storage";
+import { triggerOpportunisticLogPrune } from "@/lib/retention/log-retention";
 
 export const dynamic = "force-dynamic";
 
@@ -12,6 +13,7 @@ function checkTelemetryPermission(session: any) {
 }
 
 export async function GET(request: NextRequest) {
+  triggerOpportunisticLogPrune();
   const session = await auth();
   if (!session?.user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
