@@ -5,10 +5,12 @@ import { Module } from "@/generated/prisma";
 import { GateService } from "@/services/gate.service";
 import { withIdempotency } from "@/lib/idempotency";
 import { rateLimiters, applyRateLimitHeaders } from "@/lib/rate-limit";
+import { triggerOpportunisticGatePhotoPrune } from "@/lib/gate/gate-photo-retention";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(request: NextRequest) {
+  triggerOpportunisticGatePhotoPrune();
   const rateLimitRes = await rateLimiters.general(request);
   if (!rateLimitRes.success) {
     const errorResponse = apiError("Too Many Requests: Rate limit exceeded", 429);
