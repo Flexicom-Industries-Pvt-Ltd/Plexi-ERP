@@ -69,7 +69,7 @@
     "@vitejs/plugin-react": "^6.0.5",
     "@vitest/coverage-v8": "^4.1.11",
     "cross-env": "^10.1.0",
-    "electron": "34.2.0",
+    "electron": "45.5.0",
     "electron-builder": "^25.1.8",
     "eslint": "^9.39.5",
     "eslint-config-next": "^16.3.3",
