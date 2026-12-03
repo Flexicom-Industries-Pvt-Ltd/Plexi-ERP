@@ -1,7 +1,7 @@
-import * as XLSX from "xlsx";
 import { TemperaturePrintData } from "./print-temperature-sheet";
 
-export function exportTapePlantTemperatureExcel(data: TemperaturePrintData): void {
+export async function exportTapePlantTemperatureExcel(data: TemperaturePrintData): Promise<void> {
+  const XLSX = await import("xlsx");
   const { date, shiftName, operatorName, status = "SAVED", readings } = data;
   const wb = XLSX.utils.book_new();
 

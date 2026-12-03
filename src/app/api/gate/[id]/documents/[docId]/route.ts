@@ -22,7 +22,16 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     const data = await request.json();
     const doc = await db.gateDocument.findUnique({ 
       where: { id: docId },
-      include: { gateEntry: true }
+      select: {
+        id: true,
+        remarks: true,
+        verifiedBy: true,
+        verifiedAt: true,
+        documentType: true,
+        gateEntry: {
+          select: { id: true, entryNumber: true },
+        },
+      },
     });
 
     if (!doc || !gateEntryMatchesRouteParam(doc.gateEntry, id)) {
@@ -47,7 +56,12 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
       module: "SECURITY_GATE",
       severity: "INFO",
       action: `Updated Gate Document Status to ${updatedDoc.status}`,
-      payload: updatedDoc,
+      payload: {
+        id: updatedDoc.id,
+        documentType: updatedDoc.documentType,
+        status: updatedDoc.status,
+        remarks: updatedDoc.remarks,
+      },
       meta: { entryId: id, documentId: updatedDoc.id },
     }).catch(console.error);
 

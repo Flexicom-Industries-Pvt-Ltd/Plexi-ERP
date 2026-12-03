@@ -1,12 +1,12 @@
-import * as XLSX from "xlsx";
 
-export function exportProductionSummaryExcel(
+export async function exportProductionSummaryExcel(
   overall: any,
   contractorSummary: any[],
   operatorSummary: any[],
   qualitySummary: any[],
   dateRange: { from: string; to: string }
-): void {
+): Promise<void> {
+  const XLSX = await import("xlsx");
   const wb = XLSX.utils.book_new();
 
   // 1. Overall KPI Sheet

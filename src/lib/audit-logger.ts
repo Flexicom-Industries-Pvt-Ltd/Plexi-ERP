@@ -2,6 +2,7 @@ import { db } from "@/lib/db";
 import { Module } from "@/generated/prisma";
 import { headers } from "next/headers";
 import { auth } from "@/auth";
+import { scheduleRetentionBackground } from "@/lib/retention/schedule-background";
 
 export interface LogAuditParams {
   action: string;
@@ -35,24 +36,27 @@ export async function logAudit(params: LogAuditParams) {
       console.warn("Could not retrieve headers for audit log", e);
     }
 
-    // Persist the audit log so serverless invocations do not exit before writing
-    await db.auditLog
-      .create({
-        data: {
-          userId,
-          action: params.action,
-          module: params.module,
-          entityId: params.entityId,
-          oldValues: params.oldValues || null,
-          newValues: params.newValues || null,
-          ipAddress,
-          userAgent,
-          durationMs: params.durationMs,
-        },
-      })
-      .catch((dbError) => {
-        console.error("[AuditLog DB Error]: Failed to save audit log", dbError);
-      });
+    // Schedule AuditLog DB write via Next.js after() so HTTP response returns immediately
+    // while serverless invocation stays alive until write completes.
+    scheduleRetentionBackground(async () => {
+      await db.auditLog
+        .create({
+          data: {
+            userId,
+            action: params.action,
+            module: params.module,
+            entityId: params.entityId,
+            oldValues: params.oldValues || null,
+            newValues: params.newValues || null,
+            ipAddress,
+            userAgent,
+            durationMs: params.durationMs,
+          },
+        })
+        .catch((dbError) => {
+          console.error("[AuditLog DB Error]: Failed to save audit log", dbError);
+        });
+    });
 
   } catch (error) {
     console.error("[AuditLog Error]: Failed to process audit log", error);

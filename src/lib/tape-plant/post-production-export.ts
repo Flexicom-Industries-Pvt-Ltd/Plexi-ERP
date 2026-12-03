@@ -1,7 +1,7 @@
-import * as XLSX from "xlsx";
 import { PostProductionPrintData } from "./print-post-production-sheet";
 
-export function exportTapePlantPostProductionExcel(data: PostProductionPrintData): void {
+export async function exportTapePlantPostProductionExcel(data: PostProductionPrintData): Promise<void> {
+  const XLSX = await import("xlsx");
   const { date, shiftName, operatorName, status, entries } = data;
   const wb = XLSX.utils.book_new();
 

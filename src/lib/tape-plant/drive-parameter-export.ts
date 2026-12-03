@@ -1,7 +1,7 @@
-import * as XLSX from "xlsx";
 import { DriveParameterPrintData } from "./print-drive-parameter-sheet";
 
-export function exportTapePlantDriveExcel(data: DriveParameterPrintData): void {
+export async function exportTapePlantDriveExcel(data: DriveParameterPrintData): Promise<void> {
+  const XLSX = await import("xlsx");
   const { date, shiftName, operatorName, status = "SAVED", records } = data;
   const wb = XLSX.utils.book_new();
 
