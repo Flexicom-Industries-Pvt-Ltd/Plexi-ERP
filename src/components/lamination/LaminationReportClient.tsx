@@ -707,7 +707,7 @@ export function LaminationReportClient() {
                 section="LAMINATION"
                 value={operatorName}
                 onChange={(name) => setOperatorName(name)}
-                placeholder="e.g. Ramesh Kumar"
+                placeholder="Select operator..."
                 inputClassName="h-9"
               />
             </div>
@@ -721,7 +721,7 @@ export function LaminationReportClient() {
               <Input
                 type="number"
                 min="0"
-                placeholder="03"
+                placeholder=""
                 value={helperCount || ""}
                 onChange={(e) => setHelperCount(Number(e.target.value) || 0)}
                 className="h-9 text-xs"
@@ -738,7 +738,7 @@ export function LaminationReportClient() {
                 type="supervisor"
                 value={supervisorName}
                 onChange={(name) => setSupervisorName(name)}
-                placeholder="e.g. S.K. Sharma"
+                placeholder="Select supervisor..."
                 inputClassName="h-9"
               />
             </div>
@@ -749,7 +749,7 @@ export function LaminationReportClient() {
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-2.5 min-w-0">
           <div className="bg-white p-3 rounded-lg border border-slate-200/80 shadow-2xs">
             <div className="text-[11px] font-medium text-slate-500 uppercase">Rolls</div>
-            <div className="text-lg font-bold text-slate-800">{entries.length}</div>
+            <div className="text-lg font-bold text-slate-800">{populatedEntries.length}</div>
           </div>
 
           <div className="bg-white p-3 rounded-lg border border-slate-200/80 shadow-2xs">
@@ -922,7 +922,7 @@ export function LaminationReportClient() {
                             onFocus={() => setFocusedCell(getLaminationRowKey(entry, index), "size")}
                             onBlur={clearFocusedCell}
                             className="h-8 text-xs text-center text-slate-700 bg-transparent border-slate-200 focus:bg-white"
-                            placeholder="500"
+                            placeholder=""
                           />
                         </td>
 
@@ -937,7 +937,7 @@ export function LaminationReportClient() {
                             onFocus={() => setFocusedCell(getLaminationRowKey(entry, index), "loomNumber")}
                             onBlur={clearFocusedCell}
                             className="h-8 text-xs text-center font-bold text-sky-700 bg-transparent border-slate-200 focus:bg-white"
-                            placeholder="88"
+                            placeholder=""
                           />
                         </td>
 
@@ -953,7 +953,7 @@ export function LaminationReportClient() {
                             onFocus={() => setFocusedCell(getLaminationRowKey(entry, index), "rollMeter")}
                             onBlur={clearFocusedCell}
                             className="h-8 text-xs text-right font-medium text-slate-800 bg-transparent border-slate-200 focus:bg-white"
-                            placeholder="6367"
+                            placeholder=""
                           />
                         </td>
 
@@ -969,7 +969,7 @@ export function LaminationReportClient() {
                             onFocus={() => setFocusedCell(getLaminationRowKey(entry, index), "netWeightBefore")}
                             onBlur={clearFocusedCell}
                             className="h-8 text-xs text-right font-medium text-slate-800 bg-transparent border-slate-200 focus:bg-white"
-                            placeholder="407.4"
+                            placeholder=""
                           />
                         </td>
 
@@ -990,7 +990,7 @@ export function LaminationReportClient() {
                             onFocus={() => setFocusedCell(getLaminationRowKey(entry, index), "productionMeter")}
                             onBlur={clearFocusedCell}
                             className="h-8 text-xs text-right font-bold text-sky-800 bg-white border-sky-300 focus:ring-1 focus:ring-sky-500"
-                            placeholder="6251"
+                            placeholder=""
                           />
                         </td>
 
@@ -1006,7 +1006,7 @@ export function LaminationReportClient() {
                             onFocus={() => setFocusedCell(getLaminationRowKey(entry, index), "netWeightAfter")}
                             onBlur={clearFocusedCell}
                             className="h-8 text-xs text-right font-bold text-sky-800 bg-white border-sky-300 focus:ring-1 focus:ring-sky-500"
-                            placeholder="524"
+                            placeholder=""
                           />
                         </td>
 
@@ -1232,7 +1232,7 @@ export function LaminationReportClient() {
               <Input
                 type="number"
                 min="0"
-                placeholder="3"
+                placeholder=""
                 value={helperCount || ""}
                 onChange={(e) => setHelperCount(Number(e.target.value) || 0)}
                 className="h-7 text-xs bg-slate-50 border-slate-200 font-mono"
@@ -1247,7 +1247,7 @@ export function LaminationReportClient() {
           <div className="bg-white border border-slate-200/80 rounded-xl p-3 shadow-2xs">
             <div className="flex items-center justify-between text-sky-500 mb-1">
               <span className="text-[10px] font-bold uppercase tracking-wider text-sky-700">Production</span>
-              <span className="text-[10px] font-bold text-slate-400 font-mono">{entries.length} Rolls</span>
+              <span className="text-[10px] font-bold text-slate-400 font-mono">{populatedEntries.length} Rolls</span>
             </div>
             <div className="flex items-baseline gap-1">
               <span className="text-xl font-black font-mono text-sky-700">
@@ -1457,7 +1457,7 @@ export function LaminationReportClient() {
                               onFocus={() => setFocusedCell(getLaminationRowKey(entry, index), "size")}
                               onBlur={clearFocusedCell}
                               className="h-8 text-xs font-mono bg-white"
-                              placeholder="500"
+                              placeholder=""
                             />
                           </div>
                         </div>

@@ -997,7 +997,7 @@ export function PrintingDailyReportClient() {
                       <td className="py-1 px-2 border-r border-slate-200">
                         <input
                           type="text"
-                          placeholder="e.g. Ropar"
+                          placeholder=""
                           value={row.unitName || ""}
                           onChange={(e) => handleFieldChange(idx, "unitName", e.target.value)}
                           onFocus={() => setFocusedCell(rowKey, "unitName")}
@@ -1013,7 +1013,7 @@ export function PrintingDailyReportClient() {
                       <td className="py-1 px-2 border-r border-slate-200">
                         <input
                           type="text"
-                          placeholder="e.g. PPC"
+                          placeholder=""
                           value={row.grade || ""}
                           onChange={(e) => handleFieldChange(idx, "grade", e.target.value)}
                           onFocus={() => setFocusedCell(rowKey, "grade")}
@@ -1046,7 +1046,7 @@ export function PrintingDailyReportClient() {
                       <td className="py-1 px-2 border-r border-slate-200">
                         <input
                           type="text"
-                          placeholder="e.g. 20mm"
+                          placeholder=""
                           value={row.drumSize || ""}
                           onChange={(e) => handleFieldChange(idx, "drumSize", e.target.value)}
                           onFocus={() => setFocusedCell(rowKey, "drumSize")}
@@ -1075,7 +1075,7 @@ export function PrintingDailyReportClient() {
                       <td className="py-1 px-2 border-r border-slate-200 relative">
                         <input
                           type="text"
-                          placeholder="e.g. D14332"
+                          placeholder=""
                           value={row.rollNumber || ""}
                           onChange={(e) => {
                             handleFieldChange(idx, "rollNumber", e.target.value);
@@ -1125,7 +1125,7 @@ export function PrintingDailyReportClient() {
                       <td className="py-1 px-2 border-r border-slate-200">
                         <input
                           type="text"
-                          placeholder="e.g. 42 S1"
+                          placeholder=""
                           value={row.loomNumber || ""}
                           onChange={(e) => handleFieldChange(idx, "loomNumber", e.target.value)}
                           onFocus={() => setFocusedCell(rowKey, "loomNumber")}
@@ -1418,7 +1418,7 @@ export function PrintingDailyReportClient() {
                           </label>
                           <input
                             type="text"
-                            placeholder="e.g. Ropar"
+                            placeholder=""
                             value={row.unitName || ""}
                             onChange={(e) => handleFieldChange(idx, "unitName", e.target.value)}
                             onFocus={() => setFocusedCell(rowKey, "unitName")}
@@ -1435,7 +1435,7 @@ export function PrintingDailyReportClient() {
                           </label>
                           <input
                             type="text"
-                            placeholder="e.g. PPC"
+                            placeholder=""
                             value={row.grade || ""}
                             onChange={(e) => handleFieldChange(idx, "grade", e.target.value)}
                             onFocus={() => setFocusedCell(rowKey, "grade")}
@@ -1474,7 +1474,7 @@ export function PrintingDailyReportClient() {
                           </label>
                           <input
                             type="text"
-                            placeholder="e.g. 20mm"
+                            placeholder=""
                             value={row.drumSize || ""}
                             onChange={(e) => handleFieldChange(idx, "drumSize", e.target.value)}
                             onFocus={() => setFocusedCell(rowKey, "drumSize")}
@@ -1501,7 +1501,7 @@ export function PrintingDailyReportClient() {
                         </label>
                         <input
                           type="text"
-                          placeholder="Type roll no. (e.g. D14332)"
+                          placeholder=""
                           value={row.rollNumber || ""}
                           onChange={(e) => {
                             handleFieldChange(idx, "rollNumber", e.target.value);
@@ -1551,7 +1551,7 @@ export function PrintingDailyReportClient() {
                           </label>
                           <input
                             type="text"
-                            placeholder="e.g. 42 S1"
+                            placeholder=""
                             value={row.loomNumber || ""}
                             onChange={(e) => handleFieldChange(idx, "loomNumber", e.target.value)}
                             onFocus={() => setFocusedCell(rowKey, "loomNumber")}

@@ -602,7 +602,7 @@ export function PrintingRawMaterialEntryClient() {
                 realtime.markLocalEdit();
                 setOperatorName(name);
               }}
-              placeholder="e.g. Ramesh Kumar"
+              placeholder="Select operator..."
             />
           </div>
 
@@ -619,7 +619,7 @@ export function PrintingRawMaterialEntryClient() {
                 realtime.markLocalEdit();
                 setSupervisorName(name);
               }}
-              placeholder="e.g. Anil Verma"
+              placeholder="Select supervisor..."
             />
           </div>
 
@@ -865,7 +865,7 @@ export function PrintingRawMaterialEntryClient() {
                         <td className="px-3 py-2">
                           <input
                             type="text"
-                            placeholder="e.g. Viscosity 18s"
+                            placeholder="Notes..."
                             value={row.remarks || ""}
                             onChange={(e) => handleEntryChange(index, "remarks", e.target.value)}
                             onFocus={() => setFocusedCell(rowKey, "remarks")}
@@ -1097,7 +1097,7 @@ export function PrintingRawMaterialEntryClient() {
                 <div className="flex items-center gap-2 pt-1">
                   <input
                     type="text"
-                    placeholder="Batch notes / viscosity (e.g. 18s)..."
+                    placeholder="Batch notes..."
                     value={row.remarks || ""}
                     onChange={(e) => handleEntryChange(index, "remarks", e.target.value)}
                     onFocus={() => setFocusedCell(rowKey, "remarks")}

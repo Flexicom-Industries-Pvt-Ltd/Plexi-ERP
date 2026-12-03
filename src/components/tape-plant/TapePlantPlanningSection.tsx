@@ -1771,7 +1771,7 @@ export function TapePlantPlanningSection({ date, shiftId, shiftName, shifts }: T
                       <input
                         type="text"
                         value={plan.bobbinMarking}
-                        placeholder="e.g. Red"
+                        placeholder=""
                         onChange={(e) => updatePlanAt(index, { bobbinMarking: e.target.value })}
                         onFocus={() => setActiveRecipeIndex(index)}
                         className="w-full h-8 px-2 text-xs rounded border border-slate-200 bg-white"
@@ -1783,7 +1783,7 @@ export function TapePlantPlanningSection({ date, shiftId, shiftName, shifts }: T
                       <input
                         type="text"
                         value={plan.colour}
-                        placeholder="e.g. Natural"
+                        placeholder=""
                         onChange={(e) => updatePlanAt(index, { colour: e.target.value })}
                         onFocus={() => setActiveRecipeIndex(index)}
                         className="w-full h-8 px-2 text-xs rounded border border-slate-200 bg-white"
