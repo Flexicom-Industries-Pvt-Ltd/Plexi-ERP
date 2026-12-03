@@ -223,8 +223,8 @@ describe("2 Hours Loom Reading Export & Print Engine", () => {
     },
   };
 
-  it("should generate Excel export for 2 Hours Loom Reading Sheet", () => {
-    exportLoomReadingSheetExcel(mockDataset);
+  it("should generate Excel export for 2 Hours Loom Reading Sheet", async () => {
+    await exportLoomReadingSheetExcel(mockDataset);
 
     expect(XLSX.writeFile).toHaveBeenCalled();
     const calls = vi.mocked(XLSX.writeFile).mock.calls;

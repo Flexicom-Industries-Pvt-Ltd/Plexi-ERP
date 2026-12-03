@@ -1,4 +1,3 @@
-import * as XLSX from "xlsx";
 import {
   calculateActualAshContent,
   calculatePermissibleTapeAsh,
@@ -15,7 +14,8 @@ export interface TapelineMasterExportRecord extends RecipeLikeRecord {
 }
 
 /** Exports Tape Plant Master Recipes in the dual-block Tapeline Master Excel format. */
-export function exportTapelineMasterExcel(records: TapelineMasterExportRecord[]) {
+export async function exportTapelineMasterExcel(records: TapelineMasterExportRecord[]) {
+  const XLSX = await import("xlsx");
   const wb = XLSX.utils.book_new();
 
   const row1: (string | number)[] = ["", "", "", "", "", "", "FLEXICOM INDUSTRIES PVT. LTD. - TAPELINE RECIPE MASTER"];

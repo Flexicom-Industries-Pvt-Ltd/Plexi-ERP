@@ -1,4 +1,3 @@
-import * as XLSX from "xlsx";
 
 export interface ReportSummaryItem {
   id: string;
@@ -99,12 +98,13 @@ export interface ExportReportOptions {
   mode?: "all" | "summary" | "shift" | "operator" | "waste" | "efficiency";
 }
 
-export function exportTapePlantReportsExcel({
+export async function exportTapePlantReportsExcel({
   data,
   dateFrom,
   dateTo,
   mode = "all",
-}: ExportReportOptions): void {
+}: ExportReportOptions): Promise<void> {
+  const XLSX = await import("xlsx");
   const wb = XLSX.utils.book_new();
   const dateRangeLabel = `${dateFrom} to ${dateTo}`;
   const genTimestamp = new Date().toLocaleString();

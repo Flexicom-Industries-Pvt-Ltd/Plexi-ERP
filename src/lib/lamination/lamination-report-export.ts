@@ -1,7 +1,7 @@
-import * as XLSX from "xlsx";
 import { LaminationProductionReportData, computeLaminationReportTotals } from "./lamination-types";
 
-export function exportLaminationReportExcel(data: LaminationProductionReportData): void {
+export async function exportLaminationReportExcel(data: LaminationProductionReportData): Promise<void> {
+  const XLSX = await import("xlsx");
   const wb = XLSX.utils.book_new();
   const totals = computeLaminationReportTotals(data.entries);
 

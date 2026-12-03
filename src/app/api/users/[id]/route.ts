@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { requireApiAuth } from "@/lib/api-auth";
 import { apiSuccess, apiError } from "@/lib/api-response";
 import { UserService } from "@/services/user.service";
+import { invalidateAuthUserCache } from "@/lib/auth-user-cache";
 import { Module } from "@/generated/prisma";
 import { z } from "zod";
 
@@ -56,6 +57,7 @@ export async function PATCH(
     }
 
     const updatedUser = await UserService.updateUser(id, parsed.data);
+    invalidateAuthUserCache(id);
     return apiSuccess(updatedUser);
   } catch (error: any) {
     const status = error.message?.includes("not found") ? 404 : 400;
@@ -73,6 +75,7 @@ export async function DELETE(
   try {
     const { id } = await context.params;
     const result = await UserService.deleteUser(id);
+    invalidateAuthUserCache(id);
     return apiSuccess(result);
   } catch (error: any) {
     const status = error.message?.includes("not found") ? 404 : 400;

@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { requireApiAuth } from "@/lib/api-auth";
 import { apiSuccess, apiError } from "@/lib/api-response";
 import { RoleService } from "@/services/role.service";
+import { invalidateAuthUserCache } from "@/lib/auth-user-cache";
 import { UpdateRoleSchema, RolePermissionSchema } from "@/lib/schemas/roles";
 import { Module } from "@/generated/prisma";
 import { z } from "zod";
@@ -66,6 +67,7 @@ export async function PATCH(
       permissions: parsed.data.permissions ?? (currentRole.permissions as any),
     });
 
+    invalidateAuthUserCache();
     return apiSuccess(updatedRole);
   } catch (error: any) {
     const status = error.message?.includes("not found") ? 404 : 400;
@@ -83,6 +85,7 @@ export async function DELETE(
   try {
     const { id } = await context.params;
     const result = await RoleService.deleteRole(id);
+    invalidateAuthUserCache();
     return apiSuccess(result);
   } catch (error: any) {
     const status = error.message?.includes("not found") ? 404 : 400;

@@ -1,14 +1,40 @@
 "use client";
 
 import React from "react";
+import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
-import { LoomSummarySection } from "@/components/loom/LoomSummarySection";
-import { LoomChangeoverSection } from "@/components/loom/LoomChangeoverSection";
-import { LoomReadingSheetSection } from "@/components/loom/LoomReadingSheetSection";
-import { LoomRollCuttingSection } from "@/components/loom/LoomRollCuttingSection";
-import { LoomRollStockSection } from "@/components/loom/LoomRollStockSection";
-import { LoomProductionReportSection } from "@/components/loom/LoomProductionReportSection";
-import { RollTracingSection } from "@/components/loom/RollTracingSection";
+import { PageSkeleton } from "@/components/layout/PageSkeleton";
+
+const tabFallback = () => <PageSkeleton compact />;
+
+const LoomSummarySection = dynamic(
+  () => import("@/components/loom/LoomSummarySection").then((m) => m.LoomSummarySection),
+  { loading: tabFallback }
+);
+const LoomChangeoverSection = dynamic(
+  () => import("@/components/loom/LoomChangeoverSection").then((m) => m.LoomChangeoverSection),
+  { loading: tabFallback }
+);
+const LoomReadingSheetSection = dynamic(
+  () => import("@/components/loom/LoomReadingSheetSection").then((m) => m.LoomReadingSheetSection),
+  { loading: tabFallback }
+);
+const LoomRollCuttingSection = dynamic(
+  () => import("@/components/loom/LoomRollCuttingSection").then((m) => m.LoomRollCuttingSection),
+  { loading: tabFallback }
+);
+const LoomRollStockSection = dynamic(
+  () => import("@/components/loom/LoomRollStockSection").then((m) => m.LoomRollStockSection),
+  { loading: tabFallback }
+);
+const LoomProductionReportSection = dynamic(
+  () => import("@/components/loom/LoomProductionReportSection").then((m) => m.LoomProductionReportSection),
+  { loading: tabFallback }
+);
+const RollTracingSection = dynamic(
+  () => import("@/components/loom/RollTracingSection").then((m) => m.RollTracingSection),
+  { loading: tabFallback }
+);
 
 export function LoomClient() {
   const searchParams = useSearchParams();
