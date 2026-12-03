@@ -943,7 +943,7 @@ export function ValvomaticDailyReportClient() {
                           onChange={(e) => handleCellChange(index, "companyName", e.target.value)}
                           onFocus={() => setFocusedCell(rowKey, "companyName")}
                           onBlur={() => clearFocusedCell(rowKey, "companyName")}
-                          placeholder="e.g. Ambuja"
+                          placeholder=""
                           className="w-full px-2 py-1 text-xs border border-transparent hover:border-slate-300 focus:border-primary rounded focus:outline-hidden bg-transparent"
                         />
                       </td>
@@ -956,7 +956,7 @@ export function ValvomaticDailyReportClient() {
                           onChange={(e) => handleCellChange(index, "unitName", e.target.value)}
                           onFocus={() => setFocusedCell(rowKey, "unitName")}
                           onBlur={() => clearFocusedCell(rowKey, "unitName")}
-                          placeholder="Ropar"
+                          placeholder=""
                           className="w-full px-2 py-1 text-xs border border-transparent hover:border-slate-300 focus:border-primary rounded focus:outline-hidden bg-transparent text-center"
                         />
                       </td>
@@ -969,7 +969,7 @@ export function ValvomaticDailyReportClient() {
                           onChange={(e) => handleCellChange(index, "grade", e.target.value)}
                           onFocus={() => setFocusedCell(rowKey, "grade")}
                           onBlur={() => clearFocusedCell(rowKey, "grade")}
-                          placeholder="PPC"
+                          placeholder=""
                           className="w-full px-2 py-1 text-xs border border-transparent hover:border-slate-300 focus:border-primary rounded focus:outline-hidden bg-transparent text-center"
                         />
                       </td>
@@ -1434,7 +1434,7 @@ export function ValvomaticDailyReportClient() {
                             onChange={(e) => handleCellChange(index, "companyName", e.target.value)}
                             onFocus={() => setFocusedCell(rowKey, "companyName")}
                             onBlur={() => clearFocusedCell(rowKey, "companyName")}
-                            placeholder="e.g. Flexicom"
+                            placeholder=""
                             className="w-full h-8 px-2.5 text-xs border border-slate-200 rounded-md focus:ring-1 focus:ring-primary"
                           />
                         </div>
@@ -1479,7 +1479,7 @@ export function ValvomaticDailyReportClient() {
                             onChange={(e) => handleCellChange(index, "rollNumber", e.target.value)}
                             onFocus={() => setFocusedCell(rowKey, "rollNumber")}
                             onBlur={() => clearFocusedCell(rowKey, "rollNumber")}
-                            placeholder="e.g. V-1021"
+                            placeholder=""
                             className="w-full h-8 px-2.5 text-xs font-mono font-bold border border-slate-200 rounded-md bg-white focus:ring-1 focus:ring-primary"
                           />
                         </div>
@@ -1493,7 +1493,7 @@ export function ValvomaticDailyReportClient() {
                             onChange={(e) => handleCellChange(index, "loomNumber", e.target.value)}
                             onFocus={() => setFocusedCell(rowKey, "loomNumber")}
                             onBlur={() => clearFocusedCell(rowKey, "loomNumber")}
-                            placeholder="e.g. 15"
+                            placeholder=""
                             className="w-full h-8 px-2.5 text-xs font-mono border border-slate-200 rounded-md bg-white focus:ring-1 focus:ring-primary"
                           />
                         </div>

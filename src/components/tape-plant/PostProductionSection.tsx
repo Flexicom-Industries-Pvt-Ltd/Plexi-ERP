@@ -799,7 +799,7 @@ export function PostProductionSection({ date, shiftId, shiftName }: PostProducti
                       <input
                         type="number"
                         value={entry.productionDoneKg}
-                        placeholder="e.g. 3000"
+                        placeholder=""
                         onChange={(e) => updateEntryField(index, "productionDoneKg", e.target.value)}
                         className="w-full h-8 px-2.5 text-xs font-extrabold text-blue-900 bg-white border border-blue-300 rounded focus:ring-2 focus:ring-primary outline-none text-right shadow-sm"
                       />
@@ -827,7 +827,7 @@ export function PostProductionSection({ date, shiftId, shiftName }: PostProducti
                       <input
                         type="number"
                         value={entry.wasteKg}
-                        placeholder="e.g. 50"
+                        placeholder=""
                         onChange={(e) => updateEntryField(index, "wasteKg", e.target.value)}
                         className="w-full h-8 px-2.5 text-xs font-extrabold text-red-900 bg-white border border-red-300 rounded focus:ring-2 focus:ring-red-500 outline-none text-right shadow-sm"
                       />
