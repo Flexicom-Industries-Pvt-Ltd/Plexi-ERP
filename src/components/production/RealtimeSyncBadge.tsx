@@ -44,7 +44,7 @@ export function RealtimeSyncBadge({
 
   return (
     <div
-      className={`hidden md:inline-flex items-center gap-2 px-2.5 py-1 rounded-full text-[11px] font-medium border transition-all duration-300 ${
+      className={`hidden md:inline-flex items-center gap-2 h-7 px-2.5 rounded-full text-[11px] font-medium border whitespace-nowrap shrink-0 tabular-nums transition-colors duration-200 ${
         isConnected
           ? "bg-slate-50/90 border-slate-200/90 text-slate-700 shadow-2xs"
           : "bg-amber-50/70 border-amber-200/70 text-amber-700"
@@ -82,7 +82,7 @@ export function RealtimeSyncBadge({
             </span>
           )}
           {lastUpdatedAt && (
-            <span className="text-slate-400 text-[10px] shrink-0">
+            <span className="text-slate-400 text-[10px] shrink-0 font-mono tabular-nums">
               • {formatRelativeTime(lastUpdatedAt)}
             </span>
           )}

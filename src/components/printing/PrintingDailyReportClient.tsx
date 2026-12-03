@@ -45,6 +45,7 @@ import { UniversalPersonnelInput } from "@/components/ui/UniversalPersonnelInput
 import { UniversalShiftSelector } from "@/components/production/UniversalShiftSelector";
 import { useProductionRealtime } from "@/hooks/useProductionRealtime";
 import { RealtimeSyncBadge } from "@/components/production/RealtimeSyncBadge";
+import { AutoSaveStatusPill } from "@/components/production/AutoSaveStatusPill";
 
 const PrintingReportPrintModal = dynamic(
   () => import("./PrintingReportPrintModal").then((m) => m.PrintingReportPrintModal),
@@ -649,55 +650,51 @@ export function PrintingDailyReportClient() {
                 >
                   {status}
                 </span>
-
-                {/* Auto-Save Status Pill */}
-                {isAutoSaving ? (
-                  <span className="inline-flex items-center gap-1.5 text-xs text-amber-700 bg-amber-50/80 px-2.5 py-0.5 rounded-full border border-amber-200 font-medium">
-                    <Loader2 className="h-3 w-3 animate-spin text-amber-600" />
-                    Auto-saving...
-                  </span>
-                ) : lastSavedAt ? (
-                  <span className="inline-flex items-center gap-1.5 text-xs text-emerald-700 bg-emerald-50/80 px-2.5 py-0.5 rounded-full border border-emerald-200 font-medium">
-                    <CheckCircle2 className="h-3 w-3 text-emerald-600" />
-                    All changes saved ({lastSavedAt})
-                  </span>
-                ) : null}
               </div>
             </div>
           </div>
 
-          {/* Action Buttons */}
-          <div className="flex flex-wrap items-center gap-2">
-            <RealtimeSyncBadge
-              isConnected={realtime.isConnected}
-              lastUpdatedBy={realtime.lastUpdatedBy}
-              lastUpdatedAt={realtime.lastUpdatedAt}
-              lastAction={realtime.lastAction}
-              isSelfUpdate={realtime.isSelfUpdate}
-            />
+          {/* Stable Non-Jumping Status + Action Buttons */}
+          <div className="flex flex-col items-end gap-2 shrink-0">
+            <div className="flex items-center justify-end gap-2 whitespace-nowrap">
+              <RealtimeSyncBadge
+                isConnected={realtime.isConnected}
+                lastUpdatedBy={realtime.lastUpdatedBy}
+                lastUpdatedAt={realtime.lastUpdatedAt}
+                lastAction={realtime.lastAction}
+                isSelfUpdate={realtime.isSelfUpdate}
+              />
+              <AutoSaveStatusPill
+                autoSaving={isAutoSaving}
+                lastAutoSavedAt={lastSavedAt}
+                savedPrefix="All saved"
+              />
+            </div>
 
-            <button
-              onClick={() => exportPrintingReportExcel(reportDataForExport)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 transition-colors shadow-xs"
-            >
-              <FileSpreadsheet className="h-4 w-4 text-emerald-600" />
-              Export Excel
-            </button>
-            <button
-              onClick={() => setIsPrintModalOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 transition-colors shadow-xs"
-            >
-              <Printer className="h-4 w-4 text-slate-600" />
-              Print Sheet
-            </button>
-            <button
-              onClick={() => saveReport("SUBMITTED", false)}
-              disabled={isAutoSaving || loading}
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold rounded-xl bg-slate-900 hover:bg-slate-800 text-white transition-colors shadow-xs disabled:opacity-50"
-            >
-              <Check className="h-4 w-4 text-emerald-400" />
-              Submit Output
-            </button>
+            <div className="flex items-center justify-end gap-2 whitespace-nowrap shrink-0">
+              <button
+                onClick={() => exportPrintingReportExcel(reportDataForExport)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 transition-colors shadow-xs"
+              >
+                <FileSpreadsheet className="h-4 w-4 text-emerald-600" />
+                Export Excel
+              </button>
+              <button
+                onClick={() => setIsPrintModalOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 transition-colors shadow-xs"
+              >
+                <Printer className="h-4 w-4 text-slate-600" />
+                Print Sheet
+              </button>
+              <button
+                onClick={() => saveReport("SUBMITTED", false)}
+                disabled={isAutoSaving || loading}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold rounded-xl bg-slate-900 hover:bg-slate-800 text-white transition-colors shadow-xs disabled:opacity-50"
+              >
+                <Check className="h-4 w-4 text-emerald-400" />
+                Submit Output
+              </button>
+            </div>
           </div>
         </div>
 
