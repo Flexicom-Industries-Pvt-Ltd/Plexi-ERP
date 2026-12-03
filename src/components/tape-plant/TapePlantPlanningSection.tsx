@@ -43,6 +43,7 @@ import { QualityCombobox } from "./QualityCombobox";
 import { useProductionShifts } from "@/hooks/useProductionShifts";
 import { useProductionRealtime } from "@/hooks/useProductionRealtime";
 import { RealtimeSyncBadge } from "@/components/production/RealtimeSyncBadge";
+import { AutoSaveStatusPill } from "@/components/production/AutoSaveStatusPill";
 
 const PlanningPrintPreviewModal = dynamic(
   () => import("./PlanningPrintPreviewModal").then((m) => m.PlanningPrintPreviewModal),
@@ -995,46 +996,41 @@ export function TapePlantPlanningSection({ date, shiftId, shiftName, shifts }: T
           </div>
         </div>
 
-        {/* Desktop Header Controls */}
-        <div className="hidden sm:flex sm:flex-wrap items-center gap-2 w-auto">
-          <RealtimeSyncBadge
-            isConnected={realtime.isConnected}
-            lastUpdatedBy={realtime.lastUpdatedBy}
-            lastUpdatedAt={realtime.lastUpdatedAt}
-            lastAction={realtime.lastAction}
-            isSelfUpdate={realtime.isSelfUpdate}
-          />
+        {/* Desktop Header Controls — Zero-CLS Status Strip Decoupled from Actions */}
+        <div className="hidden sm:flex flex-col items-end gap-2 shrink-0">
+          <div className="flex items-center justify-end gap-2 whitespace-nowrap">
+            <RealtimeSyncBadge
+              isConnected={realtime.isConnected}
+              lastUpdatedBy={realtime.lastUpdatedBy}
+              lastUpdatedAt={realtime.lastUpdatedAt}
+              lastAction={realtime.lastAction}
+              isSelfUpdate={realtime.isSelfUpdate}
+            />
+            <AutoSaveStatusPill
+              autoSaving={autoSaving}
+              lastAutoSavedAt={lastAutoSavedAt}
+            />
+          </div>
 
-          {/* Auto-save indicator */}
-          {autoSaving ? (
-            <div className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1 bg-slate-50 text-slate-600 border border-slate-200 text-xs font-medium rounded-lg h-8.5">
-              <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />
-              <span>Saving…</span>
-            </div>
-          ) : lastAutoSavedAt ? (
-            <div className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1 bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-medium rounded-lg h-8.5">
-              <CheckCircle className="h-3.5 w-3.5" />
-              <span>{lastAutoSavedAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
-            </div>
-          ) : null}
-
-          <button type="button" onClick={handleAddRecipe}
-            className="inline-flex items-center justify-center gap-1.5 px-3 py-1 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-semibold rounded-lg transition-all h-8.5 cursor-pointer active:scale-95">
-            <Plus className="h-3.5 w-3.5" /> Add Quality
-          </button>
-          <button type="button" onClick={() => setShowPrintModal(true)}
-            className="inline-flex items-center justify-center gap-1.5 px-3 py-1 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-semibold rounded-lg transition-all h-8.5 cursor-pointer active:scale-95">
-            <Eye className="h-3.5 w-3.5 text-slate-500" /> Print
-          </button>
-          <button type="button" onClick={handleExportExcel}
-            className="inline-flex items-center justify-center gap-1.5 px-3 py-1 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-semibold rounded-lg transition-all h-8.5 cursor-pointer active:scale-95">
-            <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" /> Excel
-          </button>
-          <button type="button" disabled={saving} onClick={() => handleSave("SUBMITTED")}
-            className="inline-flex items-center justify-center gap-2 px-3.5 py-1 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-lg shadow-sm transition-all disabled:opacity-50 h-8.5 cursor-pointer active:scale-95">
-            {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle className="h-3.5 w-3.5" />}
-            Submit
-          </button>
+          <div className="flex items-center justify-end gap-2 whitespace-nowrap shrink-0">
+            <button type="button" onClick={handleAddRecipe}
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-1 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-semibold rounded-lg transition-all h-8.5 cursor-pointer active:scale-95">
+              <Plus className="h-3.5 w-3.5" /> Add Quality
+            </button>
+            <button type="button" onClick={() => setShowPrintModal(true)}
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-1 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-semibold rounded-lg transition-all h-8.5 cursor-pointer active:scale-95">
+              <Eye className="h-3.5 w-3.5 text-slate-500" /> Print
+            </button>
+            <button type="button" onClick={handleExportExcel}
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-1 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-semibold rounded-lg transition-all h-8.5 cursor-pointer active:scale-95">
+              <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" /> Excel
+            </button>
+            <button type="button" disabled={saving} onClick={() => handleSave("SUBMITTED")}
+              className="inline-flex items-center justify-center gap-2 px-3.5 py-1 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-lg shadow-sm transition-all disabled:opacity-50 h-8.5 cursor-pointer active:scale-95">
+              {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle className="h-3.5 w-3.5" />}
+              Submit
+            </button>
+          </div>
         </div>
 
         {/* ── Mobile Streamlined Header (< sm) — No Redundant Heading ── */}

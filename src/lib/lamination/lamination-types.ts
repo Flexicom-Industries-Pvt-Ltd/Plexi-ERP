@@ -145,3 +145,67 @@ export function computeLaminationReportTotals(entries: LaminationProductionEntry
     avgCoating,
   };
 }
+
+export const DEFAULT_LAMINATION_STARTER_ROWS = 5;
+
+/**
+ * Creates a clean blank row for immediate inline entry in Lamination Product Report.
+ */
+export function createBlankLaminationRow(sequence: number): LaminationProductionEntryData {
+  return calculateLaminationEntry({
+    sequence,
+    rollNumber: "",
+    quality: "",
+    size: "",
+    loomNumber: 0,
+    rollMeter: 0,
+    netWeightBefore: 0,
+    avgWeightBefore: 0,
+    productionMeter: 0,
+    netWeightAfter: 0,
+    avgWeightAfter: 0,
+    coating: 0,
+    remarks: "",
+  });
+}
+
+/**
+ * Returns true if a Lamination row is persisted or contains operator-entered values.
+ */
+export function isLaminationEntryPopulated(
+  entry: Partial<LaminationProductionEntryData> | null | undefined
+): boolean {
+  if (!entry) return false;
+  if (entry.id) return true;
+  if (Boolean(entry.loomRollCuttingEntryId)) return true;
+  if (Boolean(entry.rollNumber?.trim())) return true;
+  if (Boolean(entry.quality?.trim())) return true;
+  if (Boolean(entry.size?.trim())) return true;
+  if (Number(entry.loomNumber) > 0) return true;
+  if (Number(entry.rollMeter) > 0) return true;
+  if (Number(entry.netWeightBefore) > 0) return true;
+  if (Number(entry.productionMeter) > 0) return true;
+  if (Number(entry.netWeightAfter) > 0) return true;
+  if (Boolean(entry.remarks?.trim())) return true;
+  return false;
+}
+
+/**
+ * Ensures at least `minRows` starter rows are rendered in UI state so the table
+ * is immediately editable without requiring an extra "+ Add Blank Row" click.
+ */
+export function ensureStarterLaminationRows(
+  entries: LaminationProductionEntryData[],
+  minRows: number = DEFAULT_LAMINATION_STARTER_ROWS
+): LaminationProductionEntryData[] {
+  const normalized = entries.map((e, idx) => ({
+    ...e,
+    sequence: idx + 1,
+  }));
+
+  while (normalized.length < minRows) {
+    normalized.push(createBlankLaminationRow(normalized.length + 1));
+  }
+
+  return normalized;
+}
