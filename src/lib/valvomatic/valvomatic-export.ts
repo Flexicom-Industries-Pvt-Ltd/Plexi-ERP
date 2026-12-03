@@ -1,4 +1,3 @@
-import * as XLSX from "xlsx";
 import {
   ValvomaticDailyReportData,
   computeValvomaticTotals,
@@ -7,7 +6,8 @@ import {
   ValvomaticSummaryResult,
 } from "./valvomatic-types";
 
-export function exportValvomaticReportExcel(report: ValvomaticDailyReportData): void {
+export async function exportValvomaticReportExcel(report: ValvomaticDailyReportData): Promise<void> {
+  const XLSX = await import("xlsx");
   const wb = XLSX.utils.book_new();
   const totals = computeValvomaticTotals(report.entries);
 
@@ -129,7 +129,8 @@ export function exportValvomaticReportExcel(report: ValvomaticDailyReportData): 
   XLSX.writeFile(wb, fileName);
 }
 
-export function exportValvomaticWastageReportExcel(report: ValvomaticWastageReportData): void {
+export async function exportValvomaticWastageReportExcel(report: ValvomaticWastageReportData): Promise<void> {
+  const XLSX = await import("xlsx");
   const wb = XLSX.utils.book_new();
   const totals = computeValvomaticWastageTotals(report.entries);
 
@@ -246,10 +247,11 @@ export function exportValvomaticWastageReportExcel(report: ValvomaticWastageRepo
   XLSX.writeFile(wb, fileName);
 }
 
-export function exportValvomaticSummaryExcel(
+export async function exportValvomaticSummaryExcel(
   summary: ValvomaticSummaryResult,
   dateRange: string
-): void {
+): Promise<void> {
+  const XLSX = await import("xlsx");
   const wb = XLSX.utils.book_new();
 
   // Sheet 1: Quality Summary

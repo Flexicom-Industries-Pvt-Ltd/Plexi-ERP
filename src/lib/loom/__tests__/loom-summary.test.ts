@@ -140,8 +140,8 @@ describe("Loom Summary Export & Print Engine", () => {
     },
   };
 
-  it("should export multi-sheet Excel workbook for Loom Summary with Recipe Allocations & 1-91 Matrix", () => {
-    exportLoomSummaryExcel(mockDataset);
+  it("should export multi-sheet Excel workbook for Loom Summary with Recipe Allocations & 1-91 Matrix", async () => {
+    await exportLoomSummaryExcel(mockDataset);
 
     expect(XLSX.writeFile).toHaveBeenCalled();
     const calls = vi.mocked(XLSX.writeFile).mock.calls;

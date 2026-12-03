@@ -1,7 +1,7 @@
-import * as XLSX from "xlsx";
 import { RawMaterialPrintData } from "./print-raw-material-sheet";
 
-export function exportTapePlantRawMaterialExcel(data: RawMaterialPrintData): void {
+export async function exportTapePlantRawMaterialExcel(data: RawMaterialPrintData): Promise<void> {
+  const XLSX = await import("xlsx");
   const { date, shiftName, operatorName, status = "SAVED", records } = data;
   const wb = XLSX.utils.book_new();
 

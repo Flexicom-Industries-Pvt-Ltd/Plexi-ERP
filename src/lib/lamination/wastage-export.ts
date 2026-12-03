@@ -1,7 +1,7 @@
-import * as XLSX from "xlsx";
 import { LaminationWastageReportData } from "./lamination-wastage-types";
 
-export function exportWastageReportExcel(data: LaminationWastageReportData): void {
+export async function exportWastageReportExcel(data: LaminationWastageReportData): Promise<void> {
+  const XLSX = await import("xlsx");
   const wb = XLSX.utils.book_new();
 
   const wsData: any[][] = [

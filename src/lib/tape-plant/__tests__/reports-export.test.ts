@@ -162,8 +162,8 @@ describe("Tape Plant Reports Excel Export Engine", () => {
     count: 2,
   };
 
-  it("should generate consolidated master Excel workbook with 6 sheets", () => {
-    exportTapePlantReportsExcel({
+  it("should generate consolidated master Excel workbook with 6 sheets", async () => {
+    await exportTapePlantReportsExcel({
       data: mockDataset,
       dateFrom: "2026-09-10",
       dateTo: "2026-09-24",
@@ -185,8 +185,8 @@ describe("Tape Plant Reports Excel Export Engine", () => {
     expect(wb.SheetNames).toContain("Efficiency & Performance");
   });
 
-  it("should generate dedicated shift-wise Excel export when requested", () => {
-    exportTapePlantReportsExcel({
+  it("should generate dedicated shift-wise Excel export when requested", async () => {
+    await exportTapePlantReportsExcel({
       data: mockDataset,
       dateFrom: "2026-09-10",
       dateTo: "2026-09-24",
@@ -202,8 +202,8 @@ describe("Tape Plant Reports Excel Export Engine", () => {
     expect(wb.SheetNames).toContain("Shift-Wise Analysis");
   });
 
-  it("should generate dedicated operator-wise Excel export when requested", () => {
-    exportTapePlantReportsExcel({
+  it("should generate dedicated operator-wise Excel export when requested", async () => {
+    await exportTapePlantReportsExcel({
       data: mockDataset,
       dateFrom: "2026-09-10",
       dateTo: "2026-09-24",

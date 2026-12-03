@@ -1,4 +1,3 @@
-import * as XLSX from "xlsx";
 import {
   ConvertexDailyReportData,
   computeConvertexTotals,
@@ -7,7 +6,8 @@ import {
   ConvertexSummaryResult,
 } from "./convertex-types";
 
-export function exportConvertexReportExcel(report: ConvertexDailyReportData): void {
+export async function exportConvertexReportExcel(report: ConvertexDailyReportData): Promise<void> {
+  const XLSX = await import("xlsx");
   const wb = XLSX.utils.book_new();
   const totals = computeConvertexTotals(report.entries);
 
@@ -129,7 +129,8 @@ export function exportConvertexReportExcel(report: ConvertexDailyReportData): vo
   XLSX.writeFile(wb, fileName);
 }
 
-export function exportConvertexWastageReportExcel(report: ConvertexWastageReportData): void {
+export async function exportConvertexWastageReportExcel(report: ConvertexWastageReportData): Promise<void> {
+  const XLSX = await import("xlsx");
   const wb = XLSX.utils.book_new();
   const totals = computeConvertexWastageTotals(report.entries);
 
@@ -246,10 +247,11 @@ export function exportConvertexWastageReportExcel(report: ConvertexWastageReport
   XLSX.writeFile(wb, fileName);
 }
 
-export function exportConvertexSummaryExcel(
+export async function exportConvertexSummaryExcel(
   summary: ConvertexSummaryResult,
   dateRange: string
-): void {
+): Promise<void> {
+  const XLSX = await import("xlsx");
   const wb = XLSX.utils.book_new();
 
   // Sheet 1: Quality Summary
