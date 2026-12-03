@@ -64,8 +64,8 @@ describe("Tape Plant Multi-Shift (Day + Night) Planning & Execution", () => {
   ];
 
   describe("Excel Export with Multi-Shift Runs", () => {
-    it("should include Day+Night continuous run tag in remarks column", () => {
-      generateTapePlantPlanningExcel({
+    it("should include Day+Night continuous run tag in remarks column", async () => {
+      await generateTapePlantPlanningExcel({
         date: "2026-09-25",
         shiftName: "Day + Night (24 Hours)",
         status: "SUBMITTED",

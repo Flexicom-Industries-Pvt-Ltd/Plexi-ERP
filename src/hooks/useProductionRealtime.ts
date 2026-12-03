@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, useCallback, useMemo } from "react";
 import { ProductionSyncEvent, ProductionSyncUser } from "@/lib/realtime/production-bus";
+import { getClientSession } from "@/lib/client-session";
 
 interface UseProductionRealtimeOptions {
   module: "loom" | "tape-plant" | "lamination" | "printing" | "convertex" | "valvomatic" | string;
@@ -64,18 +65,15 @@ export function useProductionRealtime({
 
     if (typeof window === "undefined") return;
 
-    fetch("/api/auth/session")
-      .then((res) => (res.ok ? res.json() : null))
-      .then((session) => {
-        if (session?.user) {
-          setActiveUser({
-            name: session.user.name || session.user.email?.split("@")[0] || "Operator",
-            email: session.user.email,
-            role: session.user.role || "Staff",
-          });
-        }
-      })
-      .catch(() => { });
+    getClientSession().then((session) => {
+      if (session?.user) {
+        setActiveUser({
+          name: session.user.name || session.user.email?.split("@")[0] || "Operator",
+          email: session.user.email,
+          role: session.user.role || "Staff",
+        });
+      }
+    });
   }, [currentUser]);
 
   // Unique tab identifier generated in memory to distinguish separate tabs/devices
@@ -232,12 +230,11 @@ export function useProductionRealtime({
         if (!isDisposed) setIsConnected(false);
       } finally {
         if (!isDisposed) {
-          // Schedule next check: 2500ms when tab is focused and visible; 30000ms when tab is hidden
-          const nextInterval =
-            typeof document !== "undefined" && document.visibilityState === "hidden"
-              ? 30000
-              : 2500;
-          timerId = setTimeout(checkDatabaseSync, nextInterval);
+          // Pause polling completely when tab is hidden; visibilitychange/focus handlers catch up immediately
+          const isHidden = typeof document !== "undefined" && document.visibilityState === "hidden";
+          if (!isHidden) {
+            timerId = setTimeout(checkDatabaseSync, 5000);
+          }
         }
       }
     };

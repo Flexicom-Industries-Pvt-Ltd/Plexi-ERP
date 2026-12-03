@@ -542,94 +542,114 @@ export async function POST(request: NextRequest) {
         },
       });
 
-      // Non-destructive atomic row-level upserts per roll
-      // Preserves concurrent edits from other supervisors / devices
-      for (const item of processedEntries) {
-        const entryData = {
-          sequence: item.sequence,
-          rollNumber: item.rollNumber,
-          loomNumber: item.loomNumber,
-          size: item.size,
-          qualityType: item.qualityType,
-          contractor: item.contractor,
-          initialReading: item.initialReading,
-          finalReading: item.finalReading,
-          meter: item.meter,
-          grossWeightKg: item.grossWeightKg,
-          tareWeightKg: item.tareWeightKg,
-          nettWeightKg: item.nettWeightKg,
-          avgWeightPerMeter: item.avgWeightPerMeter,
-          supervisorSign: item.supervisorSign,
-          remarks: item.remarks,
-          photoUrl: item.photoUrl ? String(item.photoUrl).trim() : null,
-          productionRollId: item.productionRollId,
-        };
+      // Non-destructive atomic row-level upserts executed concurrently per roll
+      // (eliminates O(N) sequential Neon roundtrips while preserving concurrent edits)
+      await Promise.all(
+        processedEntries.map(async (item) => {
+          const entryData = {
+            sequence: item.sequence,
+            rollNumber: item.rollNumber,
+            loomNumber: item.loomNumber,
+            size: item.size,
+            qualityType: item.qualityType,
+            contractor: item.contractor,
+            initialReading: item.initialReading,
+            finalReading: item.finalReading,
+            meter: item.meter,
+            grossWeightKg: item.grossWeightKg,
+            tareWeightKg: item.tareWeightKg,
+            nettWeightKg: item.nettWeightKg,
+            avgWeightPerMeter: item.avgWeightPerMeter,
+            supervisorSign: item.supervisorSign,
+            remarks: item.remarks,
+            photoUrl: item.photoUrl ? String(item.photoUrl).trim() : null,
+            productionRollId: item.productionRollId,
+          };
 
-        if (item.id) {
-          await db.loomRollCuttingEntry.upsert({
-            where: { id: item.id },
-            update: entryData,
-            create: {
-              id: item.id,
-              reportId: savedReport.id,
-              ...entryData,
-            },
-          });
-        } else {
-          // Check if an entry with this rollNumber already exists in the report
-          const existing = await db.loomRollCuttingEntry.findFirst({
-            where: {
-              reportId: savedReport.id,
-              rollNumber: item.rollNumber,
-            },
-          });
-
-          if (existing) {
-            await db.loomRollCuttingEntry.update({
-              where: { id: existing.id },
-              data: entryData,
-            });
-          } else {
-            await db.loomRollCuttingEntry.create({
-              data: {
+          if (item.id) {
+            await db.loomRollCuttingEntry.upsert({
+              where: { id: item.id },
+              update: entryData,
+              create: {
+                id: item.id,
                 reportId: savedReport.id,
                 ...entryData,
               },
             });
-          }
-        }
-      }
+          } else {
+            const existing = await db.loomRollCuttingEntry.findFirst({
+              where: {
+                reportId: savedReport.id,
+                rollNumber: item.rollNumber,
+              },
+              select: { id: true },
+            });
 
-      // Explicit deletion of specific rolls if requested
+            if (existing) {
+              await db.loomRollCuttingEntry.update({
+                where: { id: existing.id },
+                data: entryData,
+              });
+            } else {
+              await db.loomRollCuttingEntry.create({
+                data: {
+                  reportId: savedReport.id,
+                  ...entryData,
+                },
+              });
+            }
+          }
+        })
+      );
+
+      // Explicit deletion of specific rolls + Central ProductionRoll sync executed concurrently
+      const postEntryOps: Promise<unknown>[] = [];
+
       if (Array.isArray(body.deletedRollIds) && body.deletedRollIds.length > 0) {
-        await db.loomRollCuttingEntry.deleteMany({
-          where: {
-            reportId: savedReport.id,
-            id: { in: body.deletedRollIds },
-          },
-        });
+        postEntryOps.push(
+          db.loomRollCuttingEntry.deleteMany({
+            where: {
+              reportId: savedReport.id,
+              id: { in: body.deletedRollIds },
+            },
+          })
+        );
       }
       if (Array.isArray(body.deletedRollNumbers) && body.deletedRollNumbers.length > 0) {
-        await db.loomRollCuttingEntry.deleteMany({
-          where: {
-            reportId: savedReport.id,
-            rollNumber: { in: body.deletedRollNumbers },
-          },
-        });
+        postEntryOps.push(
+          db.loomRollCuttingEntry.deleteMany({
+            where: {
+              reportId: savedReport.id,
+              rollNumber: { in: body.deletedRollNumbers },
+            },
+          })
+        );
       }
 
-      if (processedEntries.length > 0) {
+      for (const item of processedEntries) {
+        if (item.rollNumber && item.meter > 0) {
+          const rollType = item.qualityType.toUpperCase().includes("LPP") ? "LPP" : "PP";
+          const weightVal = item.nettWeightKg > 0 ? item.nettWeightKg : Math.round(item.meter * 0.16 * 100) / 100;
+          const characteristics = {
+            loomNumber: item.loomNumber,
+            qualityType: item.qualityType,
+            size: item.size,
+            initialReading: item.initialReading,
+            finalReading: item.finalReading,
+            grossWeightKg: item.grossWeightKg,
+            tareWeightKg: item.tareWeightKg,
+            nettWeightKg: item.nettWeightKg,
+            avgWeightPerMeter: item.avgWeightPerMeter,
+            date,
+            shiftName: targetShiftName,
+            supervisorSign: item.supervisorSign,
+            photoUrl: item.photoUrl ? String(item.photoUrl).trim() : null,
+          };
+          const remarksText = `Loom #${item.loomNumber} Roll Cut: ${item.qualityType} (${item.meter}m, ${weightVal}kg)`;
 
-        // -------------------------------------------------------------
-        // Sync to Central ProductionRoll Inventory / Quality Stage
-        // -------------------------------------------------------------
-        for (const item of processedEntries) {
-          if (item.rollNumber && item.meter > 0) {
-            try {
-              const rollType = item.qualityType.toUpperCase().includes("LPP") ? "LPP" : "PP";
-              const weightVal = item.nettWeightKg > 0 ? item.nettWeightKg : Math.round(item.meter * 0.16 * 100) / 100;
-
-              await db.productionRoll.upsert({
+          postEntryOps.push(
+            db.productionRoll
+              .upsert({
                 where: { rollNumber: item.rollNumber },
                 create: {
                   rollNumber: item.rollNumber,
@@ -638,50 +658,24 @@ export async function POST(request: NextRequest) {
                   length: item.meter,
                   qualityStatus: "PASSED",
                   sourcePhase: "LOOM",
-                  characteristics: {
-                    loomNumber: item.loomNumber,
-                    qualityType: item.qualityType,
-                    size: item.size,
-                    initialReading: item.initialReading,
-                    finalReading: item.finalReading,
-                    grossWeightKg: item.grossWeightKg,
-                    tareWeightKg: item.tareWeightKg,
-                    nettWeightKg: item.nettWeightKg,
-                    avgWeightPerMeter: item.avgWeightPerMeter,
-                    date,
-                    shiftName: targetShiftName,
-                    supervisorSign: item.supervisorSign,
-                    photoUrl: item.photoUrl ? String(item.photoUrl).trim() : null,
-                  },
-                  remarks: `Loom #${item.loomNumber} Roll Cut: ${item.qualityType} (${item.meter}m, ${weightVal}kg)`,
+                  characteristics,
+                  remarks: remarksText,
                 },
                 update: {
                   rollType,
                   weight: weightVal,
                   length: item.meter,
-                  characteristics: {
-                    loomNumber: item.loomNumber,
-                    qualityType: item.qualityType,
-                    size: item.size,
-                    initialReading: item.initialReading,
-                    finalReading: item.finalReading,
-                    grossWeightKg: item.grossWeightKg,
-                    tareWeightKg: item.tareWeightKg,
-                    nettWeightKg: item.nettWeightKg,
-                    avgWeightPerMeter: item.avgWeightPerMeter,
-                    date,
-                    shiftName: targetShiftName,
-                    supervisorSign: item.supervisorSign,
-                    photoUrl: item.photoUrl ? String(item.photoUrl).trim() : null,
-                  },
-                  remarks: `Loom #${item.loomNumber} Roll Cut: ${item.qualityType} (${item.meter}m, ${weightVal}kg)`,
+                  characteristics,
+                  remarks: remarksText,
                 },
-              }).catch((e) => console.error(`Roll stock sync notice for ${item.rollNumber}:`, e?.message));
-            } catch (syncErr) {
-              console.error(`Roll sync error for ${item.rollNumber}:`, syncErr);
-            }
-          }
+              })
+              .catch((e) => console.error(`Roll stock sync notice for ${item.rollNumber}:`, e?.message))
+          );
         }
+      }
+
+      if (postEntryOps.length > 0) {
+        await Promise.all(postEntryOps);
       }
 
       await logAudit({

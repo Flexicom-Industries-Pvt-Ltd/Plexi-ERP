@@ -60,6 +60,7 @@ import { PhotoEvidenceModal } from "@/components/tape-plant/PhotoEvidenceModal";
 import { isTimeSlotLocked } from "@/lib/tape-plant/telemetry-time-slots";
 import { useProductionRealtime } from "@/hooks/useProductionRealtime";
 import { RealtimeSyncBadge } from "@/components/production/RealtimeSyncBadge";
+import { getClientSession } from "@/lib/client-session";
 
 interface AvailableShift {
   id: string;
@@ -221,17 +222,13 @@ export function LoomReadingSheetSection() {
   const [photoModalEntry, setPhotoModalEntry] = useState<LoomReadingEntryItem | null>(null);
 
   const refreshUserPermissions = useCallback(() => {
-    fetch("/api/auth/session", { cache: "no-store", headers: { Pragma: "no-cache", "Cache-Control": "no-cache" } })
-      .then((r) => (r.ok ? r.json() : null))
+    getClientSession()
       .then((session) => {
         if (!session?.user) return;
         setUserRole(session.user.role || "");
         setCanUploadPhoto(Boolean(session.user.canUploadPhoto));
         setCanCapturePhoto(session.user.canCapturePhoto !== undefined ? Boolean(session.user.canCapturePhoto) : true);
         setCanUnlockTimeSlots(Boolean(session.user.canUnlockTimeSlots));
-      })
-      .catch((err) => {
-        console.warn("Could not determine user session for RBAC:", err);
       });
   }, []);
 

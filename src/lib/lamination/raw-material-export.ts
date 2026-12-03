@@ -1,7 +1,7 @@
-import * as XLSX from "xlsx";
 import { LaminationRawMaterialReportData } from "./lamination-raw-material-types";
 
-export function exportRawMaterialReportExcel(data: LaminationRawMaterialReportData): void {
+export async function exportRawMaterialReportExcel(data: LaminationRawMaterialReportData): Promise<void> {
+  const XLSX = await import("xlsx");
   const wb = XLSX.utils.book_new();
 
   const totalPercentage = Number(

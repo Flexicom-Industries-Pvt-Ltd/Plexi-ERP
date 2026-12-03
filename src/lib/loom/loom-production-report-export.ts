@@ -1,4 +1,3 @@
-import * as XLSX from "xlsx";
 import {
   LoomWiseRow,
   SupervisorWiseRow,
@@ -15,7 +14,8 @@ export interface ProductionReportExportOptions {
   operatorWise: OperatorWiseRow[];
 }
 
-export function exportLoomProductionReportExcel(options: ProductionReportExportOptions): void {
+export async function exportLoomProductionReportExcel(options: ProductionReportExportOptions): Promise<void> {
+  const XLSX = await import("xlsx");
   const { period, kpis, loomWise, supervisorWise, operatorWise } = options;
   const wb = XLSX.utils.book_new();
 

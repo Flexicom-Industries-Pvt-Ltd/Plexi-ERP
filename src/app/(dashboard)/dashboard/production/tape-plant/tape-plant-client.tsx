@@ -1,8 +1,10 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import dynamic from "next/dynamic";
 import { useSearchParams, useRouter } from "next/navigation";
 import { format, addDays, subDays } from "date-fns";
+import { PageSkeleton } from "@/components/layout/PageSkeleton";
 import {
   ClipboardList,
   Thermometer,
@@ -18,15 +20,42 @@ import {
   Layers,
   ArrowRightLeft,
 } from "lucide-react";
-import { TapePlantPlanningSection } from "@/components/tape-plant/TapePlantPlanningSection";
-import { ProcessTemperatureSection } from "@/components/tape-plant/ProcessTemperatureSection";
-import { ProcessDriveParameterSection } from "@/components/tape-plant/ProcessDriveParameterSection";
-import { RawMaterialSection } from "@/components/tape-plant/RawMaterialSection";
-import { PostProductionSection } from "@/components/tape-plant/PostProductionSection";
-import { BobbinStockSummarySection } from "@/components/tape-plant/BobbinStockSummarySection";
-import { BobbinIssueSection } from "@/components/tape-plant/BobbinIssueSection";
-import { TapePlantReportSection } from "@/components/tape-plant/TapePlantReportSection";
 import { useProductionShifts } from "@/hooks/useProductionShifts";
+
+const tabFallback = () => <PageSkeleton compact />;
+
+const TapePlantPlanningSection = dynamic(
+  () => import("@/components/tape-plant/TapePlantPlanningSection").then((m) => m.TapePlantPlanningSection),
+  { loading: tabFallback }
+);
+const ProcessTemperatureSection = dynamic(
+  () => import("@/components/tape-plant/ProcessTemperatureSection").then((m) => m.ProcessTemperatureSection),
+  { loading: tabFallback }
+);
+const ProcessDriveParameterSection = dynamic(
+  () => import("@/components/tape-plant/ProcessDriveParameterSection").then((m) => m.ProcessDriveParameterSection),
+  { loading: tabFallback }
+);
+const RawMaterialSection = dynamic(
+  () => import("@/components/tape-plant/RawMaterialSection").then((m) => m.RawMaterialSection),
+  { loading: tabFallback }
+);
+const PostProductionSection = dynamic(
+  () => import("@/components/tape-plant/PostProductionSection").then((m) => m.PostProductionSection),
+  { loading: tabFallback }
+);
+const BobbinStockSummarySection = dynamic(
+  () => import("@/components/tape-plant/BobbinStockSummarySection").then((m) => m.BobbinStockSummarySection),
+  { loading: tabFallback }
+);
+const BobbinIssueSection = dynamic(
+  () => import("@/components/tape-plant/BobbinIssueSection").then((m) => m.BobbinIssueSection),
+  { loading: tabFallback }
+);
+const TapePlantReportSection = dynamic(
+  () => import("@/components/tape-plant/TapePlantReportSection").then((m) => m.TapePlantReportSection),
+  { loading: tabFallback }
+);
 
 export type TapePlantTab =
   | "planning"

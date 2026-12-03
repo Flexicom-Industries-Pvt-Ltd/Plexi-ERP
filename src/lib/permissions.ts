@@ -1,14 +1,14 @@
 import { cache } from "react";
 import { auth } from "@/auth";
-import { db } from "@/lib/db";
+import { getCachedAuthUser } from "@/lib/auth-user-cache";
 import { Module } from "@/generated/prisma";
 import { redirect } from "next/navigation";
 import { isSuperAdminRole } from "@/lib/rbac";
 
 /**
  * getAuthenticatedUserWithRole
- * Cached per-request using React cache() to eliminate duplicate queries between
- * DashboardLayout and individual Page requirePermission calls.
+ * Cached per-request using React cache() and backed by shared 15s RBAC container cache
+ * to eliminate duplicate queries across middleware, DashboardLayout, and Page requirePermission calls.
  */
 export const getAuthenticatedUserWithRole = cache(async () => {
   const session = await auth();
@@ -16,27 +16,10 @@ export const getAuthenticatedUserWithRole = cache(async () => {
     return null;
   }
 
-  try {
-    return await db.user.findFirst({
-      where: {
-        OR: [
-          ...(session.user.id ? [{ id: session.user.id }] : []),
-          ...(session.user.email ? [{ email: session.user.email }] : []),
-        ],
-      },
-      include: {
-        role: {
-          include: {
-            permissions: true,
-          },
-        },
-      },
-    });
-  } catch (err) {
-    console.error("Failed to query authenticated user from database:", err);
-    // Fail-closed for security: do not fabricate active status on database failures (ERP-028)
-    return null;
-  }
+  return getCachedAuthUser({
+    id: session.user.id,
+    email: session.user.email,
+  });
 });
 
 /**

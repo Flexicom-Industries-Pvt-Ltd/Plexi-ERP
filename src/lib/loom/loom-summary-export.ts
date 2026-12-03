@@ -1,4 +1,3 @@
-import * as XLSX from "xlsx";
 import { RecipeLoomSummaryItem, LoomMachineSummaryItem } from "./loom-summary-types";
 
 export interface LoomQualityShiftEntry {
@@ -121,7 +120,8 @@ export interface LoomSummaryDataset {
   }[];
 }
 
-export function exportLoomSummaryExcel(data: LoomSummaryDataset): void {
+export async function exportLoomSummaryExcel(data: LoomSummaryDataset): Promise<void> {
+  const XLSX = await import("xlsx");
   const wb = XLSX.utils.book_new();
   const genTimestamp = new Date().toLocaleString();
   const emptyRow: any[] = [];
