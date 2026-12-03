@@ -49,7 +49,15 @@ import {
   getRollCuttingEntryKey,
   ActiveFocusedRollCell,
 } from "@/lib/loom/roll-cutting-google-docs-sync";
+import {
+  DEFAULT_ROLL_CUTTING_STARTER_ROWS,
+  createBlankRollCuttingRow,
+  ensureStarterRollCuttingRows,
+  isRollCuttingRowPopulated,
+  resolveNextSuggestedRollNumber,
+} from "@/lib/loom/roll-cutting-helpers";
 import { RealtimeSyncBadge } from "@/components/production/RealtimeSyncBadge";
+import { AutoSaveStatusPill } from "@/components/production/AutoSaveStatusPill";
 
 const LoomRollCuttingPrintModal = dynamic(
   () => import("./LoomRollCuttingPrintModal").then((m) => m.LoomRollCuttingPrintModal),
@@ -110,7 +118,9 @@ export function LoomRollCuttingSection() {
   const [reportStatus, setReportStatus] = useState("DRAFT");
   const [reportRemarks, setReportRemarks] = useState("");
 
-  const [entries, setEntries] = useState<LoomRollCuttingEntryItem[]>([]);
+  const [entries, setEntries] = useState<LoomRollCuttingEntryItem[]>(() =>
+    ensureStarterRollCuttingRows([])
+  );
   const [availableQualities, setAvailableQualities] = useState<AvailableQuality[]>([]);
   const [availableShifts, setAvailableShifts] = useState<AvailableShift[]>([]);
   const [availableOperators, setAvailableOperators] = useState<AvailableOperator[]>([]);
@@ -118,6 +128,7 @@ export function LoomRollCuttingSection() {
   const [availableSupervisors, setAvailableSupervisors] = useState<AvailableSupervisor[]>([]);
   const [loomAllocations, setLoomAllocations] = useState<Record<number, { qualityCode: string; size: string; denier: string }>>({});
   const [suggestedRollNumber, setSuggestedRollNumber] = useState("ROL-202611-00001");
+  const suggestedRollNumberRef = useRef("ROL-202611-00001");
   const [printModalOpen, setPrintModalOpen] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
 
@@ -195,7 +206,9 @@ export function LoomRollCuttingSection() {
 
   // Fetch report data with 3-way Google Docs-grade reconciliation
   const fetchData = useCallback(async () => {
-    setLoading(true);
+    if (isInitialMountRef.current) {
+      setLoading(true);
+    }
     try {
       const params = new URLSearchParams({
         date: selectedDate,
@@ -225,6 +238,7 @@ export function LoomRollCuttingSection() {
       setAvailableSupervisors(json.availableSupervisors || []);
       setLoomAllocations(json.loomAllocations || {});
       if (json.suggestedNextRollNumber) {
+        suggestedRollNumberRef.current = json.suggestedNextRollNumber;
         setSuggestedRollNumber(json.suggestedNextRollNumber);
       }
 
@@ -232,7 +246,7 @@ export function LoomRollCuttingSection() {
         setSupervisorName(supName);
         setReportStatus(status);
         setReportRemarks(remarks);
-        setEntries(fetchedEntries);
+        setEntries(ensureStarterRollCuttingRows(fetchedEntries));
 
         const initialPayload = {
           action: "SAVE_REPORT",
@@ -252,14 +266,15 @@ export function LoomRollCuttingSection() {
         );
         isInitialMountRef.current = false;
       } else {
-        // Reconcile server data isolating active focused cell typing
+        // Reconcile server data isolating active focused cell typing (exclude untouched starter blanks)
         setEntries((currentLocal) => {
           const deletedKeys = new Set<string>([
             ...Array.from(deletedRollsRef.current.ids),
             ...Array.from(deletedRollsRef.current.numbers),
           ]);
+          const localPopulated = currentLocal.filter(isRollCuttingRowPopulated);
           const reconciled = reconcileServerRollCuttingEntries(
-            currentLocal,
+            localPopulated,
             fetchedEntries,
             activeFocusedCellRef.current,
             deletedKeys
@@ -278,7 +293,7 @@ export function LoomRollCuttingSection() {
             );
           }
 
-          return reconciled;
+          return ensureStarterRollCuttingRows(reconciled);
         });
       }
     } catch {
@@ -393,7 +408,12 @@ export function LoomRollCuttingSection() {
     triggerAutoSave(true);
   }, [triggerAutoSave]);
 
-  // Sync latestPayloadRef and debounce auto-save (500ms)
+  const populatedEntries = useMemo(
+    () => entries.filter(isRollCuttingRowPopulated),
+    [entries]
+  );
+
+  // Sync latestPayloadRef (populated entries only) and debounce auto-save (500ms)
   useEffect(() => {
     if (loading || isInitialMountRef.current) return;
 
@@ -404,14 +424,14 @@ export function LoomRollCuttingSection() {
       supervisorName,
       status: reportStatus,
       remarks: reportRemarks,
-      entries,
+      entries: populatedEntries,
     };
 
     latestPayloadRef.current = payload;
     const serialized = serializeRollCuttingPayload(
       selectedDate,
       selectedShift,
-      entries,
+      populatedEntries,
       payload
     );
     if (
@@ -428,7 +448,7 @@ export function LoomRollCuttingSection() {
 
     return () => clearTimeout(timer);
   }, [
-    entries,
+    populatedEntries,
     selectedDate,
     selectedShift,
     supervisorName,
@@ -442,22 +462,38 @@ export function LoomRollCuttingSection() {
   useEffect(() => {
     const handleUnloadOrHide = () => {
       if (latestPayloadRef.current && !isInitialMountRef.current) {
-        const payloadToFlush = {
-          ...latestPayloadRef.current,
-          entries: (latestPayloadRef.current.entries || []).map((e: any) => ({
+        const currentPayload = latestPayloadRef.current;
+        const cleanEntries = (currentPayload.entries || [])
+          .filter(isRollCuttingRowPopulated)
+          .map((e: any) => ({
             ...e,
             photoUrl: e.photoUrl || null,
-          })),
-        };
-        const serialized = JSON.stringify(payloadToFlush);
-        if (serialized !== lastSavedPayloadRef.current) {
+          }));
+        const canonical = serializeRollCuttingPayload(
+          currentPayload.date,
+          currentPayload.shiftName,
+          cleanEntries,
+          currentPayload
+        );
+        if (
+          canonical !== lastSavedPayloadRef.current ||
+          deletedRollsRef.current.ids.size > 0 ||
+          deletedRollsRef.current.numbers.size > 0
+        ) {
+          const payloadToFlush = {
+            ...currentPayload,
+            entries: cleanEntries,
+            clientId: realtime.clientId,
+            deletedRollIds: Array.from(deletedRollsRef.current.ids),
+            deletedRollNumbers: Array.from(deletedRollsRef.current.numbers),
+          };
           fetch("/api/production/loom/roll-cutting", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: serialized,
+            body: JSON.stringify(payloadToFlush),
             keepalive: true,
           }).catch(() => {});
-          lastSavedPayloadRef.current = serialized;
+          lastSavedPayloadRef.current = canonical;
         }
       }
     };
@@ -478,24 +514,24 @@ export function LoomRollCuttingSection() {
     };
   }, []);
 
-  // Live KPI Calculations
+  // Live KPI Calculations (computed from populated/saved rolls only, ignoring untouched starter blanks)
   const kpis: RollCuttingKpis = useMemo(() => {
-    const totalRollsCount = entries.length;
-    const totalMeters = Math.round(entries.reduce((s, e) => s + (Number(e.meter) || 0), 0) * 100) / 100;
-    const totalGrossWtKg = Math.round(entries.reduce((s, e) => s + (Number(e.grossWeightKg) || 0), 0) * 100) / 100;
+    const totalRollsCount = populatedEntries.length;
+    const totalMeters = Math.round(populatedEntries.reduce((s, e) => s + (Number(e.meter) || 0), 0) * 100) / 100;
+    const totalGrossWtKg = Math.round(populatedEntries.reduce((s, e) => s + (Number(e.grossWeightKg) || 0), 0) * 100) / 100;
     const totalTareWtKg = Math.round(
-      entries.reduce((s, e) => {
+      populatedEntries.reduce((s, e) => {
         const tareVal = e.tareWeightKg !== "" && e.tareWeightKg !== null && e.tareWeightKg !== undefined
           ? (!isNaN(Number(e.tareWeightKg)) ? Number(e.tareWeightKg) : 1.2)
           : 1.2;
         return s + tareVal;
       }, 0) * 100
     ) / 100;
-    const totalNettWtKg = Math.round(entries.reduce((s, e) => s + (Number(e.nettWeightKg) || 0), 0) * 100) / 100;
+    const totalNettWtKg = Math.round(populatedEntries.reduce((s, e) => s + (Number(e.nettWeightKg) || 0), 0) * 100) / 100;
     const averageWeightPerMeter = totalMeters > 0 && totalNettWtKg > 0
       ? Math.round(((totalNettWtKg * 1000) / totalMeters) * 10) / 10
       : 0;
-    const uniqueLooms = new Set(entries.map((e) => Number(e.loomNumber)).filter(Boolean));
+    const uniqueLooms = new Set(populatedEntries.map((e) => Number(e.loomNumber)).filter(Boolean));
 
     return {
       totalRollsCount,
@@ -506,16 +542,16 @@ export function LoomRollCuttingSection() {
       averageWeightPerMeter,
       activeLoomsCount: uniqueLooms.size,
     };
-  }, [entries]);
+  }, [populatedEntries]);
 
   // Real-time Summaries (Contractor-wise & Quality-wise)
   const contractorSummary: RollCuttingContractorSummary[] = useMemo(() => {
-    return computeContractorRollSummary(entries);
-  }, [entries]);
+    return computeContractorRollSummary(populatedEntries);
+  }, [populatedEntries]);
 
   const qualitySummary: RollCuttingQualitySummary[] = useMemo(() => {
-    return computeQualityRollSummary(entries);
-  }, [entries]);
+    return computeQualityRollSummary(populatedEntries);
+  }, [populatedEntries]);
 
   // Handle entry field update with live recalculation
   const handleUpdateEntry = (index: number, field: keyof LoomRollCuttingEntryItem, value: any) => {
@@ -525,6 +561,22 @@ export function LoomRollCuttingSection() {
     setEntries((prev) => {
       const copy = [...prev];
       const current = { ...copy[index], [field]: value };
+
+      if (!current.id && !current.rollNumber && isRollCuttingRowPopulated(current)) {
+        const { assignedRollNumber, nextSuggestedRollNumber } = resolveNextSuggestedRollNumber(
+          copy,
+          suggestedRollNumberRef.current,
+          selectedDate
+        );
+        current.rollNumber = assignedRollNumber;
+        suggestedRollNumberRef.current = nextSuggestedRollNumber;
+        if (!current.contractor && availableContractors[0]?.name) {
+          current.contractor = availableContractors[0].name;
+        }
+        if (!current.supervisorSign && supervisorName) {
+          current.supervisorSign = supervisorName;
+        }
+      }
 
       if (field === "loomNumber") {
         const loomNum = Number(value);
@@ -655,10 +707,11 @@ export function LoomRollCuttingSection() {
     }
   };
 
-  // Add new roll entry
+  // Add new roll entry (fills first untouched starter row if available, otherwise appends)
   const handleAddEntry = async () => {
     hasUnsavedLocalEditsRef.current = true;
-    let nextRoll = suggestedRollNumber;
+    const lastPopulated = populatedEntries[populatedEntries.length - 1];
+    let nextRoll = suggestedRollNumberRef.current || suggestedRollNumber;
     try {
       const res = await fetch(`/api/production/loom/roll-cutting?action=next-roll&date=${selectedDate}`);
       if (res.ok) {
@@ -668,23 +721,24 @@ export function LoomRollCuttingSection() {
         }
       }
     } catch {
-      const lastEntry = entries[entries.length - 1];
-      nextRoll = generateNextRollNumber(lastEntry?.rollNumber || suggestedRollNumber, selectedDate);
+      nextRoll = generateNextRollNumber(lastPopulated?.rollNumber || suggestedRollNumberRef.current, selectedDate);
     }
 
-    const lastEntry = entries[entries.length - 1];
-    const defaultLoom = lastEntry ? (Number(lastEntry.loomNumber) % 91) + 1 : 1;
+    const resolved = resolveNextSuggestedRollNumber(entries, nextRoll, selectedDate);
+    nextRoll = resolved.assignedRollNumber;
+
+    const defaultLoom = lastPopulated ? (Number(lastPopulated.loomNumber) % 91) + 1 : 1;
     const alloc = loomAllocations[defaultLoom];
 
     const newEntry: LoomRollCuttingEntryItem = {
       sequence: entries.length + 1,
       rollNumber: nextRoll,
       loomNumber: defaultLoom,
-      size: alloc?.size || lastEntry?.size || "490",
-      qualityType: alloc?.qualityCode || lastEntry?.qualityType || availableQualities[0]?.code || "Mahal/LPP/W",
-      contractor: lastEntry?.contractor || (availableContractors[0]?.name || ""),
-      initialReading: 0,
-      finalReading: 0,
+      size: alloc?.size || lastPopulated?.size || "490",
+      qualityType: alloc?.qualityCode || lastPopulated?.qualityType || availableQualities[0]?.code || "Mahal/LPP/W",
+      contractor: lastPopulated?.contractor || (availableContractors[0]?.name || ""),
+      initialReading: "",
+      finalReading: "",
       meter: 0,
       grossWeightKg: "",
       tareWeightKg: 1.2,
@@ -695,8 +749,18 @@ export function LoomRollCuttingSection() {
       photoUrl: null,
     };
 
-    setEntries((prev) => [...prev, newEntry]);
-    setSuggestedRollNumber(generateNextRollNumber(nextRoll, selectedDate));
+    suggestedRollNumberRef.current = resolved.nextSuggestedRollNumber;
+    setSuggestedRollNumber(resolved.nextSuggestedRollNumber);
+    setEntries((prev) => {
+      const firstBlankIdx = prev.findIndex((e) => !isRollCuttingRowPopulated(e));
+      if (firstBlankIdx !== -1) {
+        const next = [...prev];
+        next[firstBlankIdx] = { ...newEntry, sequence: firstBlankIdx + 1 };
+        return next;
+      }
+      return [...prev, { ...newEntry, sequence: prev.length + 1 }];
+    });
+    setExpandedRolls((prev) => new Set(prev).add(nextRoll));
     triggerAutoSave(true);
   };
 
@@ -704,7 +768,7 @@ export function LoomRollCuttingSection() {
   const handleDuplicateEntry = async (index: number) => {
     hasUnsavedLocalEditsRef.current = true;
     const target = entries[index];
-    let nextRoll = generateNextRollNumber(suggestedRollNumber || target.rollNumber, selectedDate);
+    let nextRoll = generateNextRollNumber(suggestedRollNumberRef.current || target.rollNumber, selectedDate);
     try {
       const res = await fetch(`/api/production/loom/roll-cutting?action=next-roll&date=${selectedDate}`);
       if (res.ok) {
@@ -732,8 +796,10 @@ export function LoomRollCuttingSection() {
       avgWeightPerMeter: 0,
       photoUrl: null, // Always require fresh photo for physical evidence
     };
+    const nextRollCandidate = generateNextRollNumber(nextRoll, selectedDate);
+    suggestedRollNumberRef.current = nextRollCandidate;
     setEntries((prev) => [...prev, newEntry]);
-    setSuggestedRollNumber(generateNextRollNumber(nextRoll, selectedDate));
+    setSuggestedRollNumber(nextRollCandidate);
     toast.success(`Duplicated entry #${index + 1} with Roll #${nextRoll}`);
     triggerAutoSave(true);
   };
@@ -746,15 +812,23 @@ export function LoomRollCuttingSection() {
       if (target.id) deletedRollsRef.current.ids.add(target.id);
       if (target.rollNumber) deletedRollsRef.current.numbers.add(target.rollNumber);
     }
-    setEntries((prev) => prev.filter((_, i) => i !== index));
-    toast.info("Roll cutting entry removed");
-    triggerAutoSave(true);
+    setEntries((prev) => {
+      const filtered = prev.filter((_, i) => i !== index);
+      return ensureStarterRollCuttingRows(
+        filtered,
+        filtered.length === 0 ? DEFAULT_ROLL_CUTTING_STARTER_ROWS : 0
+      );
+    });
+    if (isRollCuttingRowPopulated(target)) {
+      toast.info("Roll cutting entry removed");
+      triggerAutoSave(true);
+    }
   };
 
   // Submit Report & Sync to Roll Stock
   const handleSubmitReport = async () => {
-    if (entries.length === 0) {
-      toast.error("Please add at least one roll cutting entry before submitting");
+    if (populatedEntries.length === 0) {
+      toast.error("Please fill at least one roll cutting entry before submitting");
       return;
     }
 
@@ -767,7 +841,7 @@ export function LoomRollCuttingSection() {
         supervisorName,
         status: "SUBMITTED",
         remarks: reportRemarks,
-        entries: entries.map((e) => ({
+        entries: populatedEntries.map((e) => ({
           ...e,
           photoUrl: e.photoUrl || null,
         })),
@@ -789,7 +863,7 @@ export function LoomRollCuttingSection() {
       lastSavedPayloadRef.current = serializeRollCuttingPayload(
         selectedDate,
         selectedShift,
-        entries,
+        populatedEntries,
         payload
       );
       hasUnsavedLocalEditsRef.current = false;
@@ -824,17 +898,17 @@ export function LoomRollCuttingSection() {
     <div className="space-y-6">
       {/* DESKTOP VIEW (100% PRESERVED) */}
       <div className="hidden md:block space-y-6">
-        {/* Header Banner */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b pb-5">
-        <div>
+        {/* Header Banner — Fixed Status Strip Decoupled from Non-Wrapping Action Buttons (Zero CLS) */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b pb-5">
+        <div className="min-w-0">
           <div className="flex items-center gap-2.5">
-            <div className="p-2 rounded-lg bg-sky-500/10 text-sky-600 dark:text-sky-400">
+            <div className="p-2 rounded-lg bg-sky-500/10 text-sky-600 dark:text-sky-400 shrink-0">
               <Scissors className="w-6 h-6" />
             </div>
-            <div>
-              <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground flex items-center gap-3">
-                Daily Loom Roll Cutting Report
-                <span className={`text-xs font-semibold px-2.5 py-0.5 rounded-full border ${
+            <div className="min-w-0">
+              <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground flex items-center gap-3 flex-wrap">
+                <span>Daily Loom Roll Cutting Report</span>
+                <span className={`text-xs font-semibold px-2.5 py-0.5 rounded-full border shrink-0 ${
                   reportStatus === "SUBMITTED" || reportStatus === "APPROVED"
                     ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20"
                     : "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20"
@@ -846,54 +920,52 @@ export function LoomRollCuttingSection() {
           </div>
         </div>
 
-        {/* Global Action Buttons & Auto-Save Status */}
-        <div className="flex flex-wrap items-center gap-2">
-          <RealtimeSyncBadge
-            isConnected={realtime.isConnected}
-            lastUpdatedBy={realtime.lastUpdatedBy}
-            lastUpdatedAt={realtime.lastUpdatedAt}
-            lastAction={realtime.lastAction}
-            isSelfUpdate={realtime.isSelfUpdate}
-          />
+        {/* Stable Non-Jumping Status + Action Buttons */}
+        <div className="flex flex-col items-end gap-2 shrink-0">
+          <div className="flex items-center justify-end gap-2 whitespace-nowrap">
+            <RealtimeSyncBadge
+              isConnected={realtime.isConnected}
+              lastUpdatedBy={realtime.lastUpdatedBy}
+              lastUpdatedAt={realtime.lastUpdatedAt}
+              lastAction={realtime.lastAction}
+              isSelfUpdate={realtime.isSelfUpdate}
+            />
 
-          {autoSaving ? (
-            <div className="flex items-center gap-1.5 text-xs text-amber-600 dark:text-amber-400 font-medium px-2.5 py-1 rounded-full bg-amber-500/10 border border-amber-500/20">
-              <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
-              Auto-saving...
-            </div>
-          ) : lastAutoSavedAt ? (
-            <div className="flex items-center gap-1.5 text-xs text-emerald-600 dark:text-emerald-400 font-medium px-2.5 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-              Saved {lastAutoSavedAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}
-            </div>
-          ) : null}
+            <AutoSaveStatusPill
+              autoSaving={autoSaving}
+              lastAutoSavedAt={lastAutoSavedAt}
+              onRetry={() => triggerAutoSave(false)}
+            />
+          </div>
 
-          <button
-            onClick={() => exportLoomRollCuttingExcel({ report: reportDataForPrint, entries, kpis })}
-            disabled={entries.length === 0}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 transition-colors cursor-pointer shadow-xs disabled:opacity-50"
-          >
-            <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-            Excel
-          </button>
+          <div className="flex items-center justify-end gap-2 whitespace-nowrap shrink-0">
+            <button
+              onClick={() => exportLoomRollCuttingExcel({ report: reportDataForPrint, entries: populatedEntries, kpis })}
+              disabled={populatedEntries.length === 0}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 transition-colors cursor-pointer shadow-xs disabled:opacity-50"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+              Excel
+            </button>
 
-          <button
-            onClick={() => setPrintModalOpen(true)}
-            disabled={entries.length === 0}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border bg-card hover:bg-muted text-foreground transition-colors cursor-pointer shadow-xs disabled:opacity-50"
-          >
-            <Printer className="w-3.5 h-3.5" />
-            Print Preview
-          </button>
+            <button
+              onClick={() => setPrintModalOpen(true)}
+              disabled={populatedEntries.length === 0}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border bg-card hover:bg-muted text-foreground transition-colors cursor-pointer shadow-xs disabled:opacity-50"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              Print Preview
+            </button>
 
-          <button
-            onClick={handleSubmitReport}
-            disabled={submitting || loading || entries.length === 0}
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground transition-colors cursor-pointer shadow-xs disabled:opacity-50"
-          >
-            <CheckCircle2 className="w-3.5 h-3.5" />
-            {submitting ? "Submitting..." : "Submit & Sync Roll Stock"}
-          </button>
+            <button
+              onClick={handleSubmitReport}
+              disabled={submitting || loading || populatedEntries.length === 0}
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground transition-colors cursor-pointer shadow-xs disabled:opacity-50"
+            >
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              {submitting ? "Submitting..." : "Submit & Sync Roll Stock"}
+            </button>
+          </div>
         </div>
       </div>
 
@@ -1128,7 +1200,7 @@ export function LoomRollCuttingSection() {
             <div className="flex items-center gap-2">
               <h3 className="font-bold text-sm text-foreground">Floor Roll Cut Log Entries</h3>
               <span className="text-xs font-mono font-semibold px-2 py-0.5 rounded-full bg-muted text-foreground border border-border/60">
-                {entries.length} {entries.length === 1 ? "roll" : "rolls"}
+                {populatedEntries.length} {populatedEntries.length === 1 ? "roll" : "rolls"}
               </span>
             </div>
             <span className="hidden md:inline-flex items-center gap-1.5 text-xs text-muted-foreground border-l pl-3 ml-1">
@@ -1170,9 +1242,8 @@ export function LoomRollCuttingSection() {
               </tr>
             </thead>
             <tbody className="divide-y divide-border/60 font-sans">
-              {entries.length > 0 ? (
-                entries.map((entry, idx) => (
-                  <tr key={entry.id || idx} className="hover:bg-muted/30 transition-colors group">
+              {entries.map((entry, idx) => (
+                  <tr key={entry.id || `roll-row-${idx}`} className="hover:bg-muted/30 transition-colors group">
                     {/* S.No */}
                     <td className="p-2.5 text-center border-r font-mono text-muted-foreground font-bold text-xs">
                       {idx + 1}
@@ -1183,10 +1254,18 @@ export function LoomRollCuttingSection() {
                       <div className="flex items-center justify-center">
                         <span
                           data-testid={`roll-number-badge-${idx}`}
-                          className="inline-flex items-center px-2.5 py-1 text-xs font-bold font-mono tracking-tight bg-slate-100 text-slate-800 border border-slate-300 rounded-md shadow-2xs select-all"
-                          title="System-Generated Unique Roll Number (Immutable)"
+                          className={`inline-flex items-center px-2.5 py-1 text-xs font-bold font-mono tracking-tight border rounded-md shadow-2xs select-all ${
+                            entry.rollNumber
+                              ? "bg-slate-100 text-slate-800 border-slate-300"
+                              : "bg-slate-50 text-slate-400 border-dashed border-slate-200 italic font-medium"
+                          }`}
+                          title={
+                            entry.rollNumber
+                              ? "System-Generated Unique Roll Number (Immutable)"
+                              : "Auto-assigns sequential Roll Number as soon as you enter data"
+                          }
                         >
-                          {entry.rollNumber || "ROL-PENDING"}
+                          {entry.rollNumber || "Auto on entry"}
                         </span>
                       </div>
                     </td>
@@ -1431,61 +1510,37 @@ export function LoomRollCuttingSection() {
                     </td>
                   </tr>
                 ))
-              ) : (
-                <tr>
-                  <td colSpan={16} className="py-12 text-center text-muted-foreground">
-                    <div className="max-w-xs mx-auto space-y-3">
-                      <div className="p-3 bg-muted rounded-full w-fit mx-auto text-muted-foreground">
-                        <Scissors className="w-6 h-6" />
-                      </div>
-                      <p className="text-sm font-medium">No roll cutting entries for this shift</p>
-                      <p className="text-xs">
-                        Click <strong>&quot;Add Roll Row&quot;</strong> to start logging floor roll cuts.
-                      </p>
-                      <div className="flex items-center justify-center gap-2 pt-2">
-                        <button
-                          onClick={handleAddEntry}
-                          className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground transition-colors cursor-pointer shadow-xs"
-                        >
-                          <Plus className="w-3.5 h-3.5" />
-                          Add First Row
-                        </button>
-                      </div>
-                    </div>
-                  </td>
-                </tr>
-              )}
+              }
             </tbody>
-            {entries.length > 0 && (
-              <tfoot>
-                <tr className="bg-muted font-bold border-t-2 text-foreground text-xs">
-                  <td className="p-3 text-center border-r font-extrabold">TOTAL</td>
-                  <td className="p-3 border-r font-mono font-bold">{entries.length} Rolls</td>
-                  <td className="p-3 border-r text-center font-mono font-bold text-sky-600 dark:text-sky-400">{kpis.activeLoomsCount} Looms</td>
-                  <td className="p-3 border-r"></td>
-                  <td className="p-3 border-r"></td>
-                  <td className="p-3 border-r"></td>
-                  <td className="p-3 border-r"></td>
-                  <td className="p-3 border-r"></td>
-                  <td className="p-3 border-r text-right font-mono font-extrabold text-foreground">{kpis.totalMeters.toLocaleString()} m</td>
-                  <td className="p-3 border-r text-right font-mono font-bold">{kpis.totalGrossWtKg.toFixed(2)} kg</td>
-                  <td className="p-3 border-r text-right font-mono font-medium text-muted-foreground">{kpis.totalTareWtKg.toFixed(2)} kg</td>
-                  <td className="p-3 border-r text-right font-mono font-extrabold text-emerald-600 dark:text-emerald-400">{kpis.totalNettWtKg.toFixed(2)} kg</td>
-                  <td className="p-3 border-r text-right font-mono font-extrabold text-purple-600 dark:text-purple-400">{kpis.averageWeightPerMeter.toFixed(1)} g/m</td>
-                  <td className="p-3 border-r"></td>
-                  <td className="p-3 border-r"></td>
-                  <td className="p-3 text-center">
-                    <button
-                      onClick={handleAddEntry}
-                      className="inline-flex items-center justify-center p-2 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 transition-colors cursor-pointer shadow-xs"
-                      title="Add another row"
-                    >
-                      <Plus className="w-4 h-4" />
-                    </button>
-                  </td>
-                </tr>
-              </tfoot>
-            )}
+            <tfoot>
+              <tr className="bg-muted font-bold border-t-2 text-foreground text-xs">
+                <td className="p-3 text-center border-r font-extrabold">TOTAL</td>
+                <td className="p-3 border-r font-mono font-bold">{populatedEntries.length} Rolls</td>
+                <td className="p-3 border-r"></td>
+                <td className="p-3 border-r text-center font-mono font-bold text-sky-600 dark:text-sky-400">{kpis.activeLoomsCount} Looms</td>
+                <td className="p-3 border-r"></td>
+                <td className="p-3 border-r"></td>
+                <td className="p-3 border-r"></td>
+                <td className="p-3 border-r"></td>
+                <td className="p-3 border-r"></td>
+                <td className="p-3 border-r text-right font-mono font-extrabold text-foreground">{kpis.totalMeters.toLocaleString()} m</td>
+                <td className="p-3 border-r text-right font-mono font-bold">{kpis.totalGrossWtKg.toFixed(2)} kg</td>
+                <td className="p-3 border-r text-right font-mono font-medium text-muted-foreground">{kpis.totalTareWtKg.toFixed(2)} kg</td>
+                <td className="p-3 border-r text-right font-mono font-extrabold text-emerald-600 dark:text-emerald-400">{kpis.totalNettWtKg.toFixed(2)} kg</td>
+                <td className="p-3 border-r text-right font-mono font-extrabold text-purple-600 dark:text-purple-400">{kpis.averageWeightPerMeter.toFixed(1)} g/m</td>
+                <td className="p-3 border-r"></td>
+                <td className="p-3 border-r"></td>
+                <td className="p-3 text-center">
+                  <button
+                    onClick={handleAddEntry}
+                    className="inline-flex items-center justify-center p-2 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 transition-colors cursor-pointer shadow-xs"
+                    title="Add another row"
+                  >
+                    <Plus className="w-4 h-4" />
+                  </button>
+                </td>
+              </tr>
+            </tfoot>
           </table>
           <datalist id="roll-cutting-loom-options">
             {Array.from({ length: 91 }, (_, i) => i + 1).map((num) => (
@@ -1541,32 +1596,37 @@ export function LoomRollCuttingSection() {
 
           {/* Auto-save & Secondary Action Toolbar */}
           <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-xs">
-            {autoSaving ? (
-              <div className="flex items-center gap-1.5 text-xs text-amber-700 font-semibold">
-                <div className="h-2 w-2 rounded-full bg-amber-500 animate-ping" />
-                <span>Saving...</span>
-              </div>
-            ) : lastAutoSavedAt ? (
-              <div className="flex items-center gap-1.5 text-xs text-emerald-700 font-semibold truncate max-w-[150px]">
-                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
-                <span className="truncate">Saved {lastAutoSavedAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
-              </div>
-            ) : (
-              <span className="text-xs text-slate-400 font-semibold">Auto-save on</span>
-            )}
+            <div className="min-w-[144px] h-7 flex items-center tabular-nums">
+              {autoSaving ? (
+                <div className="flex items-center gap-1.5 text-xs text-amber-700 font-semibold whitespace-nowrap">
+                  <div className="h-2 w-2 rounded-full bg-amber-500 animate-ping shrink-0" />
+                  <span>Auto-saving...</span>
+                </div>
+              ) : lastAutoSavedAt ? (
+                <div className="flex items-center gap-1.5 text-xs text-emerald-700 font-semibold whitespace-nowrap">
+                  <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                  <span className="font-mono text-[11px] tabular-nums">
+                    Saved {lastAutoSavedAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}
+                  </span>
+                </div>
+              ) : (
+                <span className="text-xs text-slate-400 font-semibold whitespace-nowrap">Auto-save ready</span>
+              )}
+            </div>
 
             <div className="flex items-center gap-1.5 shrink-0">
               <button
                 onClick={() => setPrintModalOpen(true)}
-                className="!min-h-0 h-8 w-8 text-slate-600 hover:text-slate-900 border border-slate-200 rounded-xl hover:bg-slate-50 shadow-2xs flex items-center justify-center cursor-pointer transition-colors"
+                disabled={populatedEntries.length === 0}
+                className="!min-h-0 h-8 w-8 text-slate-600 hover:text-slate-900 border border-slate-200 rounded-xl hover:bg-slate-50 shadow-2xs flex items-center justify-center cursor-pointer disabled:opacity-50 transition-colors"
                 title="Print Official Report"
               >
                 <Printer className="h-3.5 w-3.5" />
               </button>
 
               <button
-                onClick={() => exportLoomRollCuttingExcel({ report: reportDataForPrint, entries, kpis })}
-                disabled={entries.length === 0}
+                onClick={() => exportLoomRollCuttingExcel({ report: reportDataForPrint, entries: populatedEntries, kpis })}
+                disabled={populatedEntries.length === 0}
                 className="!min-h-0 h-8 w-8 text-emerald-700 hover:text-emerald-800 border border-slate-200 rounded-xl hover:bg-slate-50 shadow-2xs flex items-center justify-center cursor-pointer disabled:opacity-50 transition-colors"
                 title="Export Excel"
               >
@@ -1575,8 +1635,8 @@ export function LoomRollCuttingSection() {
 
               <button
                 onClick={handleSubmitReport}
-                disabled={submitting || loading || entries.length === 0}
-                className="!min-h-0 h-8 px-3 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl shadow-2xs transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                disabled={submitting || loading || populatedEntries.length === 0}
+                className="!min-h-0 h-8 px-3 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl shadow-2xs transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap"
               >
                 <span>{submitting ? "..." : "Submit"}</span>
               </button>
@@ -1709,7 +1769,7 @@ export function LoomRollCuttingSection() {
 
           <div className="flex items-center justify-between text-xs text-slate-500 px-1 pt-0.5">
             <span className="font-bold text-slate-800">
-              {entries.length} Roll(s) Logged
+              {populatedEntries.length} Roll(s) Logged
             </span>
             <div className="flex items-center gap-2 font-medium">
               <button
@@ -1736,7 +1796,7 @@ export function LoomRollCuttingSection() {
               <div className="h-5 w-5 border-2 border-slate-300 border-t-slate-800 rounded-full animate-spin" />
               <span>Loading Roll Cutting Log...</span>
             </div>
-          ) : entries.length === 0 ? (
+          ) : populatedEntries.length === 0 ? (
             <div className="bg-white border border-slate-200 rounded-2xl p-6 text-center space-y-2 shadow-2xs">
               <div className="h-10 w-10 rounded-full bg-slate-100 flex items-center justify-center text-slate-400 mx-auto">
                 <Scissors className="h-5 w-5" />
@@ -1747,7 +1807,10 @@ export function LoomRollCuttingSection() {
               </p>
             </div>
           ) : (
-            entries.map((entry, idx) => {
+            entries
+              .map((entry, idx) => ({ entry, idx }))
+              .filter(({ entry }) => isRollCuttingRowPopulated(entry))
+              .map(({ entry, idx }) => {
               const cardKey = entry.id || entry.rollNumber || String(idx);
               const isExpanded = expandedRolls.has(cardKey);
 
@@ -2092,7 +2155,7 @@ export function LoomRollCuttingSection() {
           <button
             type="button"
             onClick={handleSubmitReport}
-            disabled={submitting || loading || entries.length === 0}
+            disabled={submitting || loading || populatedEntries.length === 0}
             className="w-full py-2.5 text-xs font-bold rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs transition-all flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer"
           >
             <CheckCircle2 className="h-4 w-4" />
@@ -2207,7 +2270,7 @@ export function LoomRollCuttingSection() {
         open={printModalOpen}
         onClose={() => setPrintModalOpen(false)}
         report={reportDataForPrint}
-        entries={entries}
+        entries={populatedEntries}
         kpis={kpis}
       />
     </div>

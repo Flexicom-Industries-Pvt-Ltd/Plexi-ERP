@@ -37,6 +37,7 @@ import { UniversalPersonnelInput } from "@/components/ui/UniversalPersonnelInput
 import { UniversalShiftSelector } from "@/components/production/UniversalShiftSelector";
 import { useProductionRealtime } from "@/hooks/useProductionRealtime";
 import { RealtimeSyncBadge } from "@/components/production/RealtimeSyncBadge";
+import { AutoSaveStatusPill } from "@/components/production/AutoSaveStatusPill";
 
 const ValvomaticReportPrintModal = dynamic(
   () => import("./ValvomaticReportPrintModal").then((m) => m.ValvomaticReportPrintModal),
@@ -632,27 +633,6 @@ export function ValvomaticDailyReportClient() {
                   >
                     {status}
                   </span>
-
-                  {/* Auto-Save Live Status Indicator */}
-                  {isAutoSaving ? (
-                    <span className="inline-flex items-center gap-1.5 text-xs text-amber-700 bg-amber-50/80 px-2.5 py-0.5 rounded-full border border-amber-200 font-medium">
-                      <Loader2 className="h-3 w-3 animate-spin text-amber-600" />
-                      Auto-saving...
-                    </span>
-                  ) : autoSaveError ? (
-                    <span
-                      className="inline-flex items-center gap-1.5 text-xs text-rose-700 bg-rose-50/80 px-2.5 py-0.5 rounded-full border border-rose-200 font-medium cursor-help"
-                      title={autoSaveError}
-                    >
-                      <AlertCircle className="h-3 w-3 text-rose-600" />
-                      Auto-save failed
-                    </span>
-                  ) : lastSavedAt ? (
-                    <span className="inline-flex items-center gap-1.5 text-xs text-emerald-700 bg-emerald-50/80 px-2.5 py-0.5 rounded-full border border-emerald-200 font-medium">
-                      <CheckCircle2 className="h-3 w-3 text-emerald-600" />
-                      All changes saved ({lastSavedAt})
-                    </span>
-                  ) : null}
                 </div>
                 <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight mt-1">
                   Valvomatic Machine Daily Production
@@ -664,57 +644,67 @@ export function ValvomaticDailyReportClient() {
             </div>
           </div>
 
-          {/* Action Buttons Strip */}
-          <div className="flex flex-wrap items-center gap-2">
-            <RealtimeSyncBadge
-              isConnected={realtime.isConnected}
-              lastUpdatedBy={realtime.lastUpdatedBy}
-              lastUpdatedAt={realtime.lastUpdatedAt}
-              lastAction={realtime.lastAction}
-              isSelfUpdate={realtime.isSelfUpdate}
-            />
+          {/* Stable Non-Jumping Status + Action Buttons Strip */}
+          <div className="flex flex-col items-end gap-2 shrink-0">
+            <div className="flex items-center justify-end gap-2 whitespace-nowrap">
+              <RealtimeSyncBadge
+                isConnected={realtime.isConnected}
+                lastUpdatedBy={realtime.lastUpdatedBy}
+                lastUpdatedAt={realtime.lastUpdatedAt}
+                lastAction={realtime.lastAction}
+                isSelfUpdate={realtime.isSelfUpdate}
+              />
+              <AutoSaveStatusPill
+                autoSaving={isAutoSaving}
+                lastAutoSavedAt={lastSavedAt}
+                saveError={autoSaveError}
+                savedPrefix="All saved"
+              />
+            </div>
 
-            <button
-              onClick={() => executeSave("DRAFT")}
-              disabled={saving}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg border border-slate-300 hover:bg-slate-100 text-slate-700 transition-colors shadow-xs disabled:opacity-50"
-            >
-              <RefreshCw className={`h-3.5 w-3.5 ${saving ? "animate-spin" : ""}`} />
-              Save Draft
-            </button>
+            <div className="flex items-center justify-end gap-2 whitespace-nowrap shrink-0">
+              <button
+                onClick={() => executeSave("DRAFT")}
+                disabled={saving}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg border border-slate-300 hover:bg-slate-100 text-slate-700 transition-colors shadow-xs disabled:opacity-50"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${saving ? "animate-spin" : ""}`} />
+                Save Draft
+              </button>
 
-            <button
-              onClick={() => executeSave("SUBMITTED")}
-              disabled={saving}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white transition-colors shadow-xs disabled:opacity-50"
-            >
-              <FileCheck className="h-3.5 w-3.5" />
-              Submit Report
-            </button>
+              <button
+                onClick={() => executeSave("SUBMITTED")}
+                disabled={saving}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white transition-colors shadow-xs disabled:opacity-50"
+              >
+                <FileCheck className="h-3.5 w-3.5" />
+                Submit Report
+              </button>
 
-            <button
-              onClick={() => exportValvomaticReportExcel(currentReportData)}
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border border-slate-300 hover:bg-slate-100 text-slate-700 transition-colors shadow-xs"
-            >
-              <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" />
-              Excel
-            </button>
+              <button
+                onClick={() => exportValvomaticReportExcel(currentReportData)}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border border-slate-300 hover:bg-slate-100 text-slate-700 transition-colors shadow-xs"
+              >
+                <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" />
+                Excel
+              </button>
 
-            <button
-              onClick={() => setIsPrintModalOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-primary hover:bg-primary/90 text-white transition-colors shadow-xs"
-            >
-              <Printer className="h-3.5 w-3.5" />
-              Print Sheet
-            </button>
+              <button
+                onClick={() => setIsPrintModalOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-primary hover:bg-primary/90 text-white transition-colors shadow-xs"
+              >
+                <Printer className="h-3.5 w-3.5" />
+                Print Sheet
+              </button>
 
-            <button
-              onClick={() => setIsFullscreen((prev) => !prev)}
-              className="p-2 border border-slate-300 hover:bg-slate-100 rounded-lg text-slate-600 transition-colors"
-              title={isFullscreen ? "Exit Fullscreen (Esc)" : "Fullscreen Mode"}
-            >
-              {isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
-            </button>
+              <button
+                onClick={() => setIsFullscreen((prev) => !prev)}
+                className="p-2 border border-slate-300 hover:bg-slate-100 rounded-lg text-slate-600 transition-colors"
+                title={isFullscreen ? "Exit Fullscreen (Esc)" : "Fullscreen Mode"}
+              >
+                {isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+              </button>
+            </div>
           </div>
         </div>
 
