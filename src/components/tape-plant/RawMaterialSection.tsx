@@ -628,7 +628,7 @@ export function RawMaterialSection({ date, shiftId, shiftName }: RawMaterialSect
         },
       },
 
-      { key: "grade", label: "Grade", width: "130px", minWidth: 120, placeholder: "e.g. H110MA" },
+      { key: "grade", label: "Grade", width: "130px", minWidth: 120, placeholder: "" },
       { key: "openingStock", label: "Opening (KG)", width: "120px", minWidth: 110, type: "number", align: "right", placeholder: "0.0" },
       { key: "received", label: "Received (KG)", width: "120px", minWidth: 110, type: "number", align: "right", placeholder: "0.0" },
       {
@@ -1070,7 +1070,7 @@ export function RawMaterialSection({ date, shiftId, shiftName }: RawMaterialSect
                             activeFocusedCellRef.current = null;
                           }}
                           onChange={(e) => handleFieldChange(idx, "grade", e.target.value, false)}
-                          placeholder="e.g. H110MA"
+                          placeholder=""
                           className="w-full text-xs font-semibold text-slate-800 bg-white border border-slate-200 rounded-lg px-2 py-1.5 focus:ring-1 focus:ring-amber-500 text-left"
                         />
                       </div>

@@ -728,7 +728,7 @@ export function ConvertexWastageClient() {
                 isDirtyRef.current = true;
                 setOperatorName(name);
               }}
-              placeholder="e.g. Rajesh Kumar"
+              placeholder="Select operator..."
             />
           </div>
 
@@ -743,7 +743,7 @@ export function ConvertexWastageClient() {
                 isDirtyRef.current = true;
                 setSupervisorName(name);
               }}
-              placeholder="e.g. Anil Sharma"
+              placeholder="Select supervisor..."
             />
           </div>
         </div>
@@ -937,7 +937,7 @@ export function ConvertexWastageClient() {
                         onChange={(e) => handleCellChange(index, "rollNumber", e.target.value)}
                         onFocus={() => setFocusedCell(rowKey, "rollNumber")}
                         onBlur={() => clearFocusedCell(rowKey, "rollNumber")}
-                        placeholder="e.g. D14332"
+                        placeholder=""
                         className="w-full px-2 py-1 text-xs font-mono font-bold text-slate-900 border border-transparent hover:border-slate-300 focus:border-primary focus:bg-white rounded transition-colors"
                       />
                     </td>
@@ -1269,7 +1269,7 @@ export function ConvertexWastageClient() {
                           onChange={(e) => handleCellChange(index, "rollNumber", e.target.value)}
                           onFocus={() => setFocusedCell(rowKey, "rollNumber")}
                           onBlur={() => clearFocusedCell(rowKey, "rollNumber")}
-                          placeholder="e.g. D14332"
+                          placeholder=""
                           className="w-full h-8 px-2.5 text-xs font-mono font-bold border border-slate-200 rounded-md focus:ring-1 focus:ring-primary"
                         />
                       </div>
