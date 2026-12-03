@@ -1,4 +1,3 @@
-import * as XLSX from "xlsx";
 import type { LoomChangeoverLogItem } from "@/app/api/production/loom/changeover/route";
 
 export interface LoomChangeoverExportOptions {
@@ -20,7 +19,8 @@ export interface LoomChangeoverExportOptions {
   searchQuery?: string;
 }
 
-export function exportLoomChangeoverExcel(options: LoomChangeoverExportOptions): void {
+export async function exportLoomChangeoverExcel(options: LoomChangeoverExportOptions): Promise<void> {
+  const XLSX = await import("xlsx");
   const { logs, breakdownLogs = [], filterDate, filterShift, searchQuery } = options;
   const wb = XLSX.utils.book_new();
   const genTimestamp = new Date().toLocaleString();

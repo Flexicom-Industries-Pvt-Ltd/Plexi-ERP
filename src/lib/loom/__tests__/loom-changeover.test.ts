@@ -83,8 +83,8 @@ describe("Loom Changeover & Breakdown Log-Wise Export & Print Engine", () => {
     searchQuery: "",
   };
 
-  it("should export Changeover Logs and Breakdown Logs Excel sheets correctly", () => {
-    exportLoomChangeoverExcel(mockChangeoverLogs);
+  it("should export Changeover Logs and Breakdown Logs Excel sheets correctly", async () => {
+    await exportLoomChangeoverExcel(mockChangeoverLogs);
 
     expect(XLSX.writeFile).toHaveBeenCalled();
     const calls = vi.mocked(XLSX.writeFile).mock.calls;

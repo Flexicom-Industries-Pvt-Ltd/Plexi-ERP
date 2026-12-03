@@ -1,4 +1,3 @@
-import * as XLSX from "xlsx";
 import { LoomRollStockItem, LoomRollStockSummary } from "./loom-roll-stock-types";
 
 export interface RollStockExportOptions {
@@ -7,7 +6,8 @@ export interface RollStockExportOptions {
   filterLabel?: string;
 }
 
-export function exportLoomRollStockExcel(options: RollStockExportOptions): void {
+export async function exportLoomRollStockExcel(options: RollStockExportOptions): Promise<void> {
+  const XLSX = await import("xlsx");
   const { rolls, summary, filterLabel = "All Active Stock" } = options;
   const wb = XLSX.utils.book_new();
   const emptyRow: any[] = [];

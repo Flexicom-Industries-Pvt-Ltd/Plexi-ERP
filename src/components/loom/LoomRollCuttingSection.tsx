@@ -58,6 +58,7 @@ import {
 } from "@/lib/loom/roll-cutting-helpers";
 import { RealtimeSyncBadge } from "@/components/production/RealtimeSyncBadge";
 import { AutoSaveStatusPill } from "@/components/production/AutoSaveStatusPill";
+import { getClientSession } from "@/lib/client-session";
 
 const LoomRollCuttingPrintModal = dynamic(
   () => import("./LoomRollCuttingPrintModal").then((m) => m.LoomRollCuttingPrintModal),
@@ -139,8 +140,7 @@ export function LoomRollCuttingSection() {
   const [userRole, setUserRole] = useState<string>("");
 
   useEffect(() => {
-    fetch("/api/auth/session")
-      .then((res) => (res.ok ? res.json() : null))
+    getClientSession()
       .then((session) => {
         if (!session?.user) return;
         setUserRole(session.user.role || "");
@@ -148,9 +148,6 @@ export function LoomRollCuttingSection() {
         setCanCapturePhoto(
           session.user.canCapturePhoto !== undefined ? Boolean(session.user.canCapturePhoto) : true
         );
-      })
-      .catch((err) => {
-        console.warn("Could not determine user session for RBAC:", err);
       });
   }, []);
 

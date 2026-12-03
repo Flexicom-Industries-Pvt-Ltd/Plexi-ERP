@@ -1,4 +1,3 @@
-import * as XLSX from "xlsx";
 import { LoomReadingEntryItem, IntervalKpiSummary, isLoomActive } from "./loom-reading-types";
 
 export interface ExportLoomReadingOptions {
@@ -24,7 +23,8 @@ export interface ExportLoomReadingOptions {
   filterActiveOnly?: boolean;
 }
 
-export function exportLoomReadingSheetExcel(options: ExportLoomReadingOptions): void {
+export async function exportLoomReadingSheetExcel(options: ExportLoomReadingOptions): Promise<void> {
+  const XLSX = await import("xlsx");
   const {
     date,
     shiftName,

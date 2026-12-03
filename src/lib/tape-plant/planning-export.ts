@@ -1,4 +1,3 @@
-import * as XLSX from "xlsx";
 import { RecipePlanItem } from "@/components/tape-plant/TapePlantPlanningSection";
 import {
   formatRpModeLabel,
@@ -26,12 +25,13 @@ function getShiftLabel(plan: RecipePlanItem, fallbackShiftName?: string): string
   return fallbackShiftName || "Day Shift";
 }
 
-export function generateTapePlantPlanningExcel({
+export async function generateTapePlantPlanningExcel({
   date,
   shiftName,
   status,
   plans,
 }: PlanningExportOptions) {
+  const XLSX = await import("xlsx");
   const wb = XLSX.utils.book_new();
 
   // -------------------------------------------------------------

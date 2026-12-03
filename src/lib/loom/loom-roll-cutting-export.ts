@@ -1,4 +1,3 @@
-import * as XLSX from "xlsx";
 import {
   LoomRollCuttingEntryItem,
   LoomRollCuttingReportData,
@@ -13,7 +12,8 @@ export interface RollCuttingExportOptions {
   kpis?: RollCuttingKpis;
 }
 
-export function exportLoomRollCuttingExcel(options: RollCuttingExportOptions): void {
+export async function exportLoomRollCuttingExcel(options: RollCuttingExportOptions): Promise<void> {
+  const XLSX = await import("xlsx");
   const { report, entries, kpis } = options;
   const wb = XLSX.utils.book_new();
   const emptyRow: any[] = [];

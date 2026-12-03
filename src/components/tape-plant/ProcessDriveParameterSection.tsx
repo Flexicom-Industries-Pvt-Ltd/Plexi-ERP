@@ -27,6 +27,7 @@ import { useProductionShifts } from "@/hooks/useProductionShifts";
 import { useProductionRealtime } from "@/hooks/useProductionRealtime";
 import { RealtimeSyncBadge } from "@/components/production/RealtimeSyncBadge";
 import { AutoSaveStatusPill } from "@/components/production/AutoSaveStatusPill";
+import { getClientSession } from "@/lib/client-session";
 import {
   generateShiftTimeSlots,
   isTimeSlotLocked,
@@ -400,10 +401,9 @@ export function ProcessDriveParameterSection({
   // Photo Evidence Modal state
   const [photoModalRowIdx, setPhotoModalRowIdx] = useState<number | null>(null);
 
-  // Fetch current user session to determine role & permissions (live check)
+  // Fetch current user session to determine role & permissions (cached client single-flight)
   const refreshUserPermissions = useCallback(() => {
-    fetch("/api/auth/session", { cache: "no-store", headers: { Pragma: "no-cache", "Cache-Control": "no-cache" } })
-      .then((r) => (r.ok ? r.json() : null))
+    getClientSession()
       .then((session) => {
         if (!session?.user) return;
         const roleName = session.user.role || "";
@@ -412,9 +412,6 @@ export function ProcessDriveParameterSection({
         setCanUploadPhoto(Boolean(session.user.canUploadPhoto));
         setCanCapturePhoto(session.user.canCapturePhoto !== undefined ? Boolean(session.user.canCapturePhoto) : true);
         setCanUnlockTimeSlots(Boolean(session.user.canUnlockTimeSlots));
-      })
-      .catch((err) => {
-        console.warn("Could not determine user session for RBAC:", err);
       });
   }, []);
 
