@@ -1,7 +1,7 @@
-import * as XLSX from "xlsx";
 import { PrintingDailyReportData } from "./printing-types";
 
-export function exportPrintingReportExcel(report: PrintingDailyReportData): void {
+export async function exportPrintingReportExcel(report: PrintingDailyReportData): Promise<void> {
+  const XLSX = await import("xlsx");
   const wb = XLSX.utils.book_new();
 
   const rows: (string | number | null)[][] = [

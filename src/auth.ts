@@ -3,6 +3,7 @@ import { PrismaAdapter } from "@auth/prisma-adapter";
 import CredentialsProvider from "next-auth/providers/credentials";
 import bcrypt from "bcryptjs";
 import { db } from "@/lib/db";
+import { getCachedAuthUser } from "@/lib/auth-user-cache";
 import { headers } from "next/headers";
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
@@ -122,52 +123,30 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         let canCapture = token.canCapturePhoto !== undefined ? Boolean(token.canCapturePhoto) : true;
         let canUnlock = Boolean(token.canUnlockTimeSlots);
 
-        // Query live role and photo/time-slot permissions directly from DB on every session query
+        // Resolve live active status & RBAC permissions via 15s single-flight container cache (fail-closed)
         if (token.id) {
-          try {
-            const userWithRole = await db.user.findUnique({
-              where: { id: token.id as string },
-              select: {
-                isActive: true,
-                role: {
-                  select: {
-                    name: true,
-                    canUploadPhoto: true,
-                    canCapturePhoto: true,
-                    canUnlockTimeSlots: true,
-                    permissions: true,
-                  },
-                },
-              },
-            });
+          const userWithRole = await getCachedAuthUser({ id: token.id as string });
 
-            // Enforce account active status and revoke session permissions immediately if deactivated (ERP-001, ERP-040)
-            if (!userWithRole || !userWithRole.isActive) {
-              session.user.role = "DEACTIVATED";
-              session.user.permissions = [];
-              (session.user as any).isActive = false;
-              return session;
-            }
-
-            if (userWithRole?.role) {
-              session.user.role = userWithRole.role.name;
-              canUpload = Boolean(userWithRole.role.canUploadPhoto);
-              canCapture = userWithRole.role.canCapturePhoto !== undefined ? Boolean(userWithRole.role.canCapturePhoto) : true;
-              canUnlock = Boolean(userWithRole.role.canUnlockTimeSlots);
-              if (userWithRole.role.permissions) {
-                session.user.permissions = userWithRole.role.permissions as any[];
-              }
-            } else {
-              // Role was removed from user in DB - clear permissions completely (fail closed)
-              session.user.role = "NO_ROLE";
-              session.user.permissions = [];
-            }
-          } catch (e) {
-            console.error("Database query failed in session callback - failing closed:", e);
+          // Enforce account active status and revoke session permissions immediately if deactivated (ERP-001, ERP-040)
+          if (!userWithRole || !userWithRole.isActive) {
             session.user.role = "DEACTIVATED";
             session.user.permissions = [];
             (session.user as any).isActive = false;
             return session;
+          }
+
+          if (userWithRole.role) {
+            session.user.role = userWithRole.role.name;
+            canUpload = Boolean(userWithRole.role.canUploadPhoto);
+            canCapture = userWithRole.role.canCapturePhoto !== undefined ? Boolean(userWithRole.role.canCapturePhoto) : true;
+            canUnlock = Boolean(userWithRole.role.canUnlockTimeSlots);
+            if (userWithRole.role.permissions) {
+              session.user.permissions = userWithRole.role.permissions as any[];
+            }
+          } else {
+            // Role was removed from user in DB - clear permissions completely (fail closed)
+            session.user.role = "NO_ROLE";
+            session.user.permissions = [];
           }
         }
 

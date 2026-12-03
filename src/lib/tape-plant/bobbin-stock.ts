@@ -1,4 +1,3 @@
-import * as XLSX from "xlsx";
 
 export const BOBBIN_WEIGHT_KG = 1.6;
 export const CRATE_WEIGHT_KG = 12.8;
@@ -154,7 +153,7 @@ export function computeBobbinStockTotals(items: BobbinStockItem[]): BobbinStockT
 /**
  * Exports Bobbin Stock Summary to Excel (.xlsx) with Produced, Available, and Issued to Looms
  */
-export function exportBobbinStockExcel({
+export async function exportBobbinStockExcel({
   dateDescription,
   shiftDescription,
   items,
@@ -165,6 +164,7 @@ export function exportBobbinStockExcel({
   items: BobbinStockItem[];
   totals: BobbinStockTotals;
 }) {
+  const XLSX = await import("xlsx");
   const wb = XLSX.utils.book_new();
 
   const titleRow = ["FLEXICOM INDUSTRIES PVT. LTD. - TAPE PLANT BOBBIN STOCK SUMMARY"];

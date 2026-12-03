@@ -1,5 +1,6 @@
 import { v4 as uuidv4 } from 'uuid';
 import { db as prisma } from './db';
+import { scheduleRetentionBackground } from '@/lib/retention/schedule-background';
 
 // ──────────────────────────────────────────────
 // Severity Levels (PRD §12)
@@ -33,6 +34,12 @@ export function redactPayload(payload: any): { original: any; redacted: any } {
     const lowerKey = key.toLowerCase().replace(/[-_]/g, '');
     if (SENSITIVE_KEYS.has(lowerKey)) {
       redacted[key] = '[REDACTED]';
+    } else if (
+      typeof redacted[key] === 'string' &&
+      redacted[key].startsWith('data:') &&
+      redacted[key].length > 512
+    ) {
+      redacted[key] = `[DATA_URI_OMITTED:${redacted[key].length}b]`;
     } else if (typeof redacted[key] === 'object' && redacted[key] !== null) {
       const nested = redactPayload(redacted[key]);
       redacted[key] = nested.redacted;
@@ -158,44 +165,46 @@ export async function logEvent(params: LogEventParams): Promise<string> {
 
   const ua = parseUserAgent(userAgent);
 
-  try {
-    const entry = await prisma.logEntry.create({
-      data: {
-        correlationId,
-        userId: params.userId,
-        module: params.module,
-        severity: params.severity,
-        action: params.action,
-        payload: original,
-        redactedPayload: redacted,
-        ip: ip ?? null,
-        location: params.location ?? null,
-        userAgent: userAgent ?? null,
-        durationMs: durationMs ?? null,
-        meta: params.meta ?? undefined,
-        // Request-level
-        httpMethod: httpMethod ?? null,
-        url: url ?? null,
-        statusCode: statusCode ?? null,
-        // Parsed device info
-        deviceType: ua.deviceType,
-        browser: ua.browser,
-        os: ua.os,
-        ...(params.diffs && params.diffs.length > 0 ? {
-          diffs: {
-            create: params.diffs
-          }
-        } : {})
-      },
-    });
+  scheduleRetentionBackground(async () => {
+    try {
+      const entry = await prisma.logEntry.create({
+        data: {
+          correlationId,
+          userId: params.userId,
+          module: params.module,
+          severity: params.severity,
+          action: params.action,
+          payload: original,
+          redactedPayload: redacted,
+          ip: ip ?? null,
+          location: params.location ?? null,
+          userAgent: userAgent ?? null,
+          durationMs: durationMs ?? null,
+          meta: params.meta ?? undefined,
+          // Request-level
+          httpMethod: httpMethod ?? null,
+          url: url ?? null,
+          statusCode: statusCode ?? null,
+          // Parsed device info
+          deviceType: ua.deviceType,
+          browser: ua.browser,
+          os: ua.os,
+          ...(params.diffs && params.diffs.length > 0 ? {
+            diffs: {
+              create: params.diffs
+            }
+          } : {})
+        },
+      });
 
-    // Push to any SSE listeners (fire-and-forget)
-    pushRealtime(entry);
-    return correlationId;
-  } catch (err) {
-    console.error('[LogService] Failed to write log entry:', err);
-    return correlationId; // Never let logging failures break the app
-  }
+      // Push to any SSE listeners (fire-and-forget)
+      pushRealtime(entry);
+    } catch (err) {
+      console.error('[LogService] Failed to write log entry:', err);
+    }
+  });
+
+  return correlationId;
 }
 
 // ──────────────────────────────────────────────

@@ -1,10 +1,10 @@
-import * as XLSX from "xlsx";
 import {
   RpProductionReportData,
   RpWastageCollectionData,
 } from "./rp-types";
 
-export function exportWastageCollectionExcel(data: RpWastageCollectionData): void {
+export async function exportWastageCollectionExcel(data: RpWastageCollectionData): Promise<void> {
+  const XLSX = await import("xlsx");
   const wb = XLSX.utils.book_new();
   const shifts = data.shiftNames.length > 0 ? data.shiftNames : ["Day Shift", "Night Shift"];
 
@@ -116,7 +116,8 @@ export function exportWastageCollectionExcel(data: RpWastageCollectionData): voi
   XLSX.writeFile(wb, `RP_Wastage_Collection_${data.date}.xlsx`);
 }
 
-export function exportRpProductionExcel(data: RpProductionReportData): void {
+export async function exportRpProductionExcel(data: RpProductionReportData): Promise<void> {
+  const XLSX = await import("xlsx");
   const wb = XLSX.utils.book_new();
   const shifts = data.shiftNames.length > 0 ? data.shiftNames : ["Day Shift", "Night Shift"];
 
