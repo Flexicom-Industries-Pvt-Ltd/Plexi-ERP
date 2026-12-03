@@ -490,7 +490,7 @@ export function PrintingWastageClient() {
                 realtime.markLocalEdit();
                 setOperatorName(name);
               }}
-              placeholder="e.g. Ramesh Kumar"
+              placeholder="Select operator..."
               inputClassName="h-9"
             />
           </div>
@@ -510,7 +510,7 @@ export function PrintingWastageClient() {
                 realtime.markLocalEdit();
                 setSupervisorName(name);
               }}
-              placeholder="e.g. Anil Verma"
+              placeholder="Select supervisor..."
               inputClassName="h-9"
             />
           </div>

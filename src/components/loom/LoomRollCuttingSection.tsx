@@ -1332,7 +1332,7 @@ export function LoomRollCuttingSection() {
                         onFocus={() => setFocusedCell(entry.id || entry.rollNumber || String(idx), "size")}
                         onBlur={clearFocusedCell}
                         className="w-full text-xs font-mono font-bold text-center px-2 py-2 rounded-lg border bg-background text-foreground focus:ring-2 focus:ring-primary/20 outline-hidden shadow-2xs"
-                        placeholder="490"
+                        placeholder=""
                       />
                     </td>
 
