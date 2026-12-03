@@ -474,7 +474,7 @@ export function LaminationWastageClient() {
               section="LAMINATION"
               value={operatorName}
               onChange={(name) => setOperatorName(name)}
-              placeholder="e.g. Ramesh Kumar"
+              placeholder="Select operator..."
               inputClassName="h-9"
             />
           </div>

@@ -2437,7 +2437,7 @@ export function LoomReadingSheetSection() {
                 setPreparedBy(e.target.value);
               }}
               onBlur={() => triggerAutoSave(true)}
-              placeholder="e.g. Ravinder Kumar"
+              placeholder="Prepared by..."
               className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg outline-none focus:bg-white focus:border-slate-800 transition-all font-medium"
             />
           </div>
@@ -2455,7 +2455,7 @@ export function LoomReadingSheetSection() {
                 setCheckedBy(e.target.value);
               }}
               onBlur={() => triggerAutoSave(true)}
-              placeholder="e.g. Suresh Sharma"
+              placeholder="Checked by..."
               className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg outline-none focus:bg-white focus:border-slate-800 transition-all font-medium"
             />
           </div>
@@ -2473,7 +2473,7 @@ export function LoomReadingSheetSection() {
                 setApprovedBy(e.target.value);
               }}
               onBlur={() => triggerAutoSave(true)}
-              placeholder="e.g. Plant Manager"
+              placeholder="Approved by..."
               className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg outline-none focus:bg-white focus:border-slate-800 transition-all font-medium"
             />
           </div>

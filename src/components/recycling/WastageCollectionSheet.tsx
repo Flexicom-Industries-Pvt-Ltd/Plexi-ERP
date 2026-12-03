@@ -793,7 +793,7 @@ export function WastageCollectionSheet() {
                                   if (e.key === "Enter") handleAddCustomRow(sec.key);
                                   if (e.key === "Escape") setAddingToSection(null);
                                 }}
-                                placeholder="e.g. SEG, FAB, LUMS..."
+                                placeholder="Particular..."
                                 className="h-8 text-xs bg-white"
                                 autoFocus
                               />

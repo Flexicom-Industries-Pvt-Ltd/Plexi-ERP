@@ -1247,7 +1247,7 @@ export function ValvomaticWastageClient() {
                             onChange={(e) => handleCellChange(index, "rollNumber", e.target.value)}
                             onFocus={() => setFocusedCell(rowKey, "rollNumber")}
                             onBlur={() => clearFocusedCell(rowKey, "rollNumber")}
-                            placeholder="e.g. V-101"
+                            placeholder=""
                             className="w-full h-9 px-2.5 text-xs font-mono font-bold border border-slate-200 rounded-md focus:ring-1 focus:ring-primary"
                           />
                         </div>

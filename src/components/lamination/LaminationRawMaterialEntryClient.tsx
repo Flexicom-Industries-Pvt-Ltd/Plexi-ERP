@@ -585,7 +585,7 @@ export function LaminationRawMaterialEntryClient() {
               section="LAMINATION"
               value={operatorName}
               onChange={(name) => setOperatorName(name)}
-              placeholder="e.g. Ramesh Kumar"
+              placeholder="Select operator..."
               inputClassName="h-9"
             />
           </div>
@@ -667,7 +667,7 @@ export function LaminationRawMaterialEntryClient() {
                   type="number"
                   step="0.1"
                   min="0"
-                  placeholder="Enter Total Usage (e.g. 1000)"
+                  placeholder="Enter Total Usage (kg)"
                   value={manualTotalInput}
                   onChange={(e) => handleManualTotalChange(e.target.value)}
                   className="h-10 text-sm font-bold bg-white text-slate-900 border-sky-200 focus-visible:ring-sky-500 pr-12"
@@ -992,7 +992,7 @@ export function LaminationRawMaterialEntryClient() {
                     type="number"
                     step="0.1"
                     min="0"
-                    placeholder="e.g. 1000"
+                    placeholder="0"
                     value={manualTotalInput}
                     onChange={(e) => handleManualTotalChange(e.target.value)}
                     className="h-9 text-xs font-bold bg-sky-50/40 border-sky-200 pr-7"
