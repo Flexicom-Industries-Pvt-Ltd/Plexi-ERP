@@ -36,6 +36,47 @@ import dynamic from "next/dynamic";
 import { UniversalPersonnelInput } from "@/components/ui/UniversalPersonnelInput";
 import { useProductionRealtime } from "@/hooks/useProductionRealtime";
 import { RealtimeSyncBadge } from "@/components/production/RealtimeSyncBadge";
+import { AutoSaveStatusPill } from "@/components/production/AutoSaveStatusPill";
+
+const DEFAULT_PRINTING_RM_STARTER_ROWS = 5;
+
+function createBlankPrintingRmRow(
+  sequence: number,
+  presetMaterial?: PrintingRawMaterialMasterItem
+): PrintingRawMaterialEntryItem {
+  return {
+    sequence,
+    rawMaterialId: presetMaterial?.id || undefined,
+    materialName: presetMaterial?.name || "",
+    unit: presetMaterial?.unit || "LITRE",
+    consumedLitre: 0,
+    conversionFactor: presetMaterial?.conversionFactor || 0.82,
+    consumedKg: 0,
+    ratioPercent: 0,
+    mileage: 0,
+    remarks: "",
+  };
+}
+
+function isPrintingRmRowPopulated(entry: PrintingRawMaterialEntryItem): boolean {
+  return Boolean(
+    entry.id ||
+      entry.materialName?.trim() ||
+      Number(entry.consumedLitre) > 0 ||
+      entry.remarks?.trim()
+  );
+}
+
+function ensureStarterPrintingRmRows(
+  rows: PrintingRawMaterialEntryItem[],
+  minRows: number = DEFAULT_PRINTING_RM_STARTER_ROWS
+): PrintingRawMaterialEntryItem[] {
+  const normalized = rows.map((r, i) => ({ ...r, sequence: i + 1 }));
+  while (normalized.length < minRows) {
+    normalized.push(createBlankPrintingRmRow(normalized.length + 1));
+  }
+  return normalized;
+}
 
 const PrintingRawMaterialPrintModal = dynamic(
   () => import("./PrintingRawMaterialPrintModal").then((m) => m.PrintingRawMaterialPrintModal),
@@ -53,8 +94,10 @@ export function PrintingRawMaterialEntryClient() {
   // Base production printed metres from Daily Report
   const [totalPrintMtrs, setTotalPrintMtrs] = useState<number>(0);
 
-  // Entries
-  const [entries, setEntries] = useState<PrintingRawMaterialEntryItem[]>([]);
+  // Entries (start with 5 blank starter rows so the table is ready immediately)
+  const [entries, setEntries] = useState<PrintingRawMaterialEntryItem[]>(() =>
+    ensureStarterPrintingRmRows([])
+  );
 
   // Master materials for dropdown autocomplete
   const [masterMaterials, setMasterMaterials] = useState<PrintingRawMaterialMasterItem[]>([]);
@@ -133,19 +176,20 @@ export function PrintingRawMaterialEntryClient() {
           : [];
 
         setEntries((prev) => {
-          if (prev.length === 0 && !hasUnsavedLocalEditsRef.current) {
+          const prevPopulated = prev.filter(isPrintingRmRowPopulated);
+          if (prevPopulated.length === 0 && !hasUnsavedLocalEditsRef.current) {
             lastSavedPayloadRef.current = serializePrintingRawMaterialPayload(rep, incomingEntries);
-            return incomingEntries;
+            return ensureStarterPrintingRmRows(incomingEntries);
           }
           const reconciled = reconcileServerPrintingRawMaterialEntries({
-            localEntries: prev,
+            localEntries: prevPopulated,
             incomingEntries,
             focusedCell: activeFocusedCellRef.current,
             hasUnsavedLocalEdits: hasUnsavedLocalEditsRef.current,
             deletedEntryIds: deletedEntryIdsRef.current,
           });
           lastSavedPayloadRef.current = serializePrintingRawMaterialPayload(rep, incomingEntries);
-          return reconciled;
+          return ensureStarterPrintingRmRows(reconciled);
         });
         setLastSavedAt(format(new Date(rep.updatedAt || Date.now()), "hh:mm a"));
       } else {
@@ -164,7 +208,7 @@ export function PrintingRawMaterialEntryClient() {
           }
           setStatus("DRAFT");
           setRemarks("");
-          setEntries([]);
+          setEntries(ensureStarterPrintingRmRows([]));
           setLastSavedAt(null);
         }
       }
@@ -379,21 +423,16 @@ export function PrintingRawMaterialEntryClient() {
       lastUserEditTimeRef.current = Date.now();
       realtime.markLocalEdit();
       setEntries((prev) => {
-        const next = [
-          ...prev,
-          {
-            sequence: prev.length + 1,
-            rawMaterialId: presetMaterial?.id || undefined,
-            materialName: presetMaterial?.name || "",
-            unit: presetMaterial?.unit || "LITRE",
-            consumedLitre: 0,
-            conversionFactor: presetMaterial?.conversionFactor || 0.82,
-            consumedKg: 0,
-            ratioPercent: 0,
-            mileage: 0,
-            remarks: "",
-          },
-        ];
+        if (presetMaterial) {
+          const firstBlankIdx = prev.findIndex((r) => !isPrintingRmRowPopulated(r));
+          if (firstBlankIdx !== -1) {
+            const next = [...prev];
+            next[firstBlankIdx] = createBlankPrintingRmRow(firstBlankIdx + 1, presetMaterial);
+            triggerAutoSave(next);
+            return next;
+          }
+        }
+        const next = [...prev, createBlankPrintingRmRow(prev.length + 1, presetMaterial)];
         triggerAutoSave(next);
         return next;
       });
@@ -415,8 +454,14 @@ export function PrintingRawMaterialEntryClient() {
           if (target.materialName) deletedEntryIdsRef.current.add(target.materialName.trim().toUpperCase());
           deletedEntryIdsRef.current.add(getPrintingRawMaterialRowKey(target, index));
         }
-        const next = prev.filter((_, i) => i !== index);
-        triggerAutoSave(next);
+        const filtered = prev.filter((_, i) => i !== index);
+        const next = ensureStarterPrintingRmRows(
+          filtered,
+          filtered.length === 0 ? DEFAULT_PRINTING_RM_STARTER_ROWS : 0
+        );
+        if (target && isPrintingRmRowPopulated(target)) {
+          triggerAutoSave(next);
+        }
         return next;
       });
     },
@@ -435,7 +480,7 @@ export function PrintingRawMaterialEntryClient() {
       overallMileage: totals.overallMileage,
       status,
       remarks,
-      entries: calculatedEntries,
+      entries: calculatedEntries.filter(isPrintingRmRowPopulated),
     };
   }, [date, shiftName, operatorName, supervisorName, totalPrintMtrs, totals, status, remarks, calculatedEntries]);
 
@@ -459,69 +504,58 @@ export function PrintingRawMaterialEntryClient() {
               >
                 {status}
               </span>
-
-              {/* Auto-Save Live Status Pill */}
-              {isAutoSaving ? (
-                <span className="inline-flex items-center gap-1.5 text-xs text-amber-700 bg-amber-50/80 px-2.5 py-0.5 rounded-full border border-amber-200 font-medium">
-                  <Loader2 className="h-3 w-3 animate-spin text-amber-600" />
-                  Auto-saving...
-                </span>
-              ) : autoSaveError ? (
-                <span
-                  className="inline-flex items-center gap-1.5 text-xs text-rose-700 bg-rose-50/80 px-2.5 py-0.5 rounded-full border border-rose-200 font-medium cursor-help"
-                  title={autoSaveError}
-                >
-                  <AlertCircle className="h-3 w-3 text-rose-600" />
-                  Auto-save failed
-                </span>
-              ) : lastSavedAt ? (
-                <span className="inline-flex items-center gap-1.5 text-xs text-emerald-700 bg-emerald-50/80 px-2.5 py-0.5 rounded-full border border-emerald-200 font-medium">
-                  <CheckCircle2 className="h-3 w-3 text-emerald-600" />
-                  All changes saved ({lastSavedAt})
-                </span>
-              ) : null}
             </div>
             <h1 className="text-2xl font-bold tracking-tight text-slate-900 mt-1">
               Raw Material Consumption Entry
             </h1>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
-            <RealtimeSyncBadge
-              isConnected={realtime.isConnected}
-              lastUpdatedBy={realtime.lastUpdatedBy}
-              lastUpdatedAt={realtime.lastUpdatedAt}
-              lastAction={realtime.lastAction}
-              isSelfUpdate={realtime.isSelfUpdate}
-            />
+          <div className="flex flex-col items-end gap-2 shrink-0">
+            <div className="flex items-center justify-end gap-2 whitespace-nowrap">
+              <RealtimeSyncBadge
+                isConnected={realtime.isConnected}
+                lastUpdatedBy={realtime.lastUpdatedBy}
+                lastUpdatedAt={realtime.lastUpdatedAt}
+                lastAction={realtime.lastAction}
+                isSelfUpdate={realtime.isSelfUpdate}
+              />
+              <AutoSaveStatusPill
+                autoSaving={isAutoSaving}
+                lastAutoSavedAt={lastSavedAt}
+                saveError={autoSaveError}
+                savedPrefix="All saved"
+              />
+            </div>
 
-            <button
-              onClick={() => loadReport()}
-              disabled={loading}
-              className="p-2 border border-slate-200 rounded-lg hover:bg-slate-50 text-slate-600 transition-colors"
-              title="Refresh"
-            >
-              <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
-            </button>
+            <div className="flex items-center justify-end gap-2 whitespace-nowrap shrink-0">
+              <button
+                onClick={() => loadReport()}
+                disabled={loading}
+                className="p-2 border border-slate-200 rounded-lg hover:bg-slate-50 text-slate-600 transition-colors"
+                title="Refresh"
+              >
+                <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
+              </button>
 
-            <button
-              type="button"
-              onClick={() => setPrintModalOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 rounded-lg text-xs font-semibold shadow-xs transition-colors"
-            >
-              <Printer className="w-4 h-4 text-slate-500" />
-              Print Report
-            </button>
+              <button
+                type="button"
+                onClick={() => setPrintModalOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 rounded-lg text-xs font-semibold shadow-xs transition-colors"
+              >
+                <Printer className="w-4 h-4 text-slate-500" />
+                Print Report
+              </button>
 
-            <button
-              type="button"
-              onClick={() => handleSave("SUBMITTED")}
-              disabled={saving}
-              className="inline-flex items-center gap-1.5 px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-semibold shadow-xs transition-colors"
-            >
-              {saving ? <RefreshCw className="w-4 h-4 animate-spin" /> : <FileCheck className="w-4 h-4" />}
-              Submit Report
-            </button>
+              <button
+                type="button"
+                onClick={() => handleSave("SUBMITTED")}
+                disabled={saving}
+                className="inline-flex items-center gap-1.5 px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-semibold shadow-xs transition-colors"
+              >
+                {saving ? <RefreshCw className="w-4 h-4 animate-spin" /> : <FileCheck className="w-4 h-4" />}
+                Submit Report
+              </button>
+            </div>
           </div>
         </div>
 
@@ -714,15 +748,7 @@ export function PrintingRawMaterialEntryClient() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">
-                {calculatedEntries.length === 0 ? (
-                  <tr>
-                    <td colSpan={10} className="px-4 py-12 text-center text-slate-400">
-                      <Droplets className="w-8 h-8 mx-auto mb-2 text-slate-300" />
-                      No raw materials added yet. Click &quot;Add Raw Material&quot; to begin tracking ink & solvent consumption.
-                    </td>
-                  </tr>
-                ) : (
-                  calculatedEntries.map((row, index) => {
+                {calculatedEntries.map((row, index) => {
                     const rowKey = getPrintingRawMaterialRowKey(row, index);
                     const isLitre = (row.unit || "LITRE").toUpperCase() === "LITRE";
 
@@ -862,10 +888,10 @@ export function PrintingRawMaterialEntryClient() {
                       </tr>
                     );
                   })
-                )}
+                }
 
                 {/* Total Aggregate Row */}
-                {calculatedEntries.length > 0 && (
+                {calculatedEntries.some(isPrintingRmRowPopulated) && (
                   <tr className="bg-slate-100 font-bold border-t-2 border-slate-300">
                     <td colSpan={3} className="px-3 py-3 text-right uppercase tracking-wider text-slate-800">
                       Grand Totals:
@@ -901,7 +927,7 @@ export function PrintingRawMaterialEntryClient() {
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
               <Droplets className="w-4 h-4 text-primary" />
-              {calculatedEntries.length} Materials Tracked
+              {calculatedEntries.filter(isPrintingRmRowPopulated).length} Materials Tracked
             </span>
             <button
               type="button"
@@ -935,13 +961,16 @@ export function PrintingRawMaterialEntryClient() {
         </div>
 
         {/* Entries List */}
-        {calculatedEntries.length === 0 ? (
+        {calculatedEntries.filter(isPrintingRmRowPopulated).length === 0 ? (
           <div className="p-8 text-center bg-white rounded-xl border border-slate-200 text-slate-400 text-xs">
             <Droplets className="w-8 h-8 mx-auto mb-2 text-slate-300" />
             No raw materials added yet. Tap &quot;Add Material&quot; or select a quick preset above.
           </div>
         ) : (
-          calculatedEntries.map((row, index) => {
+          calculatedEntries
+            .map((row, index) => ({ row, index }))
+            .filter(({ row }) => isPrintingRmRowPopulated(row))
+            .map(({ row, index }) => {
             const rowKey = getPrintingRawMaterialRowKey(row, index);
             const isLitre = (row.unit || "LITRE").toUpperCase() === "LITRE";
 

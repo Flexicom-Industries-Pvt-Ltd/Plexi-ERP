@@ -5,8 +5,11 @@ import {
   LaminationProductionReportData,
   LaminationProductionEntryData,
   AvailableLaminationRoll,
+  DEFAULT_LAMINATION_STARTER_ROWS,
   calculateLaminationEntry,
   computeLaminationReportTotals,
+  ensureStarterLaminationRows,
+  isLaminationEntryPopulated,
 } from "@/lib/lamination/lamination-types";
 import {
   reconcileServerLaminationReportEntries,
@@ -26,6 +29,7 @@ const LaminationReportPrintModal = dynamic(
 import { exportLaminationReportExcel } from "@/lib/lamination/lamination-report-export";
 import { useProductionRealtime } from "@/hooks/useProductionRealtime";
 import { RealtimeSyncBadge } from "@/components/production/RealtimeSyncBadge";
+import { AutoSaveStatusPill } from "@/components/production/AutoSaveStatusPill";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -69,7 +73,9 @@ export function LaminationReportClient() {
   const [remarks, setRemarks] = useState<string>("");
   const [reportId, setReportId] = useState<string | undefined>(undefined);
 
-  const [entries, setEntries] = useState<LaminationProductionEntryData[]>([]);
+  const [entries, setEntries] = useState<LaminationProductionEntryData[]>(() =>
+    ensureStarterLaminationRows([])
+  );
   const [loading, setLoading] = useState<boolean>(false);
   const [saving, setSaving] = useState<boolean>(false);
   const [isAutoSaving, setIsAutoSaving] = useState<boolean>(false);
@@ -175,25 +181,26 @@ export function LaminationReportClient() {
         );
 
         setEntries((prev) => {
-          if (prev.length === 0 && !hasUnsavedLocalEditsRef.current) {
+          const prevPopulated = prev.filter(isLaminationEntryPopulated);
+          if (prevPopulated.length === 0 && !hasUnsavedLocalEditsRef.current) {
             lastSavedPayloadRef.current = serializeLaminationReportPayload(r, incomingEntries);
-            return incomingEntries;
+            return ensureStarterLaminationRows(incomingEntries);
           }
           const reconciled = reconcileServerLaminationReportEntries({
-            localEntries: prev,
+            localEntries: prevPopulated,
             incomingEntries,
             focusedCell: activeFocusedCellRef.current,
             hasUnsavedLocalEdits: hasUnsavedLocalEditsRef.current,
             deletedEntryIds: deletedEntryIdsRef.current,
           });
           lastSavedPayloadRef.current = serializeLaminationReportPayload(r, incomingEntries);
-          return reconciled;
+          return ensureStarterLaminationRows(reconciled);
         });
       } else {
-        // Reset to empty draft
+        // Reset to clean starter rows without creating empty DB rows
         setReportId(undefined);
         setStatus("DRAFT");
-        setEntries([]);
+        setEntries(ensureStarterLaminationRows([]));
         lastSavedPayloadRef.current = "";
       }
     } catch (err) {
@@ -260,10 +267,16 @@ export function LaminationReportClient() {
     };
   }, [date, shiftName, fetchReport]);
 
-  // Debounced auto-save handler (1500ms) with zero-loop echo broadcast
+  const populatedEntries = useMemo(
+    () => entries.filter(isLaminationEntryPopulated),
+    [entries]
+  );
+
+  // Debounced auto-save handler (1500ms) with zero-loop echo broadcast (ignores untouched blank starter rows)
   const triggerAutoSave = useCallback(
     (currentEntries: LaminationProductionEntryData[], currentStatus: "DRAFT" | "SUBMITTED" | "APPROVED" = status) => {
-      if (!date || !shiftName || currentEntries.length === 0) return;
+      const cleanEntries = currentEntries.filter(isLaminationEntryPopulated);
+      if (!date || !shiftName || (cleanEntries.length === 0 && deletedEntryIdsRef.current.size === 0)) return;
       if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
 
       autoSaveTimerRef.current = setTimeout(async () => {
@@ -278,7 +291,7 @@ export function LaminationReportClient() {
             status: currentStatus,
             remarks,
           },
-          currentEntries,
+          cleanEntries,
           Array.from(deletedEntryIdsRef.current)
         );
 
@@ -306,13 +319,15 @@ export function LaminationReportClient() {
             if (json.report?.id) setReportId(json.report.id);
             if (Array.isArray(json.report?.entries)) {
               setEntries((prev) =>
-                reconcileServerLaminationReportEntries({
-                  localEntries: prev,
-                  incomingEntries: json.report.entries,
-                  focusedCell: activeFocusedCellRef.current,
-                  hasUnsavedLocalEdits: hasUnsavedLocalEditsRef.current,
-                  deletedEntryIds: deletedEntryIdsRef.current,
-                })
+                ensureStarterLaminationRows(
+                  reconcileServerLaminationReportEntries({
+                    localEntries: prev.filter(isLaminationEntryPopulated),
+                    incomingEntries: json.report.entries,
+                    focusedCell: activeFocusedCellRef.current,
+                    hasUnsavedLocalEdits: hasUnsavedLocalEditsRef.current,
+                    deletedEntryIds: deletedEntryIdsRef.current,
+                  })
+                )
               );
             }
             realtime.broadcastSync({
@@ -342,8 +357,11 @@ export function LaminationReportClient() {
     return Array.from(set).sort((a, b) => a.localeCompare(b));
   }, [availableQualities, entries]);
 
-  // Derived column totals
-  const totals = useMemo(() => computeLaminationReportTotals(entries), [entries]);
+  // Derived column totals (ignoring untouched starter rows)
+  const totals = useMemo(
+    () => computeLaminationReportTotals(populatedEntries),
+    [populatedEntries]
+  );
 
   // Handle entry cell changes
   const handleUpdateEntry = (
@@ -373,20 +391,26 @@ export function LaminationReportClient() {
         deletedEntryIdsRef.current.add(target.id);
       }
       const next = prev.filter((_, i) => i !== index);
-      const resequenced = next.map((e, idx) => ({ ...e, sequence: idx + 1 }));
-      triggerAutoSave(resequenced);
+      const resequenced = ensureStarterLaminationRows(
+        next,
+        next.length === 0 ? DEFAULT_LAMINATION_STARTER_ROWS : 0
+      );
+      if (isLaminationEntryPopulated(target)) {
+        triggerAutoSave(resequenced);
+      }
       return resequenced;
     });
   };
 
-  // Add blank manual row
+  // Add blank manual row (fills first blank starter slot or appends)
   const handleAddManualRow = () => {
     hasUnsavedLocalEditsRef.current = true;
     setEntries((prev) => {
+      const lastPopulated = [...prev].reverse().find(isLaminationEntryPopulated);
       const newEntry = calculateLaminationEntry({
         sequence: prev.length + 1,
         rollNumber: "",
-        quality: prev.length > 0 ? prev[prev.length - 1].quality : "",
+        quality: lastPopulated?.quality || "",
         size: "500",
         loomNumber: 0,
         rollMeter: 0,
@@ -398,9 +422,7 @@ export function LaminationReportClient() {
         coating: 0,
         remarks: "",
       });
-      const next = [...prev, newEntry];
-      triggerAutoSave(next);
-      return next;
+      return [...prev, newEntry];
     });
   };
 
@@ -450,8 +472,8 @@ export function LaminationReportClient() {
       return;
     }
 
-    if (entries.length === 0) {
-      toast.error("Please add at least one production entry before saving");
+    if (populatedEntries.length === 0) {
+      toast.error("Please enter at least one production entry before saving");
       return;
     }
 
@@ -474,7 +496,7 @@ export function LaminationReportClient() {
         totalNetWtAfter: totals.totalNetWtAfter,
         avgWtAfter: totals.avgWtAfter,
         avgCoating: totals.avgCoating,
-        entries,
+        entries: populatedEntries,
         deletedEntryIds: Array.from(deletedEntryIdsRef.current),
         clientId: realtime.clientId,
       };
@@ -531,7 +553,7 @@ export function LaminationReportClient() {
       totalNetWtAfter: totals.totalNetWtAfter,
       avgWtAfter: totals.avgWtAfter,
       avgCoating: totals.avgCoating,
-      entries,
+      entries: populatedEntries,
     }),
     [
       reportId,
@@ -543,7 +565,7 @@ export function LaminationReportClient() {
       status,
       remarks,
       totals,
-      entries,
+      populatedEntries,
     ]
   );
 
@@ -580,62 +602,70 @@ export function LaminationReportClient() {
             </div>
           </div>
 
-          {/* Global Action Buttons */}
-          <div className="flex flex-wrap items-center gap-2">
-            <RealtimeSyncBadge
-              isConnected={realtime.isConnected}
-              lastUpdatedBy={realtime.lastUpdatedBy}
-              lastUpdatedAt={realtime.lastUpdatedAt}
-              lastAction={realtime.lastAction}
-              isSelfUpdate={realtime.isSelfUpdate}
-            />
+          {/* Stable Non-Jumping Status + Global Action Buttons */}
+          <div className="flex flex-col items-end gap-2 shrink-0">
+            <div className="flex items-center justify-end gap-2 whitespace-nowrap">
+              <RealtimeSyncBadge
+                isConnected={realtime.isConnected}
+                lastUpdatedBy={realtime.lastUpdatedBy}
+                lastUpdatedAt={realtime.lastUpdatedAt}
+                lastAction={realtime.lastAction}
+                isSelfUpdate={realtime.isSelfUpdate}
+              />
+              <AutoSaveStatusPill
+                autoSaving={isAutoSaving}
+                lastAutoSavedAt={lastAutoSavedAt}
+              />
+            </div>
 
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => exportLaminationReportExcel(reportDataForPrint)}
-              disabled={entries.length === 0}
-              className="h-9 text-xs border-slate-200 hover:bg-slate-50"
-            >
-              <FileSpreadsheet className="h-4 w-4 mr-1.5 text-emerald-600" />
-              Excel Export
-            </Button>
+            <div className="flex items-center justify-end gap-2 whitespace-nowrap shrink-0">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => exportLaminationReportExcel(reportDataForPrint)}
+                disabled={populatedEntries.length === 0}
+                className="h-9 text-xs border-slate-200 hover:bg-slate-50"
+              >
+                <FileSpreadsheet className="h-4 w-4 mr-1.5 text-emerald-600" />
+                Excel Export
+              </Button>
 
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setPrintModalOpen(true)}
-              disabled={entries.length === 0}
-              className="h-9 text-xs border-slate-200 hover:bg-slate-50"
-            >
-              <Printer className="h-4 w-4 mr-1.5 text-sky-600" />
-              Print Report
-            </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setPrintModalOpen(true)}
+                disabled={populatedEntries.length === 0}
+                className="h-9 text-xs border-slate-200 hover:bg-slate-50"
+              >
+                <Printer className="h-4 w-4 mr-1.5 text-sky-600" />
+                Print Report
+              </Button>
 
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => handleSaveReport("DRAFT")}
-              disabled={saving}
-              className="h-9 text-xs border-slate-200 hover:bg-slate-50"
-            >
-              {saving ? <Loader2 className="h-4 w-4 mr-1.5 animate-spin" /> : <Save className="h-4 w-4 mr-1.5" />}
-              Save Draft
-            </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => handleSaveReport("DRAFT")}
+                disabled={saving || populatedEntries.length === 0}
+                className="h-9 text-xs border-slate-200 hover:bg-slate-50"
+              >
+                {saving ? <Loader2 className="h-4 w-4 mr-1.5 animate-spin" /> : <Save className="h-4 w-4 mr-1.5" />}
+                Save Draft
+              </Button>
 
-            <Button
-              size="sm"
-              onClick={() => handleSaveReport("SUBMITTED")}
-              disabled={saving || entries.length === 0}
-              className="h-9 text-xs bg-sky-600 hover:bg-sky-700 text-white shadow-xs"
-            >
-              {saving ? (
-                <Loader2 className="h-4 w-4 mr-1.5 animate-spin" />
-              ) : (
-                <CheckCircle2 className="h-4 w-4 mr-1.5" />
-              )}
-              Submit Report
-            </Button>
+              <Button
+                size="sm"
+                onClick={() => handleSaveReport("SUBMITTED")}
+                disabled={saving || populatedEntries.length === 0}
+                className="h-9 text-xs bg-sky-600 hover:bg-sky-700 text-white shadow-xs"
+              >
+                {saving ? (
+                  <Loader2 className="h-4 w-4 mr-1.5 animate-spin" />
+                ) : (
+                  <CheckCircle2 className="h-4 w-4 mr-1.5" />
+                )}
+                Submit Report
+              </Button>
+            </div>
           </div>
         </div>
 
@@ -807,7 +837,7 @@ export function LaminationReportClient() {
             </div>
 
             <div className="text-xs text-slate-500">
-              {entries.length} row(s) listed • Selecting a Roll ID auto-populates specs • Output values auto-calculate in real time
+              {populatedEntries.length} populated ({entries.length} table rows) • Selecting a Roll ID auto-populates specs • Output values auto-calculate in real time
             </div>
           </div>
 
@@ -817,22 +847,6 @@ export function LaminationReportClient() {
               <div className="py-20 flex flex-col items-center justify-center gap-2 text-slate-400">
                 <Loader2 className="h-7 w-7 animate-spin text-sky-600" />
                 <span className="text-xs">Loading report entries...</span>
-              </div>
-            ) : entries.length === 0 ? (
-              <div className="py-16 text-center text-slate-500">
-                <Sparkles className="h-8 w-8 mx-auto text-sky-300 mb-2" />
-                <div className="font-semibold text-sm text-slate-700">No Production Entries Yet</div>
-                <p className="text-xs text-slate-400 max-w-sm mx-auto mt-1 mb-4">
-                  Click &ldquo;+ Add Blank Row&rdquo; to select an authoritative Roll ID from Circular Loom stock and begin logging.
-                </p>
-                <Button
-                  size="sm"
-                  onClick={handleAddManualRow}
-                  className="h-8.5 text-xs bg-sky-600 hover:bg-sky-700 text-white cursor-pointer shadow-xs"
-                >
-                  <Plus className="h-4 w-4 mr-1.5" />
-                  Add Blank Row
-                </Button>
               </div>
             ) : (
               <table className="w-full text-xs text-left border-collapse">
@@ -1124,7 +1138,7 @@ export function LaminationReportClient() {
                 variant="outline"
                 size="sm"
                 onClick={() => exportLaminationReportExcel(reportDataForPrint)}
-                disabled={entries.length === 0}
+                disabled={populatedEntries.length === 0}
                 className="p-2 h-8 w-8 text-emerald-700 hover:text-emerald-800 bg-emerald-50 hover:bg-emerald-100 rounded-lg border border-emerald-200 shadow-2xs transition-all cursor-pointer"
                 title="Export Excel"
               >
@@ -1135,7 +1149,7 @@ export function LaminationReportClient() {
                 variant="outline"
                 size="sm"
                 onClick={() => setPrintModalOpen(true)}
-                disabled={entries.length === 0}
+                disabled={populatedEntries.length === 0}
                 className="p-2 h-8 w-8 text-sky-700 hover:text-sky-800 bg-sky-50 hover:bg-sky-100 rounded-lg border border-sky-200 shadow-2xs transition-all cursor-pointer"
                 title="Print Report"
               >
@@ -1145,7 +1159,7 @@ export function LaminationReportClient() {
               <Button
                 size="sm"
                 onClick={() => handleSaveReport("SUBMITTED")}
-                disabled={saving || entries.length === 0}
+                disabled={saving || populatedEntries.length === 0}
                 className="h-8 px-2.5 text-xs font-bold text-white bg-sky-600 hover:bg-sky-700 rounded-lg shadow-2xs transition-all cursor-pointer disabled:opacity-50"
               >
                 {saving ? (
@@ -1325,7 +1339,7 @@ export function LaminationReportClient() {
               <Loader2 className="h-5 w-5 animate-spin text-sky-600" />
               <span>Loading report entries...</span>
             </div>
-          ) : entries.length === 0 ? (
+          ) : populatedEntries.length === 0 ? (
             <div className="bg-white border border-slate-200 rounded-2xl p-6 text-center space-y-2 shadow-2xs">
               <div className="h-10 w-10 rounded-full bg-slate-100 flex items-center justify-center text-slate-400 mx-auto">
                 <Layers className="h-5 w-5" />
@@ -1344,7 +1358,10 @@ export function LaminationReportClient() {
               </Button>
             </div>
           ) : (
-            entries.map((entry, index) => {
+            entries
+              .map((entry, index) => ({ entry, index }))
+              .filter(({ entry }) => isLaminationEntryPopulated(entry))
+              .map(({ entry, index }) => {
               const isExpanded = expandedRolls.has(index);
 
               return (
@@ -1568,7 +1585,7 @@ export function LaminationReportClient() {
           <Button
             type="button"
             onClick={() => handleSaveReport("SUBMITTED")}
-            disabled={saving || entries.length === 0}
+            disabled={saving || populatedEntries.length === 0}
             className="w-full h-10 text-xs font-bold rounded-xl bg-sky-600 hover:bg-sky-700 text-white shadow-xs transition-all flex items-center justify-center gap-1.5 disabled:opacity-50"
           >
             {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}

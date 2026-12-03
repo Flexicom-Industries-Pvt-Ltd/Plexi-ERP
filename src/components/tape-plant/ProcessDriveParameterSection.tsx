@@ -26,6 +26,7 @@ import { PhotoEvidenceModal } from "./PhotoEvidenceModal";
 import { useProductionShifts } from "@/hooks/useProductionShifts";
 import { useProductionRealtime } from "@/hooks/useProductionRealtime";
 import { RealtimeSyncBadge } from "@/components/production/RealtimeSyncBadge";
+import { AutoSaveStatusPill } from "@/components/production/AutoSaveStatusPill";
 import {
   generateShiftTimeSlots,
   isTimeSlotLocked,
@@ -1158,65 +1159,59 @@ export function ProcessDriveParameterSection({
           </div>
         </div>
 
-        {/* Desktop Header Controls */}
-        <div className="hidden sm:flex items-center gap-2 sm:gap-3 flex-wrap w-full sm:w-auto">
-          <div className="flex-1 sm:flex-none min-w-[200px]">
-            <OperatorSelect
-              value={operatorName}
-              operatorId={operatorId}
-              onChange={(name, id) => {
-                realtime.markLocalEdit();
-                hasUnsavedLocalEditsRef.current = true;
-                lastUserEditTimeRef.current = Date.now();
-                setOperatorName(name);
-                setOperatorId(id || "");
-              }}
-              section="TAPE_PLANT"
+        {/* Desktop Header Controls — Zero-CLS Status Strip Decoupled from Save Action */}
+        <div className="hidden sm:flex flex-col items-end gap-2 shrink-0">
+          <div className="flex items-center justify-end gap-2 whitespace-nowrap">
+            <RealtimeSyncBadge
+              isConnected={realtime.isConnected}
+              lastUpdatedBy={realtime.lastUpdatedBy}
+              lastUpdatedAt={realtime.lastUpdatedAt}
+              lastAction={realtime.lastAction}
+              isSelfUpdate={realtime.isSelfUpdate}
+            />
+            <AutoSaveStatusPill
+              autoSaving={autoSaving}
+              lastAutoSavedAt={lastAutoSavedAt}
+              savedPrefix="Auto-saved"
             />
           </div>
 
-          {/* Desktop Auto-save Status Indicator */}
-          <RealtimeSyncBadge
-            isConnected={realtime.isConnected}
-            lastUpdatedBy={realtime.lastUpdatedBy}
-            lastUpdatedAt={realtime.lastUpdatedAt}
-            lastAction={realtime.lastAction}
-            isSelfUpdate={realtime.isSelfUpdate}
-          />
-
-          {autoSaving ? (
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-slate-50 text-slate-600 border border-slate-200 text-xs font-medium rounded-lg h-8">
-              <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />
-              <span>Auto-saving...</span>
+          <div className="flex items-center justify-end gap-2 whitespace-nowrap shrink-0">
+            <div className="min-w-[200px]">
+              <OperatorSelect
+                value={operatorName}
+                operatorId={operatorId}
+                onChange={(name, id) => {
+                  realtime.markLocalEdit();
+                  hasUnsavedLocalEditsRef.current = true;
+                  lastUserEditTimeRef.current = Date.now();
+                  setOperatorName(name);
+                  setOperatorId(id || "");
+                }}
+                section="TAPE_PLANT"
+              />
             </div>
-          ) : lastAutoSavedAt ? (
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-medium rounded-lg h-8">
-              <CheckCircle className="h-3.5 w-3.5 text-emerald-600" />
-              <span>
-                Auto-saved {lastAutoSavedAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}
-              </span>
-            </div>
-          ) : null}
 
-          <button
-            type="button"
-            onClick={() => setShowPrintModal(true)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-semibold rounded-lg shadow-xs transition-all active:scale-95 h-8 cursor-pointer"
-            title="Print / View Drive Parameters Report"
-          >
-            <Printer className="h-3.5 w-3.5 text-slate-600" />
-            <span>Print</span>
-          </button>
+            <button
+              type="button"
+              onClick={() => setShowPrintModal(true)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-semibold rounded-lg shadow-xs transition-all active:scale-95 h-8 cursor-pointer"
+              title="Print / View Drive Parameters Report"
+            >
+              <Printer className="h-3.5 w-3.5 text-slate-600" />
+              <span>Print</span>
+            </button>
 
-          <button
-            type="button"
-            disabled={saving}
-            onClick={handleSave}
-            className="inline-flex items-center gap-1.5 px-4 py-2 bg-primary hover:bg-primary/90 text-white text-xs font-semibold rounded-lg shadow-xs transition-all active:scale-95 disabled:opacity-50 h-8 cursor-pointer"
-          >
-            {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
-            Save Log
-          </button>
+            <button
+              type="button"
+              disabled={saving}
+              onClick={handleSave}
+              className="inline-flex items-center gap-1.5 px-4 py-2 bg-primary hover:bg-primary/90 text-white text-xs font-semibold rounded-lg shadow-xs transition-all active:scale-95 disabled:opacity-50 h-8 cursor-pointer"
+            >
+              {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+              Save Log
+            </button>
+          </div>
         </div>
 
         {/* ── Mobile Streamlined Header (< sm) — No Redundant Heading ── */}

@@ -41,6 +41,7 @@ import { UniversalPersonnelInput } from "@/components/ui/UniversalPersonnelInput
 import { UniversalShiftSelector } from "@/components/production/UniversalShiftSelector";
 import { useProductionRealtime } from "@/hooks/useProductionRealtime";
 import { RealtimeSyncBadge } from "@/components/production/RealtimeSyncBadge";
+import { AutoSaveStatusPill } from "@/components/production/AutoSaveStatusPill";
 
 const ConvertexReportPrintModal = dynamic(
   () => import("./ConvertexReportPrintModal").then((m) => m.ConvertexReportPrintModal),
@@ -631,78 +632,67 @@ export function ConvertexDailyReportClient() {
               >
                 {status}
               </span>
-
-              {/* Auto-Save Live Status Indicator */}
-              {isAutoSaving ? (
-                <span className="inline-flex items-center gap-1.5 text-xs text-amber-700 bg-amber-50/80 px-2.5 py-0.5 rounded-full border border-amber-200 font-medium">
-                  <Loader2 className="h-3 w-3 animate-spin text-amber-600" />
-                  Auto-saving...
-                </span>
-              ) : autoSaveError ? (
-                <span
-                  className="inline-flex items-center gap-1.5 text-xs text-rose-700 bg-rose-50/80 px-2.5 py-0.5 rounded-full border border-rose-200 font-medium cursor-help"
-                  title={autoSaveError}
-                >
-                  <AlertCircle className="h-3 w-3 text-rose-600" />
-                  Auto-save failed
-                </span>
-              ) : lastSavedAt ? (
-                <span className="inline-flex items-center gap-1.5 text-xs text-emerald-700 bg-emerald-50/80 px-2.5 py-0.5 rounded-full border border-emerald-200 font-medium">
-                  <CheckCircle2 className="h-3 w-3 text-emerald-600" />
-                  All changes saved ({lastSavedAt})
-                </span>
-              ) : null}
             </div>
             <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 mt-1">
               Convertex Daily Production Report
             </h1>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
-            <RealtimeSyncBadge
-              isConnected={realtime.isConnected}
-              lastUpdatedBy={realtime.lastUpdatedBy}
-              lastUpdatedAt={realtime.lastUpdatedAt}
-              lastAction={realtime.lastAction}
-              isSelfUpdate={realtime.isSelfUpdate}
-            />
+          <div className="flex flex-col items-end gap-2 shrink-0">
+            <div className="flex items-center justify-end gap-2 whitespace-nowrap">
+              <RealtimeSyncBadge
+                isConnected={realtime.isConnected}
+                lastUpdatedBy={realtime.lastUpdatedBy}
+                lastUpdatedAt={realtime.lastUpdatedAt}
+                lastAction={realtime.lastAction}
+                isSelfUpdate={realtime.isSelfUpdate}
+              />
+              <AutoSaveStatusPill
+                autoSaving={isAutoSaving}
+                lastAutoSavedAt={lastSavedAt}
+                saveError={autoSaveError}
+                savedPrefix="All saved"
+              />
+            </div>
 
-            <button
-              onClick={() => fetchReportData()}
-              disabled={loading}
-              className="p-2 border border-slate-200 rounded-lg hover:bg-slate-50 text-slate-600 transition-colors"
-              title="Refresh sheet"
-            >
-              <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
-            </button>
+            <div className="flex items-center justify-end gap-2 whitespace-nowrap shrink-0">
+              <button
+                onClick={() => fetchReportData()}
+                disabled={loading}
+                className="p-2 border border-slate-200 rounded-lg hover:bg-slate-50 text-slate-600 transition-colors"
+                title="Refresh sheet"
+              >
+                <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
+              </button>
 
-            <button
-              type="button"
-              onClick={() => exportConvertexReportExcel(reportDataForPrint)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 rounded-lg text-xs font-semibold shadow-xs transition-colors"
-            >
-              <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
-              Download Excel
-            </button>
+              <button
+                type="button"
+                onClick={() => exportConvertexReportExcel(reportDataForPrint)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 rounded-lg text-xs font-semibold shadow-xs transition-colors"
+              >
+                <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
+                Download Excel
+              </button>
 
-            <button
-              type="button"
-              onClick={() => setIsPrintModalOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 rounded-lg text-xs font-semibold shadow-xs transition-colors"
-            >
-              <Printer className="w-4 h-4 text-slate-500" />
-              Print Report
-            </button>
+              <button
+                type="button"
+                onClick={() => setIsPrintModalOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 rounded-lg text-xs font-semibold shadow-xs transition-colors"
+              >
+                <Printer className="w-4 h-4 text-slate-500" />
+                Print Report
+              </button>
 
-            <button
-              type="button"
-              onClick={() => executeSave("SUBMITTED")}
-              disabled={saving}
-              className="inline-flex items-center gap-1.5 px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-semibold shadow-xs transition-colors"
-            >
-              {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileCheck className="w-4 h-4" />}
-              Submit Report
-            </button>
+              <button
+                type="button"
+                onClick={() => executeSave("SUBMITTED")}
+                disabled={saving}
+                className="inline-flex items-center gap-1.5 px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-semibold shadow-xs transition-colors"
+              >
+                {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileCheck className="w-4 h-4" />}
+                Submit Report
+              </button>
+            </div>
           </div>
         </div>
 
