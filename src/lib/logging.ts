@@ -18,35 +18,103 @@ const SENSITIVE_KEYS = new Set([
   'credit_card', 'creditcard', 'cvv', 'ssn',
 ]);
 
-/** Recursively redact sensitive fields from any object */
-export function redactPayload(payload: any): { original: any; redacted: any } {
-  if (payload === null || payload === undefined) {
-    return { original: payload, redacted: payload };
-  }
-  
-  if (typeof payload !== 'object') {
-    return { original: payload, redacted: payload };
+const MAX_LOG_DEPTH = 6;
+const MAX_STRING_LENGTH = 2048;
+const MAX_ARRAY_ITEMS = 50;
+const DATA_URI_OMIT_THRESHOLD = 512;
+
+function sanitizeLogValue(value: any, depth = 0): any {
+  if (value === null || value === undefined) {
+    return value;
   }
 
-  const redacted = Array.isArray(payload) ? [...payload] : { ...payload };
+  if (value instanceof Date) {
+    return Number.isNaN(value.getTime()) ? null : value.toISOString();
+  }
 
-  for (const key of Object.keys(redacted)) {
+  if (typeof value === 'string') {
+    if (value.startsWith('data:') && value.length > DATA_URI_OMIT_THRESHOLD) {
+      return `[DATA_URI_OMITTED:${value.length}b]`;
+    }
+    if (value.length > MAX_STRING_LENGTH) {
+      return `${value.slice(0, MAX_STRING_LENGTH)}...[TRUNCATED:${value.length}c]`;
+    }
+    return value;
+  }
+
+  if (typeof value !== 'object') {
+    return value;
+  }
+
+  if (depth >= MAX_LOG_DEPTH) {
+    return '[MAX_DEPTH_OMITTED]';
+  }
+
+  if (Array.isArray(value)) {
+    const sliced = value.slice(0, MAX_ARRAY_ITEMS).map((item) => sanitizeLogValue(item, depth + 1));
+    if (value.length > MAX_ARRAY_ITEMS) {
+      sliced.push({ _truncatedItems: value.length - MAX_ARRAY_ITEMS, _totalItems: value.length });
+    }
+    return sliced;
+  }
+
+  const sanitized: Record<string, any> = {};
+  for (const key of Object.keys(value)) {
     const lowerKey = key.toLowerCase().replace(/[-_]/g, '');
     if (SENSITIVE_KEYS.has(lowerKey)) {
-      redacted[key] = '[REDACTED]';
-    } else if (
-      typeof redacted[key] === 'string' &&
-      redacted[key].startsWith('data:') &&
-      redacted[key].length > 512
-    ) {
-      redacted[key] = `[DATA_URI_OMITTED:${redacted[key].length}b]`;
-    } else if (typeof redacted[key] === 'object' && redacted[key] !== null) {
-      const nested = redactPayload(redacted[key]);
-      redacted[key] = nested.redacted;
+      sanitized[key] = '[REDACTED]';
+    } else {
+      sanitized[key] = sanitizeLogValue(value[key], depth + 1);
+    }
+  }
+  return sanitized;
+}
+
+/**
+ * Recursively sanitize sensitive fields, oversized strings/arrays, and Base64 data URIs.
+ * Returns sanitized data in both slots so callers never persist raw plaintext secrets.
+ */
+export function redactPayload(payload: any): { original: any; redacted: any } {
+  const sanitized = sanitizeLogValue(payload, 0);
+  return { original: sanitized, redacted: sanitized };
+}
+
+/**
+ * Extract only changed fields between two sanitized entity snapshots to minimize LogDiff bloat.
+ */
+export function computeChangedFields(before: any, after: any): {
+  changedKeys: string[];
+  beforeDiff: any;
+  afterDiff: any;
+} {
+  const cleanBefore = sanitizeLogValue(before, 0);
+  const cleanAfter = sanitizeLogValue(after, 0);
+
+  if (
+    !cleanBefore ||
+    !cleanAfter ||
+    typeof cleanBefore !== 'object' ||
+    typeof cleanAfter !== 'object' ||
+    Array.isArray(cleanBefore) ||
+    Array.isArray(cleanAfter)
+  ) {
+    return { changedKeys: [], beforeDiff: cleanBefore ?? {}, afterDiff: cleanAfter ?? {} };
+  }
+
+  const keys = Array.from(new Set([...Object.keys(cleanBefore), ...Object.keys(cleanAfter)]));
+  const changedKeys: string[] = [];
+  const beforeDiff: Record<string, any> = {};
+  const afterDiff: Record<string, any> = {};
+
+  for (const key of keys) {
+    if (JSON.stringify(cleanBefore[key]) !== JSON.stringify(cleanAfter[key])) {
+      changedKeys.push(key);
+      if (key in cleanBefore) beforeDiff[key] = cleanBefore[key];
+      if (key in cleanAfter) afterDiff[key] = cleanAfter[key];
     }
   }
 
-  return { original: payload, redacted };
+  return { changedKeys, beforeDiff, afterDiff };
 }
 
 // ──────────────────────────────────────────────
@@ -135,7 +203,7 @@ export interface LogEventParams {
 
 export async function logEvent(params: LogEventParams): Promise<string> {
   const correlationId = uuidv4();
-  const { original, redacted } = redactPayload(params.payload ?? {});
+  const { redacted } = redactPayload(params.payload ?? {});
 
   let ip = params.ip;
   let userAgent = params.userAgent;
@@ -174,8 +242,9 @@ export async function logEvent(params: LogEventParams): Promise<string> {
           module: params.module,
           severity: params.severity,
           action: params.action,
-          payload: original,
-          redactedPayload: redacted,
+          // Store single sanitized copy (never persist raw secrets/data URIs or 2x duplicate blobs)
+          payload: redacted ?? {},
+          redactedPayload: {},
           ip: ip ?? null,
           location: params.location ?? null,
           userAgent: userAgent ?? null,
@@ -223,13 +292,13 @@ export async function logDiff(params: {
   url?: string | null;
   statusCode?: number | null;
 }): Promise<string> {
-  // Use a single nested write via logEvent
+  const { changedKeys, beforeDiff, afterDiff } = computeChangedFields(params.before, params.after);
   return logEvent({
     userId: params.userId,
     module: params.module ?? 'DATA_CHANGE',
     severity: 'INFO',
     action: `Data Change: ${params.entity}`,
-    payload: { before: params.before, after: params.after },
+    payload: { entity: params.entity, entityId: params.entityId, changedKeys },
     ip: params.ip,
     userAgent: params.userAgent,
     httpMethod: params.httpMethod,
@@ -238,8 +307,8 @@ export async function logDiff(params: {
     diffs: [{
       entity: params.entity,
       entityId: params.entityId,
-      before: params.before,
-      after: params.after
+      before: beforeDiff,
+      after: afterDiff,
     }]
   });
 }

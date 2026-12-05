@@ -1,24 +1,18 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { auth } from '@/auth';
 import { db } from '@/lib/db';
+import { getAuthenticatedUserWithRole } from '@/lib/permissions';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: NextRequest) {
-  const session = await auth();
-  if (!session?.user) {
+  const user = await getAuthenticatedUserWithRole();
+  if (!user) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  // Check SUPERADMIN or SETTINGS read permission
-  const user = await db.user.findUnique({
-    where: { id: session.user.id },
-    include: { role: { include: { permissions: true } } },
-  });
-
   const hasAccess =
-    user?.role?.name === 'SUPERADMIN' ||
-    user?.role?.permissions.some(
+    user.role?.name === 'SUPERADMIN' ||
+    user.role?.permissions.some(
       (p) => p.module === 'SETTINGS' && p.canRead
     );
 
@@ -43,11 +37,29 @@ export async function GET(request: NextRequest) {
     if (to) where.timestamp.lte = new Date(to);
   }
 
-  // Fetch up to 10,000 rows for export
+  // Fetch up to 10,000 rows for export; skip payload column completely for CSV
   const logs = await db.logEntry.findMany({
     where,
     orderBy: { timestamp: 'desc' },
     take: 10000,
+    select: {
+      timestamp: true,
+      correlationId: true,
+      module: true,
+      severity: true,
+      action: true,
+      userId: true,
+      httpMethod: true,
+      url: true,
+      statusCode: true,
+      ip: true,
+      browser: true,
+      os: true,
+      deviceType: true,
+      durationMs: true,
+      userAgent: true,
+      ...(format !== 'csv' ? { payload: true } : {}),
+    },
   });
 
   // Enrich with user info
@@ -117,7 +129,7 @@ export async function GET(request: NextRequest) {
         deviceType: l.deviceType,
         durationMs: l.durationMs,
         userAgent: l.userAgent,
-        payload: l.redactedPayload,
+        payload: (l as any).payload,
       };
     }),
   });
