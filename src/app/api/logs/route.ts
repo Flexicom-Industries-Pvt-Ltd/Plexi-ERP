@@ -1,26 +1,20 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { auth } from '@/auth';
 import { db } from '@/lib/db';
+import { getAuthenticatedUserWithRole } from '@/lib/permissions';
 import { triggerOpportunisticLogPrune } from '@/lib/retention/log-retention';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: NextRequest) {
   triggerOpportunisticLogPrune();
-  const session = await auth();
-  if (!session?.user) {
+  const user = await getAuthenticatedUserWithRole();
+  if (!user) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  // Check SUPERADMIN or SETTINGS read permission
-  const user = await db.user.findUnique({
-    where: { id: session.user.id },
-    include: { role: { include: { permissions: true } } },
-  });
-
   const hasAccess =
-    user?.role?.name === 'SUPERADMIN' ||
-    user?.role?.permissions.some(
+    user.role?.name === 'SUPERADMIN' ||
+    user.role?.permissions.some(
       (p) => p.module === 'SETTINGS' && p.canRead
     );
 
@@ -91,7 +85,28 @@ export async function GET(request: NextRequest) {
       orderBy: { [sortBy]: sortOrder },
       skip: (page - 1) * limit,
       take: limit,
-      include: { diffs: true },
+      select: {
+        id: true,
+        timestamp: true,
+        userId: true,
+        correlationId: true,
+        module: true,
+        severity: true,
+        action: true,
+        payload: true,
+        ip: true,
+        location: true,
+        userAgent: true,
+        durationMs: true,
+        meta: true,
+        httpMethod: true,
+        url: true,
+        statusCode: true,
+        deviceType: true,
+        browser: true,
+        os: true,
+        diffs: true,
+      },
     }),
     db.logEntry.count({ where }),
     db.logEntry.count({
