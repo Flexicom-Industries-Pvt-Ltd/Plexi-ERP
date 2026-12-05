@@ -5,7 +5,6 @@ import { format } from "date-fns";
 import {
   Calendar as CalendarIcon,
   User,
-  Save,
   Printer,
   FileSpreadsheet,
   CheckCircle2,
@@ -33,7 +32,9 @@ import {
 } from "@/lib/lamination/raw-material-google-docs-sync";
 import dynamic from "next/dynamic";
 import { useProductionRealtime } from "@/hooks/useProductionRealtime";
+import { useDebouncedAutoSave } from "@/hooks/useDebouncedAutoSave";
 import { RealtimeSyncBadge } from "@/components/production/RealtimeSyncBadge";
+import { AutoSaveStatusPill } from "@/components/production/AutoSaveStatusPill";
 import { exportRawMaterialReportExcel } from "@/lib/lamination/raw-material-export";
 import { UniversalPersonnelInput } from "@/components/ui/UniversalPersonnelInput";
 import { UniversalShiftSelector } from "@/components/production/UniversalShiftSelector";
@@ -58,14 +59,30 @@ export function LaminationRawMaterialEntryClient() {
   const [entries, setEntries] = useState<RawMaterialEntryItem[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isPending, startTransition] = useTransition();
-  const [isAutoSaving, setIsAutoSaving] = useState<boolean>(false);
-  const [lastAutoSavedAt, setLastAutoSavedAt] = useState<Date | null>(null);
 
   // Google Docs Concurrent Sync & Typing Isolation Refs
   const lastSavedPayloadRef = useRef<string>("");
   const hasUnsavedLocalEditsRef = useRef<boolean>(false);
   const activeFocusedCellRef = useRef<FocusedRawMaterialCell | null>(null);
-  const autoSaveTimerRef = useRef<NodeJS.Timeout | null>(null);
+
+  const latestDataRef = useRef({
+    date,
+    shiftName,
+    operatorName,
+    status,
+    remarks,
+    entries,
+    manualTotalInput,
+  });
+  latestDataRef.current = {
+    date,
+    shiftName,
+    operatorName,
+    status,
+    remarks,
+    entries,
+    manualTotalInput,
+  };
 
   const [, setFocusedCellState] = useState<FocusedRawMaterialCell | null>(null);
 
@@ -96,27 +113,30 @@ export function LaminationRawMaterialEntryClient() {
   }, [isFullscreen]);
 
   // Fetch report for Date + Shift with non-destructive 3-way reconciliation
-  const fetchReport = useCallback(async () => {
-    setIsLoading(true);
+  const fetchReport = useCallback(async (silent: boolean = false) => {
+    if (!silent) setIsLoading(true);
     try {
       const res = await fetch(
         `/api/production/lamination/raw-materials/reports?date=${encodeURIComponent(
           date
-        )}&shiftName=${encodeURIComponent(shiftName)}&_t=${Date.now()}`
+        )}&shiftName=${encodeURIComponent(shiftName)}&_t=${Date.now()}`,
+        { cache: "no-store" }
       );
       const data = await res.json();
 
       if (data.success) {
         if (data.exists && data.report) {
           const rep = data.report;
-          setOperatorName(rep.operatorName || "");
-          setStatus(rep.status || "DRAFT");
-          setRemarks(rep.remarks || "");
-          setManualTotalInput(String(rep.manualTotalKg || 0));
-          setMachineTotalInput(String(rep.machineTotalKg || 0));
+          const numManual = Number(rep.manualTotalKg) || 0;
+          if (!hasUnsavedLocalEditsRef.current) {
+            setOperatorName(rep.operatorName || "");
+            setStatus(rep.status || "DRAFT");
+            setRemarks(rep.remarks || "");
+            setManualTotalInput(String(rep.manualTotalKg || 0));
+            setMachineTotalInput(String(rep.machineTotalKg || 0));
+          }
 
           const incomingEntries = rep.entries || [];
-          const numManual = Number(rep.manualTotalKg) || 0;
 
           setEntries((prev) => {
             if (prev.length === 0 && !hasUnsavedLocalEditsRef.current) {
@@ -130,10 +150,12 @@ export function LaminationRawMaterialEntryClient() {
               hasUnsavedLocalEdits: hasUnsavedLocalEditsRef.current,
               manualTotalKg: numManual,
             });
-            lastSavedPayloadRef.current = serializeRawMaterialPayload(rep, incomingEntries);
+            if (!hasUnsavedLocalEditsRef.current) {
+              lastSavedPayloadRef.current = serializeRawMaterialPayload(rep, incomingEntries);
+            }
             return reconciled;
           });
-        } else {
+        } else if (!hasUnsavedLocalEditsRef.current) {
           // Initialize fresh draft using master materials
           const initialEntries: RawMaterialEntryItem[] = (
             data.templateEntries || []
@@ -156,19 +178,19 @@ export function LaminationRawMaterialEntryClient() {
           setRemarks("");
           lastSavedPayloadRef.current = "";
         }
-      } else {
+      } else if (!silent) {
         toast.error(data.error || "Failed to load report");
       }
     } catch (err) {
       console.error(err);
-      toast.error("Error loading report");
+      if (!silent) toast.error("Error loading report");
     } finally {
-      setIsLoading(false);
+      if (!silent) setIsLoading(false);
     }
   }, [date, shiftName]);
 
   useEffect(() => {
-    fetchReport();
+    fetchReport(false);
   }, [fetchReport]);
 
   const realtime = useProductionRealtime({
@@ -179,15 +201,15 @@ export function LaminationRawMaterialEntryClient() {
     onSync: (event) => {
       // Echo suppression: ignore updates sent by this client session
       if (event?.clientId === realtime.clientId) return;
-      fetchReport();
+      fetchReport(true);
     },
   });
 
-  // Tab switch / sleep wake-up listeners to pull latest edits immediately upon return
+  // Tab switch / sleep wake-up listeners to pull latest edits silently upon return
   useEffect(() => {
     const handleVisibilityOrFocus = () => {
       if (document.visibilityState === "visible" && date && shiftName) {
-        fetchReport();
+        fetchReport(true);
       }
     };
 
@@ -200,87 +222,97 @@ export function LaminationRawMaterialEntryClient() {
     };
   }, [date, shiftName, fetchReport]);
 
-  // Debounced auto-save handler (1500ms) with zero-loop echo broadcast
-  const triggerAutoSave = useCallback(
-    (
-      currentEntries: RawMaterialEntryItem[],
-      currentManualTotal: string = manualTotalInput,
-      currentStatus: "DRAFT" | "SUBMITTED" | "APPROVED" = status
-    ) => {
-      if (!date || !shiftName || currentEntries.length === 0) return;
-      if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
+  const realtimeClientIdRef = useRef(realtime.clientId);
+  realtimeClientIdRef.current = realtime.clientId;
+  const broadcastSyncRef = useRef(realtime.broadcastSync);
+  broadcastSyncRef.current = realtime.broadcastSync;
+  const markLocalEditRef = useRef(realtime.markLocalEdit);
+  markLocalEditRef.current = realtime.markLocalEdit;
 
-      autoSaveTimerRef.current = setTimeout(async () => {
-        const numManual = parseFloat(currentManualTotal) || 0;
-        const payloadString = serializeRawMaterialPayload(
-          {
-            date,
-            shiftName,
-            operatorName,
-            supervisorName: null,
-            status: currentStatus,
-            remarks,
+  const autoSave = useDebouncedAutoSave({
+    delayMs: 1500,
+    onSave: async ({ keepalive }) => {
+      const current = latestDataRef.current;
+      if (!current.date || !current.shiftName || current.entries.length === 0) {
+        return "skipped";
+      }
+
+      const numManual = parseFloat(current.manualTotalInput) || 0;
+      const payloadString = serializeRawMaterialPayload(
+        {
+          date: current.date,
+          shiftName: current.shiftName,
+          operatorName: current.operatorName,
+          supervisorName: null,
+          status: current.status,
+          remarks: current.remarks,
+          manualTotalKg: numManual,
+        },
+        current.entries
+      );
+
+      if (payloadString === lastSavedPayloadRef.current) {
+        hasUnsavedLocalEditsRef.current = false;
+        return "skipped";
+      }
+
+      const payload = JSON.parse(payloadString);
+      const bodyStr = JSON.stringify({
+        ...payload,
+        clientId: realtimeClientIdRef.current,
+      });
+
+      const res = await fetch("/api/production/lamination/raw-materials/reports", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: bodyStr,
+        keepalive: keepalive && bodyStr.length <= 60000,
+      });
+
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data?.error || `Auto-save failed (HTTP ${res.status})`);
+      }
+
+      lastSavedPayloadRef.current = payloadString;
+      hasUnsavedLocalEditsRef.current = false;
+      if (Array.isArray(data.report?.entries)) {
+        setEntries((prev) =>
+          reconcileServerRawMaterialEntries({
+            localEntries: prev,
+            incomingEntries: data.report.entries,
+            focusedCell: activeFocusedCellRef.current,
+            hasUnsavedLocalEdits: hasUnsavedLocalEditsRef.current,
             manualTotalKg: numManual,
-          },
-          currentEntries
+          })
         );
-
-        if (payloadString === lastSavedPayloadRef.current) {
-          hasUnsavedLocalEditsRef.current = false;
-          return;
-        }
-
-        setIsAutoSaving(true);
-        try {
-          const payload = JSON.parse(payloadString);
-          const res = await fetch("/api/production/lamination/raw-materials/reports", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              ...payload,
-              clientId: realtime.clientId,
-            }),
-          });
-          const data = await res.json();
-          if (res.ok && data.success) {
-            lastSavedPayloadRef.current = payloadString;
-            hasUnsavedLocalEditsRef.current = false;
-            setLastAutoSavedAt(new Date());
-            if (Array.isArray(data.report?.entries)) {
-              setEntries((prev) =>
-                reconcileServerRawMaterialEntries({
-                  localEntries: prev,
-                  incomingEntries: data.report.entries,
-                  focusedCell: activeFocusedCellRef.current,
-                  hasUnsavedLocalEdits: hasUnsavedLocalEditsRef.current,
-                  manualTotalKg: numManual,
-                })
-              );
-            }
-            realtime.broadcastSync({
-              action: currentStatus === "SUBMITTED" ? "SUBMIT" : "SAVE",
-              date,
-              shift: shiftName,
-            });
-          }
-        } catch (err) {
-          console.error("Raw material auto-save failed:", err);
-        } finally {
-          setIsAutoSaving(false);
-        }
-      }, 1500);
+      }
+      broadcastSyncRef.current?.({
+        action: current.status === "SUBMITTED" ? "SUBMIT" : "SAVE",
+        date: current.date,
+        shift: current.shiftName,
+      });
+      return "saved";
     },
-    [date, shiftName, operatorName, status, remarks, realtime, manualTotalInput]
-  );
+  });
+
+  const isAutoSaving = autoSave.isAutoSaving;
+  const lastAutoSavedAt = autoSave.lastAutoSavedAt;
+
+  // Trigger debounced auto-save after state updates commit
+  const triggerAutoSave = useCallback(() => {
+    hasUnsavedLocalEditsRef.current = true;
+    markLocalEditRef.current?.();
+    autoSave.markDirtyAndSchedule();
+  }, [autoSave.markDirtyAndSchedule]);
 
   // Handle Manual Total Input Change
   const handleManualTotalChange = (valStr: string) => {
-    hasUnsavedLocalEditsRef.current = true;
     setManualTotalInput(valStr);
     const numTotal = parseFloat(valStr) || 0;
 
-    setEntries((prev) => {
-      const next = prev.map((entry) => {
+    setEntries((prev) =>
+      prev.map((entry) => {
         const { manualKg, diffKg } = calculateRawMaterialRow(
           numTotal,
           entry.machineKg,
@@ -291,21 +323,19 @@ export function LaminationRawMaterialEntryClient() {
           manualKg,
           diffKg,
         };
-      });
-      triggerAutoSave(next, valStr);
-      return next;
-    });
+      })
+    );
+    triggerAutoSave();
   };
 
   // Handle Machine Total Input Change (auto-distributes to rows)
   const handleMachineTotalChange = (valStr: string) => {
-    hasUnsavedLocalEditsRef.current = true;
     setMachineTotalInput(valStr);
     const numMachineTotal = parseFloat(valStr) || 0;
     const numManualTotal = parseFloat(manualTotalInput) || 0;
 
-    setEntries((prev) => {
-      const next = prev.map((entry) => {
+    setEntries((prev) =>
+      prev.map((entry) => {
         const initialMachine = Number(
           ((numMachineTotal * (entry.percentage || 0)) / 100).toFixed(2)
         );
@@ -320,15 +350,13 @@ export function LaminationRawMaterialEntryClient() {
           machineKg: initialMachine,
           diffKg,
         };
-      });
-      triggerAutoSave(next);
-      return next;
-    });
+      })
+    );
+    triggerAutoSave();
   };
 
   // Handle Individual Machine Row Value Edit
   const handleMachineRowChange = (index: number, valStr: string) => {
-    hasUnsavedLocalEditsRef.current = true;
     const machineVal = parseFloat(valStr) || 0;
     const numManualTotal = parseFloat(manualTotalInput) || 0;
 
@@ -347,31 +375,25 @@ export function LaminationRawMaterialEntryClient() {
         diffKg,
       };
 
-      // Recalculate Machine Total sum
       const sumMachine = next.reduce(
         (sum, item) => sum + (Number(item.machineKg) || 0),
         0
       );
       setMachineTotalInput(String(Number(sumMachine.toFixed(2))));
-      triggerAutoSave(next);
       return next;
     });
+    triggerAutoSave();
   };
 
   // Handle Remarks Row Edit
   const handleRemarksChange = (index: number, val: string) => {
-    hasUnsavedLocalEditsRef.current = true;
     setEntries((prev) => {
       const next = [...prev];
       next[index] = { ...next[index], remarks: val };
-      triggerAutoSave(next);
       return next;
     });
+    triggerAutoSave();
   };
-
-  // Sync with Data Centre Master (keeps entered machine readings if matching)
-  // Can be hooked up to a manual sync button if needed:
-  // const handleSyncWithMaster = () => { ... }
 
   // Computed totals
   const numManual = parseFloat(manualTotalInput) || 0;
@@ -379,10 +401,10 @@ export function LaminationRawMaterialEntryClient() {
     return computeRawMaterialTotals(entries, numManual);
   }, [entries, numManual]);
 
-  // Save report (Draft or Submit)
-  const handleSave = (targetStatus?: "DRAFT" | "SUBMITTED") => {
-    const finalStatus = targetStatus || status;
-    if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
+  // Submit final report
+  const handleSave = (targetStatus: "SUBMITTED" = "SUBMITTED") => {
+    const finalStatus = targetStatus;
+    autoSave.cancel();
     startTransition(async () => {
       try {
         const payload = {
@@ -405,21 +427,21 @@ export function LaminationRawMaterialEntryClient() {
         });
 
         const data = await res.json();
-        if (data.success) {
+        if (res.ok && data.success) {
           setStatus(finalStatus);
           hasUnsavedLocalEditsRef.current = false;
-          setLastAutoSavedAt(new Date());
+          lastSavedPayloadRef.current = serializeRawMaterialPayload(
+            { date, shiftName, operatorName, supervisorName: null, status: finalStatus, remarks, manualTotalKg: totals.manualTotalKg },
+            entries
+          );
+          autoSave.reset(new Date());
           realtime.broadcastSync({
-            action: finalStatus === "SUBMITTED" ? "SUBMIT" : "SAVE",
+            action: "SUBMIT",
             date,
             shift: shiftName,
           });
-          toast.success(
-            finalStatus === "SUBMITTED"
-              ? "Lamination Raw Material report submitted successfully"
-              : "Lamination Raw Material report draft saved successfully"
-          );
-          fetchReport();
+          toast.success("Lamination Raw Material report submitted successfully");
+          fetchReport(true);
         } else {
           toast.error(data.error || "Failed to save report");
         }
@@ -493,6 +515,12 @@ export function LaminationRawMaterialEntryClient() {
             lastAction={realtime.lastAction}
             isSelfUpdate={realtime.isSelfUpdate}
           />
+          <AutoSaveStatusPill
+            autoSaving={isAutoSaving}
+            lastAutoSavedAt={lastAutoSavedAt}
+            saveError={autoSave.autoSaveError}
+            onRetry={() => void autoSave.flush()}
+          />
 
           <Button
             variant="outline"
@@ -514,21 +542,6 @@ export function LaminationRawMaterialEntryClient() {
           >
             <Printer className="h-4 w-4 mr-1.5 text-sky-600" />
             Print Report
-          </Button>
-
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => handleSave("DRAFT")}
-            disabled={isPending || isLoading}
-            className="h-9 text-xs border-slate-200 hover:bg-slate-50"
-          >
-            {isPending ? (
-              <Loader2 className="h-4 w-4 mr-1.5 animate-spin" />
-            ) : (
-              <Save className="h-4 w-4 mr-1.5" />
-            )}
-            Save Draft
           </Button>
 
           <Button
@@ -559,7 +572,10 @@ export function LaminationRawMaterialEntryClient() {
             <Input
               type="date"
               value={date}
-              onChange={(e) => setDate(e.target.value)}
+              onChange={(e) => {
+                void autoSave.flush({ keepalive: true });
+                setDate(e.target.value);
+              }}
               className="h-9 text-xs"
             />
           </div>
@@ -568,7 +584,10 @@ export function LaminationRawMaterialEntryClient() {
           <div>
             <UniversalShiftSelector
               value={shiftName}
-              onChange={(val) => setShiftName(val)}
+              onChange={(val) => {
+                void autoSave.flush({ keepalive: true });
+                setShiftName(val);
+              }}
               mode="byName"
               label="Shift"
             />
@@ -584,7 +603,10 @@ export function LaminationRawMaterialEntryClient() {
               type="operator"
               section="LAMINATION"
               value={operatorName}
-              onChange={(name) => setOperatorName(name)}
+              onChange={(name) => {
+                setOperatorName(name);
+                triggerAutoSave();
+              }}
               placeholder="Select operator..."
               inputClassName="h-9"
             />
@@ -599,7 +621,10 @@ export function LaminationRawMaterialEntryClient() {
           <Input
             placeholder="Optional production notes, hopper balance, polymer grades..."
             value={remarks}
-            onChange={(e) => setRemarks(e.target.value)}
+            onChange={(e) => {
+              setRemarks(e.target.value);
+              triggerAutoSave();
+            }}
             className="h-8.5 text-xs bg-slate-50/50"
           />
         </div>
@@ -1274,27 +1299,15 @@ export function LaminationRawMaterialEntryClient() {
             Submit Lamination RM Report
           </Button>
 
-          <div className="grid grid-cols-2 gap-2">
-            <Button
-              variant="outline"
-              onClick={() => handleSave("DRAFT")}
-              disabled={isPending || isLoading}
-              className="h-10 text-xs font-semibold border-slate-200 rounded-xl"
-            >
-              {isPending ? <Loader2 className="h-4 w-4 animate-spin mr-1.5" /> : <Save className="h-4 w-4 mr-1.5" />}
-              Save Draft
-            </Button>
-
-            <Button
-              variant="outline"
-              onClick={() => setIsPrintModalOpen(true)}
-              disabled={entries.length === 0}
-              className="h-10 text-xs font-semibold border-slate-200 rounded-xl text-sky-700"
-            >
-              <Printer className="h-4 w-4 mr-1.5" />
-              Print
-            </Button>
-          </div>
+          <Button
+            variant="outline"
+            onClick={() => setIsPrintModalOpen(true)}
+            disabled={entries.length === 0}
+            className="w-full h-10 text-xs font-semibold border-slate-200 rounded-xl text-sky-700"
+          >
+            <Printer className="h-4 w-4 mr-1.5" />
+            Print
+          </Button>
         </div>
       </div>
 
