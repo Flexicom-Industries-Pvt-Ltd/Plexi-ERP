@@ -11,6 +11,7 @@
     "db:migrate:deploy": "node scripts/migrate-if-database-url.mjs",
     "start": "next start",
     "lint": "eslint",
+    "perf:test": "node scripts/load-test.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
