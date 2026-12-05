@@ -155,7 +155,14 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       module: "SECURITY_GATE",
       severity: "INFO",
       action: "Uploaded Document to Gate Entry",
-      payload: newDoc,
+      payload: {
+        id: newDoc.id,
+        gateEntryId: newDoc.gateEntryId,
+        documentType: newDoc.documentType,
+        status: newDoc.status,
+        hasInlineFile: typeof newDoc.fileUrl === "string" && newDoc.fileUrl.startsWith("data:"),
+        fileSizeBytes: typeof newDoc.fileUrl === "string" ? newDoc.fileUrl.length : 0,
+      },
       meta: { entryId: entry.id, entryNumber: entry.entryNumber },
     }).catch(console.error);
 
