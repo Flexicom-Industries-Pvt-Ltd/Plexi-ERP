@@ -40,7 +40,9 @@ import { UniversalQualityInput } from "@/components/ui/UniversalQualityInput";
 import { UniversalPersonnelInput } from "@/components/ui/UniversalPersonnelInput";
 import { UniversalShiftSelector } from "@/components/production/UniversalShiftSelector";
 import { useProductionRealtime } from "@/hooks/useProductionRealtime";
+import { useDebouncedAutoSave } from "@/hooks/useDebouncedAutoSave";
 import { RealtimeSyncBadge } from "@/components/production/RealtimeSyncBadge";
+import { AutoSaveStatusPill } from "@/components/production/AutoSaveStatusPill";
 
 const ConvertexWastagePrintModal = dynamic(
   () => import("./ConvertexWastagePrintModal").then((m) => m.ConvertexWastagePrintModal),
@@ -90,9 +92,6 @@ export function ConvertexWastageClient() {
 
   const [loading, setLoading] = useState<boolean>(true);
   const [saving, setSaving] = useState<boolean>(false);
-  const [isAutoSaving, setIsAutoSaving] = useState<boolean>(false);
-  const [autoSaveError, setAutoSaveError] = useState<string | null>(null);
-  const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
   const [isPrintModalOpen, setIsPrintModalOpen] = useState<boolean>(false);
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
 
@@ -100,9 +99,6 @@ export function ConvertexWastageClient() {
   const [linkedProductionEntries, setLinkedProductionEntries] = useState<any[]>([]);
 
   const tableContainerRef = useRef<HTMLDivElement>(null);
-  const autoSaveTimerRef = useRef<NodeJS.Timeout | null>(null);
-  const isInitialLoadRef = useRef<boolean>(true);
-  const isDirtyRef = useRef<boolean>(false);
   const lastUserEditTimeRef = useRef<number>(0);
 
   // Google Docs Concurrent Sync & Typing Isolation Refs
@@ -110,6 +106,11 @@ export function ConvertexWastageClient() {
   const hasUnsavedLocalEditsRef = useRef<boolean>(false);
   const activeFocusedCellRef = useRef<FocusedConvertexWastageCell | null>(null);
   const deletedEntryIdsRef = useRef<Set<string>>(new Set());
+
+  const operatorNameRef = useRef(operatorName);
+  operatorNameRef.current = operatorName;
+  const supervisorNameRef = useRef(supervisorName);
+  supervisorNameRef.current = supervisorName;
 
   const [, setFocusedCellState] = useState<FocusedConvertexWastageCell | null>(null);
 
@@ -164,28 +165,147 @@ export function ConvertexWastageClient() {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [isFullscreen]);
 
-  // Fetch wastage report & linked production rolls
-  const fetchReportData = useCallback(async () => {
-    setLoading(true);
-    isInitialLoadRef.current = true;
-    isDirtyRef.current = false;
-    setAutoSaveError(null);
+  const realtime = useProductionRealtime({
+    module: "convertex",
+    sheet: "wastage",
+    date,
+    shift: shiftName,
+    onSync: (event?: { clientId?: string | null }) => {
+      // Echo suppression: Ignore notifications originating from this client session
+      if (event?.clientId && event.clientId === realtime.clientId) return;
+      if (Date.now() - lastUserEditTimeRef.current < 2500 && activeFocusedCellRef.current) return;
+      void fetchReportData(true);
+    },
+  });
+
+  const realtimeClientIdRef = useRef(realtime.clientId);
+  realtimeClientIdRef.current = realtime.clientId;
+  const broadcastSyncRef = useRef(realtime.broadcastSync);
+  broadcastSyncRef.current = realtime.broadcastSync;
+  const markLocalEditRef = useRef(realtime.markLocalEdit);
+  markLocalEditRef.current = realtime.markLocalEdit;
+
+  const hasRowData = useCallback((e: ConvertexWastageEntryItem) => {
+    return Boolean(
+      (e.quality && e.quality.trim()) ||
+      (e.rollNumber && e.rollNumber.trim()) ||
+      Number(e.productionKg) > 0 ||
+      Number(e.loomWasteKg) > 0 ||
+      Number(e.lamWasteKg) > 0 ||
+      Number(e.printWasteKg) > 0 ||
+      Number(e.machineWasteKg) > 0 ||
+      Number(e.coverPatchWasteKg) > 0 ||
+      (e.remarks && e.remarks.trim())
+    );
+  }, []);
+
+  const autoSave = useDebouncedAutoSave({
+    delayMs: 1500,
+    onSave: async ({ keepalive }) => {
+      const current = latestDataRef.current;
+      if (!current.date || !current.shiftName) return "skipped";
+
+      const filledEntries = current.entries.filter(hasRowData);
+      const hasAnyData =
+        filledEntries.length > 0 ||
+        Boolean(current.operatorName.trim()) ||
+        Boolean(current.supervisorName.trim()) ||
+        Boolean(current.remarks.trim());
+
+      if (!hasAnyData && deletedEntryIdsRef.current.size === 0) return "skipped";
+
+      const serializedSnapshot = serializeConvertexWastagePayload(current, filledEntries);
+      if (serializedSnapshot === lastSavedPayloadRef.current && deletedEntryIdsRef.current.size === 0) {
+        hasUnsavedLocalEditsRef.current = false;
+        return "skipped";
+      }
+
+      const bodyStr = JSON.stringify({
+        date: current.date,
+        shiftName: current.shiftName,
+        machineNo: current.machineNo,
+        operatorName: current.operatorName.trim() || undefined,
+        supervisorName: current.supervisorName.trim() || undefined,
+        status: current.status,
+        remarks: current.remarks.trim() || undefined,
+        clientId: realtimeClientIdRef.current,
+        deletedEntryIds: Array.from(deletedEntryIdsRef.current),
+        ...computeConvertexWastageTotals(current.entries),
+        entries: filledEntries.map((e, idx) => ({ ...e, sequence: idx + 1 })),
+      });
+
+      const res = await fetch("/api/production/convertex/wastage", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: bodyStr,
+        keepalive: keepalive && bodyStr.length <= 60000,
+      });
+
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        throw new Error(json?.error || "Failed to save Convertex wastage report");
+      }
+
+      lastSavedPayloadRef.current = serializedSnapshot;
+      hasUnsavedLocalEditsRef.current = false;
+      deletedEntryIdsRef.current.clear();
+
+      if (Array.isArray(json.report?.entries)) {
+        const returnedEntries: ConvertexWastageEntryItem[] = json.report.entries.map((e: any, idx: number) =>
+          calculateConvertexWastageRow({ ...e, sequence: idx + 1 })
+        );
+        setEntries((prev) => {
+          const reconciled = reconcileServerConvertexWastageEntries({
+            localEntries: prev,
+            incomingEntries: returnedEntries,
+            focusedCell: activeFocusedCellRef.current,
+            hasUnsavedLocalEdits: hasUnsavedLocalEditsRef.current,
+            deletedEntryIds: deletedEntryIdsRef.current,
+          });
+          while (reconciled.length < 5) {
+            reconciled.push(createEmptyWastageRow(reconciled.length + 1));
+          }
+          return reconciled;
+        });
+      }
+
+      broadcastSyncRef.current?.({
+        action: current.status === "SUBMITTED" ? "SUBMIT" : "SAVE",
+        date: current.date,
+        shift: current.shiftName,
+      });
+      return "saved";
+    },
+  });
+
+  const autoSaveResetRef = useRef(autoSave.reset);
+  autoSaveResetRef.current = autoSave.reset;
+
+  // Fetch wastage report & linked production rolls (never triggered by operator/supervisor edits!)
+  const fetchReportData = useCallback(async (silent: boolean = false) => {
+    if (!silent) {
+      setLoading(true);
+      autoSaveResetRef.current?.(null);
+    }
 
     try {
       const res = await fetch(
         `/api/production/convertex/wastage?date=${date}&shiftName=${encodeURIComponent(
           shiftName
-        )}&machineNo=${encodeURIComponent(machineNo)}&_t=${Date.now()}`
+        )}&machineNo=${encodeURIComponent(machineNo)}&_t=${Date.now()}`,
+        { cache: "no-store" }
       );
       const json = await res.json();
 
       if (json.linkedProduction) {
         setLinkedProductionEntries(json.linkedProduction.entries || []);
-        if (!operatorName && json.linkedProduction.operatorName) {
-          setOperatorName(json.linkedProduction.operatorName);
-        }
-        if (!supervisorName && json.linkedProduction.supervisorName) {
-          setSupervisorName(json.linkedProduction.supervisorName);
+        if (!hasUnsavedLocalEditsRef.current) {
+          if (!operatorNameRef.current && json.linkedProduction.operatorName) {
+            setOperatorName(json.linkedProduction.operatorName);
+          }
+          if (!supervisorNameRef.current && json.linkedProduction.supervisorName) {
+            setSupervisorName(json.linkedProduction.supervisorName);
+          }
         }
       } else {
         setLinkedProductionEntries([]);
@@ -193,10 +313,12 @@ export function ConvertexWastageClient() {
 
       if (json.success && json.report) {
         const rep = json.report;
-        setStatus(rep.status || "DRAFT");
-        if (rep.operatorName) setOperatorName(rep.operatorName);
-        if (rep.supervisorName) setSupervisorName(rep.supervisorName);
-        setRemarks(rep.remarks || "");
+        if (!hasUnsavedLocalEditsRef.current) {
+          setStatus(rep.status || "DRAFT");
+          if (rep.operatorName) setOperatorName(rep.operatorName);
+          if (rep.supervisorName) setSupervisorName(rep.supervisorName);
+          setRemarks(rep.remarks || "");
+        }
 
         const incomingEntries: ConvertexWastageEntryItem[] =
           Array.isArray(rep.entries) && rep.entries.length > 0
@@ -219,62 +341,48 @@ export function ConvertexWastageClient() {
           while (reconciled.length < 5) {
             reconciled.push(createEmptyWastageRow(reconciled.length + 1));
           }
-          lastSavedPayloadRef.current = serializeConvertexWastagePayload(rep, incomingEntries);
+          if (!hasUnsavedLocalEditsRef.current) {
+            lastSavedPayloadRef.current = serializeConvertexWastagePayload(rep, incomingEntries);
+          }
           return reconciled;
         });
 
-        setLastSavedAt(format(new Date(rep.updatedAt || Date.now()), "hh:mm a"));
-      } else {
-        // No wastage report saved yet
         if (!hasUnsavedLocalEditsRef.current) {
-          setStatus("DRAFT");
-          setRemarks("");
-          setEntries([
-            createEmptyWastageRow(1),
-            createEmptyWastageRow(2),
-            createEmptyWastageRow(3),
-            createEmptyWastageRow(4),
-            createEmptyWastageRow(5),
-          ]);
-          setLastSavedAt(null);
+          autoSaveResetRef.current?.(new Date(rep.updatedAt || Date.now()));
         }
+      } else if (!hasUnsavedLocalEditsRef.current) {
+        setStatus("DRAFT");
+        setRemarks("");
+        setEntries([
+          createEmptyWastageRow(1),
+          createEmptyWastageRow(2),
+          createEmptyWastageRow(3),
+          createEmptyWastageRow(4),
+          createEmptyWastageRow(5),
+        ]);
+        lastSavedPayloadRef.current = "";
+        autoSaveResetRef.current?.(null);
       }
     } catch (err: any) {
-      toast.error(err.message || "Failed to load Convertex wastage report");
+      if (!silent) toast.error(err.message || "Failed to load Convertex wastage report");
     } finally {
-      setLoading(false);
-      setTimeout(() => {
-        isInitialLoadRef.current = false;
-      }, 400);
+      if (!silent) setLoading(false);
     }
-  }, [date, shiftName, machineNo, operatorName, supervisorName]);
+  }, [date, shiftName, machineNo]);
 
   useEffect(() => {
-    fetchReportData();
+    void fetchReportData(false);
   }, [fetchReportData]);
 
-  const realtime = useProductionRealtime({
-    module: "convertex",
-    sheet: "wastage",
-    date,
-    shift: shiftName,
-    onSync: (event?: { clientId?: string | null }) => {
-      // Echo suppression: Ignore notifications originating from this client session
-      if (event?.clientId && event.clientId === realtime.clientId) return;
-      if (Date.now() - lastUserEditTimeRef.current < 2500 && activeFocusedCellRef.current) return;
-      fetchReportData();
-    },
-  });
-
-  // Catch-up upon tab wake-up (e.g., user returns after lock or tab switch)
+  // Catch-up upon tab wake-up silently without clobbering dirty edits
   useEffect(() => {
     const handleVisibilityCatchup = () => {
       if (document.visibilityState === "visible") {
-        fetchReportData();
+        void fetchReportData(true);
       }
     };
     const handleFocusCatchup = () => {
-      fetchReportData();
+      void fetchReportData(true);
     };
 
     document.addEventListener("visibilitychange", handleVisibilityCatchup);
@@ -286,47 +394,25 @@ export function ConvertexWastageClient() {
     };
   }, [fetchReportData]);
 
-  // Check if row has data
-  const hasRowData = useCallback((e: ConvertexWastageEntryItem) => {
-    return Boolean(
-      (e.quality && e.quality.trim()) ||
-      (e.rollNumber && e.rollNumber.trim()) ||
-      Number(e.productionKg) > 0 ||
-      Number(e.loomWasteKg) > 0 ||
-      Number(e.lamWasteKg) > 0 ||
-      Number(e.printWasteKg) > 0 ||
-      Number(e.machineWasteKg) > 0 ||
-      Number(e.coverPatchWasteKg) > 0 ||
-      (e.remarks && e.remarks.trim())
-    );
-  }, []);
+  const isAutoSaving = autoSave.isAutoSaving;
+  const autoSaveError = autoSave.autoSaveError;
+  const lastSavedAt = autoSave.lastAutoSavedAt;
 
-  // Save handler
+  // Explicit submit handler
   const executeSave = useCallback(
-    async (targetStatus?: "DRAFT" | "SUBMITTED" | "APPROVED", silent = false) => {
+    async (targetStatus: "SUBMITTED" = "SUBMITTED") => {
       const current = latestDataRef.current;
       if (!current.date || !current.shiftName) return;
 
       const filledEntries = current.entries.filter(hasRowData);
-
-      const hasAnyData =
-        filledEntries.length > 0 ||
-        Boolean(current.operatorName.trim()) ||
-        Boolean(current.supervisorName.trim()) ||
-        Boolean(current.remarks.trim());
-
-      if (!hasAnyData && (!targetStatus || targetStatus === "DRAFT")) return;
-
-      if (targetStatus === "SUBMITTED" && filledEntries.length === 0) {
+      if (filledEntries.length === 0) {
         toast.error("Please add at least one entry before submitting for approval");
         return;
       }
 
-      if (!silent) setSaving(true);
-      else setIsAutoSaving(true);
-      setAutoSaveError(null);
-
-      const newStatus = targetStatus || current.status;
+      autoSave.cancel();
+      setSaving(true);
+      const newStatus = targetStatus;
 
       try {
         const payload = {
@@ -337,7 +423,7 @@ export function ConvertexWastageClient() {
           supervisorName: current.supervisorName.trim() || undefined,
           status: newStatus,
           remarks: current.remarks.trim() || undefined,
-          clientId: realtime.clientId,
+          clientId: realtimeClientIdRef.current,
           deletedEntryIds: Array.from(deletedEntryIdsRef.current),
           ...computeConvertexWastageTotals(current.entries),
           entries: filledEntries.map((e, idx) => ({ ...e, sequence: idx + 1 })),
@@ -349,57 +435,43 @@ export function ConvertexWastageClient() {
           body: JSON.stringify(payload),
         });
 
-        if (!res.ok) {
-          const err = await res.json();
-          throw new Error(err.error || "Failed to save Convertex wastage report");
+        const json = await res.json();
+        if (!res.ok || !json.success) {
+          throw new Error(json?.error || "Failed to save Convertex wastage report");
         }
 
-        lastSavedPayloadRef.current = serializeConvertexWastagePayload(current, filledEntries);
+        lastSavedPayloadRef.current = serializeConvertexWastagePayload(
+          { ...current, status: newStatus },
+          filledEntries
+        );
         hasUnsavedLocalEditsRef.current = false;
         deletedEntryIdsRef.current.clear();
         setStatus(newStatus);
-        setLastSavedAt(format(new Date(), "hh:mm:ss a"));
-        isDirtyRef.current = false;
+        autoSave.reset(new Date());
 
-        realtime.broadcastSync({
-          action: newStatus === "SUBMITTED" ? "SUBMIT" : "SAVE",
+        broadcastSyncRef.current?.({
+          action: "SUBMIT",
           date: current.date,
           shift: current.shiftName,
         });
 
-        if (!silent) {
-          toast.success(
-            newStatus === "SUBMITTED"
-              ? "Convertex wastage report submitted successfully!"
-              : "Convertex wastage report saved successfully"
-          );
-        }
+        toast.success("Convertex wastage report submitted successfully!");
       } catch (err: any) {
         console.error("Convertex wastage save error:", err);
-        setAutoSaveError(err.message || "Auto-save failed");
-        if (!silent) toast.error(err.message || "Failed to save Convertex wastage report");
+        toast.error(err.message || "Failed to save Convertex wastage report");
       } finally {
         setSaving(false);
-        setIsAutoSaving(false);
       }
     },
-    [hasRowData, realtime]
+    [hasRowData, autoSave.cancel, autoSave.reset]
   );
 
-  const triggerAutoSave = useCallback(() => {
-    if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
-    autoSaveTimerRef.current = setTimeout(() => {
-      executeSave("DRAFT", true);
-    }, 1500);
-  }, [executeSave]);
-
   const markDirtyAndTriggerAutoSave = useCallback(() => {
-    isDirtyRef.current = true;
     hasUnsavedLocalEditsRef.current = true;
     lastUserEditTimeRef.current = Date.now();
-    realtime.markLocalEdit();
-    triggerAutoSave();
-  }, [realtime, triggerAutoSave]);
+    markLocalEditRef.current?.();
+    autoSave.markDirtyAndSchedule();
+  }, [autoSave.markDirtyAndSchedule]);
 
   // Import rolls from Daily Production
   const handleImportFromProduction = useCallback(() => {
@@ -514,35 +586,6 @@ export function ConvertexWastageClient() {
   // Totals
   const totals = useMemo(() => computeConvertexWastageTotals(entries), [entries]);
 
-  // Auto-save effect for header fields
-  useEffect(() => {
-    if (isInitialLoadRef.current || loading) return;
-    if (!isDirtyRef.current) return;
-
-    if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
-
-    autoSaveTimerRef.current = setTimeout(() => {
-      if (isDirtyRef.current) {
-        executeSave("DRAFT", true);
-      }
-    }, 1500);
-
-    return () => {
-      if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
-    };
-  }, [remarks, operatorName, supervisorName, loading, executeSave]);
-
-  // Flush on tab close
-  useEffect(() => {
-    const handleBeforeUnload = () => {
-      if (isDirtyRef.current) {
-        executeSave("DRAFT", true);
-      }
-    };
-    window.addEventListener("beforeunload", handleBeforeUnload);
-    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
-  }, [executeSave]);
-
   const reportDataForPrint: ConvertexWastageReportData = useMemo(() => {
     return {
       date,
@@ -579,26 +622,13 @@ export function ConvertexWastageClient() {
                 {status}
               </span>
 
-              {/* Auto-Save Status */}
-              {isAutoSaving ? (
-                <span className="inline-flex items-center gap-1.5 text-xs text-amber-700 bg-amber-50/80 px-2.5 py-0.5 rounded-full border border-amber-200 font-medium">
-                  <Loader2 className="h-3 w-3 animate-spin text-amber-600" />
-                  Auto-saving...
-                </span>
-              ) : autoSaveError ? (
-                <span
-                  className="inline-flex items-center gap-1.5 text-xs text-rose-700 bg-rose-50/80 px-2.5 py-0.5 rounded-full border border-rose-200 font-medium cursor-help"
-                  title={autoSaveError}
-                >
-                  <AlertCircle className="h-3 w-3 text-rose-600" />
-                  Auto-save failed
-                </span>
-              ) : lastSavedAt ? (
-                <span className="inline-flex items-center gap-1.5 text-xs text-emerald-700 bg-emerald-50/80 px-2.5 py-0.5 rounded-full border border-emerald-200 font-medium">
-                  <CheckCircle2 className="h-3 w-3 text-emerald-600" />
-                  All changes saved ({lastSavedAt})
-                </span>
-              ) : null}
+              <AutoSaveStatusPill
+                autoSaving={isAutoSaving}
+                lastAutoSavedAt={lastSavedAt}
+                saveError={autoSaveError}
+                onRetry={() => void autoSave.flush()}
+                savedPrefix="All saved"
+              />
             </div>
             <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 mt-1">
               Convertex Wastage Report
@@ -675,7 +705,9 @@ export function ConvertexWastageClient() {
               type="date"
               value={date}
               onChange={(e) => {
-                isDirtyRef.current = false;
+                void autoSave.flush({ keepalive: true });
+                hasUnsavedLocalEditsRef.current = false;
+                deletedEntryIdsRef.current.clear();
                 setDate(e.target.value);
               }}
               className="w-full px-3 py-1.5 text-sm border border-slate-200 rounded-md focus:ring-2 focus:ring-primary/20 focus:border-primary font-medium"
@@ -689,7 +721,9 @@ export function ConvertexWastageClient() {
             <UniversalShiftSelector
               value={shiftName}
               onChange={(val) => {
-                isDirtyRef.current = false;
+                void autoSave.flush({ keepalive: true });
+                hasUnsavedLocalEditsRef.current = false;
+                deletedEntryIdsRef.current.clear();
                 setShiftName(val);
               }}
               mode="byName"
@@ -705,7 +739,9 @@ export function ConvertexWastageClient() {
             <select
               value={machineNo}
               onChange={(e) => {
-                isDirtyRef.current = false;
+                void autoSave.flush({ keepalive: true });
+                hasUnsavedLocalEditsRef.current = false;
+                deletedEntryIdsRef.current.clear();
                 setMachineNo(e.target.value);
               }}
               className="w-full px-3 py-1.5 text-sm border border-slate-200 rounded-md focus:ring-2 focus:ring-primary/20 focus:border-primary bg-white font-medium"
@@ -725,8 +761,8 @@ export function ConvertexWastageClient() {
               section="CONVERTEX"
               value={operatorName}
               onChange={(name) => {
-                isDirtyRef.current = true;
                 setOperatorName(name);
+                markDirtyAndTriggerAutoSave();
               }}
               placeholder="Select operator..."
             />
@@ -740,8 +776,8 @@ export function ConvertexWastageClient() {
               type="supervisor"
               value={supervisorName}
               onChange={(name) => {
-                isDirtyRef.current = true;
                 setSupervisorName(name);
+                markDirtyAndTriggerAutoSave();
               }}
               placeholder="Select supervisor..."
             />
@@ -1477,8 +1513,8 @@ export function ConvertexWastageClient() {
           rows={2}
           value={remarks}
           onChange={(e) => {
-            isDirtyRef.current = true;
             setRemarks(e.target.value);
+            markDirtyAndTriggerAutoSave();
           }}
           placeholder="Record scrap causes, quality defects, machine breakdown waste notes..."
           className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:ring-2 focus:ring-primary/20 focus:border-primary resize-none"
