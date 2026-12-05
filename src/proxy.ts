@@ -9,6 +9,7 @@ export default auth((req) => {
   const isAuthRoute = req.nextUrl.pathname.startsWith("/auth");
   const isPublicRoute =
     req.nextUrl.pathname === "/" ||
+    req.nextUrl.pathname.startsWith("/api/auth") ||
     req.nextUrl.pathname.startsWith("/api/health") ||
     req.nextUrl.pathname.startsWith("/api/cron") ||
     req.nextUrl.pathname.startsWith("/api/hr/webhook");
