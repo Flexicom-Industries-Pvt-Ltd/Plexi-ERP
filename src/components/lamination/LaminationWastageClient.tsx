@@ -6,7 +6,6 @@ import {
   Calendar as CalendarIcon,
   User,
   Building,
-  Save,
   Printer,
   FileSpreadsheet,
   AlertCircle,
@@ -32,7 +31,9 @@ import { exportWastageReportExcel } from "@/lib/lamination/wastage-export";
 import { UniversalPersonnelInput } from "@/components/ui/UniversalPersonnelInput";
 import { UniversalShiftSelector } from "@/components/production/UniversalShiftSelector";
 import { useProductionRealtime } from "@/hooks/useProductionRealtime";
+import { useDebouncedAutoSave } from "@/hooks/useDebouncedAutoSave";
 import { RealtimeSyncBadge } from "@/components/production/RealtimeSyncBadge";
+import { AutoSaveStatusPill } from "@/components/production/AutoSaveStatusPill";
 
 const WastagePrintModal = dynamic(
   () => import("./WastagePrintModal").then((m) => m.WastagePrintModal),
@@ -56,12 +57,34 @@ export function LaminationWastageClient() {
   const [fabricWastageKg, setFabricWastageKg] = useState<string>("");
 
   // Google Docs Concurrent Sync & Typing Isolation Refs
-  const [isAutoSaving, setIsAutoSaving] = useState(false);
-  const [lastAutoSavedAt, setLastAutoSavedAt] = useState<Date | null>(null);
   const lastSavedPayloadRef = useRef<string>("");
   const hasUnsavedLocalEditsRef = useRef<boolean>(false);
   const activeFieldRef = useRef<string | null>(null);
-  const autoSaveTimerRef = useRef<NodeJS.Timeout | null>(null);
+
+  const latestDataRef = useRef({
+    date,
+    shiftName,
+    operatorName,
+    contractorName,
+    status,
+    remarks,
+    rawMaterialUsedKg,
+    fabricNetWeightKg,
+    lumpsWastageKg,
+    fabricWastageKg,
+  });
+  latestDataRef.current = {
+    date,
+    shiftName,
+    operatorName,
+    contractorName,
+    status,
+    remarks,
+    rawMaterialUsedKg,
+    fabricNetWeightKg,
+    lumpsWastageKg,
+    fabricWastageKg,
+  };
 
   // Sources status
   const [sources, setSources] = useState<{
@@ -105,13 +128,14 @@ export function LaminationWastageClient() {
   }, []);
 
   // Fetch report for Date + Shift with non-destructive typing isolation
-  const fetchReport = useCallback(async () => {
-    setIsLoading(true);
+  const fetchReport = useCallback(async (silent: boolean = false) => {
+    if (!silent) setIsLoading(true);
     try {
       const res = await fetch(
         `/api/production/lamination/wastage?date=${encodeURIComponent(
           date
-        )}&shiftName=${encodeURIComponent(shiftName)}&_t=${Date.now()}`
+        )}&shiftName=${encodeURIComponent(shiftName)}&_t=${Date.now()}`,
+        { cache: "no-store" }
       );
       const data = await res.json();
 
@@ -127,28 +151,33 @@ export function LaminationWastageClient() {
 
         if (data.report) {
           const rep = data.report;
-          setOperatorName(rep.operatorName || "");
-          setContractorName(rep.contractorName || "");
-          setStatus(rep.status || "DRAFT");
-          setRemarks(rep.remarks || "");
           setRawMaterialUsedKg(String(rep.rawMaterialUsedKg || 0));
           setFabricNetWeightKg(String(rep.fabricNetWeightKg || 0));
-          if (activeFieldRef.current !== "lumpsWastageKg") {
-            setLumpsWastageKg(rep.lumpsWastageKg > 0 ? String(rep.lumpsWastageKg) : "");
+          if (!hasUnsavedLocalEditsRef.current) {
+            setOperatorName(rep.operatorName || "");
+            setContractorName(rep.contractorName || "");
+            setStatus(rep.status || "DRAFT");
+            setRemarks(rep.remarks || "");
+            if (activeFieldRef.current !== "lumpsWastageKg") {
+              setLumpsWastageKg(rep.lumpsWastageKg > 0 ? String(rep.lumpsWastageKg) : "");
+            }
+            if (activeFieldRef.current !== "fabricWastageKg") {
+              setFabricWastageKg(rep.fabricWastageKg > 0 ? String(rep.fabricWastageKg) : "");
+            }
+            lastSavedPayloadRef.current = JSON.stringify({
+              date,
+              shiftName,
+              operatorName: rep.operatorName || "",
+              contractorName: rep.contractorName || "",
+              rawMaterialUsedKg: rep.rawMaterialUsedKg || 0,
+              lumpsWastageKg: rep.lumpsWastageKg || 0,
+              fabricNetWeightKg: rep.fabricNetWeightKg || 0,
+              fabricWastageKg: rep.fabricWastageKg || 0,
+              status: rep.status || "DRAFT",
+              remarks: rep.remarks || "",
+            });
           }
-          if (activeFieldRef.current !== "fabricWastageKg") {
-            setFabricWastageKg(rep.fabricWastageKg > 0 ? String(rep.fabricWastageKg) : "");
-          }
-          lastSavedPayloadRef.current = JSON.stringify({
-            date,
-            shiftName,
-            operatorName: rep.operatorName || "",
-            contractorName: rep.contractorName || "",
-            lumpsWastageKg: rep.lumpsWastageKg || 0,
-            fabricWastageKg: rep.fabricWastageKg || 0,
-            remarks: rep.remarks || "",
-          });
-        } else {
+        } else if (!hasUnsavedLocalEditsRef.current) {
           // Reactive hydration from shift reports if new draft
           setOperatorName("");
           setContractorName("");
@@ -165,19 +194,19 @@ export function LaminationWastageClient() {
           }
           lastSavedPayloadRef.current = "";
         }
-      } else {
+      } else if (!silent) {
         toast.error(data.error || "Failed to load wastage report");
       }
     } catch (err) {
       console.error(err);
-      toast.error("Error loading wastage report");
+      if (!silent) toast.error("Error loading wastage report");
     } finally {
-      setIsLoading(false);
+      if (!silent) setIsLoading(false);
     }
   }, [date, shiftName]);
 
   useEffect(() => {
-    fetchReport();
+    fetchReport(false);
   }, [fetchReport]);
 
   const realtime = useProductionRealtime({
@@ -188,15 +217,15 @@ export function LaminationWastageClient() {
     onSync: (event) => {
       // Echo suppression: ignore updates sent by this client
       if (event?.clientId === realtime.clientId) return;
-      fetchReport();
+      fetchReport(true);
     },
   });
 
-  // Tab switch / sleep wake-up listeners to pull latest edits immediately upon return
+  // Tab switch / sleep wake-up listeners to pull latest edits silently upon return
   useEffect(() => {
     const handleVisibilityOrFocus = () => {
       if (document.visibilityState === "visible" && date && shiftName) {
-        fetchReport();
+        fetchReport(true);
       }
     };
 
@@ -209,71 +238,89 @@ export function LaminationWastageClient() {
     };
   }, [date, shiftName, fetchReport]);
 
-  // Debounced auto-save handler (1500ms) with zero-loop echo broadcast
-  const triggerAutoSave = useCallback(
-    (
-      currentLumps: string = lumpsWastageKg,
-      currentFabric: string = fabricWastageKg,
-      currentStatus: "DRAFT" | "SUBMITTED" | "APPROVED" = status
-    ) => {
-      if (!date || !shiftName) return;
-      if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
+  const realtimeClientIdRef = useRef(realtime.clientId);
+  realtimeClientIdRef.current = realtime.clientId;
+  const broadcastSyncRef = useRef(realtime.broadcastSync);
+  broadcastSyncRef.current = realtime.broadcastSync;
+  const markLocalEditRef = useRef(realtime.markLocalEdit);
+  markLocalEditRef.current = realtime.markLocalEdit;
 
-      autoSaveTimerRef.current = setTimeout(async () => {
-        const calc = calculateWastage(
-          parseFloat(rawMaterialUsedKg) || 0,
-          parseFloat(currentLumps) || 0,
-          parseFloat(fabricNetWeightKg) || 0,
-          parseFloat(currentFabric) || 0
-        );
+  const autoSave = useDebouncedAutoSave({
+    delayMs: 1500,
+    onSave: async ({ keepalive }) => {
+      const current = latestDataRef.current;
+      if (!current.date || !current.shiftName) return "skipped";
 
-        const payload = {
-          date,
-          shiftName,
-          operatorName: operatorName.trim() || null,
-          contractorName: contractorName.trim() || null,
-          rawMaterialUsedKg: calc.rawMaterialUsedKg,
-          lumpsWastageKg: calc.lumpsWastageKg,
-          fabricNetWeightKg: calc.fabricNetWeightKg,
-          fabricWastageKg: calc.fabricWastageKg,
-          status: currentStatus,
-          remarks: remarks.trim() || null,
-          clientId: realtime.clientId,
-        };
+      const calc = calculateWastage(
+        parseFloat(current.rawMaterialUsedKg) || 0,
+        parseFloat(current.lumpsWastageKg) || 0,
+        parseFloat(current.fabricNetWeightKg) || 0,
+        parseFloat(current.fabricWastageKg) || 0
+      );
 
-        const payloadString = JSON.stringify(payload);
-        if (payloadString === lastSavedPayloadRef.current) {
-          hasUnsavedLocalEditsRef.current = false;
-          return;
-        }
+      const snapshotString = JSON.stringify({
+        date: current.date,
+        shiftName: current.shiftName,
+        operatorName: current.operatorName.trim(),
+        contractorName: current.contractorName.trim(),
+        rawMaterialUsedKg: calc.rawMaterialUsedKg,
+        lumpsWastageKg: calc.lumpsWastageKg,
+        fabricNetWeightKg: calc.fabricNetWeightKg,
+        fabricWastageKg: calc.fabricWastageKg,
+        status: current.status,
+        remarks: current.remarks.trim(),
+      });
 
-        setIsAutoSaving(true);
-        try {
-          const res = await fetch("/api/production/lamination/wastage", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: payloadString,
-          });
-          const data = await res.json();
-          if (res.ok && data.success) {
-            lastSavedPayloadRef.current = payloadString;
-            hasUnsavedLocalEditsRef.current = false;
-            setLastAutoSavedAt(new Date());
-            realtime.broadcastSync({
-              action: currentStatus === "SUBMITTED" ? "SUBMIT" : "SAVE",
-              date,
-              shift: shiftName,
-            });
-          }
-        } catch (err) {
-          console.error("Wastage auto-save failed:", err);
-        } finally {
-          setIsAutoSaving(false);
-        }
-      }, 1500);
+      if (snapshotString === lastSavedPayloadRef.current) {
+        hasUnsavedLocalEditsRef.current = false;
+        return "skipped";
+      }
+
+      const bodyString = JSON.stringify({
+        date: current.date,
+        shiftName: current.shiftName,
+        operatorName: current.operatorName.trim() || null,
+        contractorName: current.contractorName.trim() || null,
+        rawMaterialUsedKg: calc.rawMaterialUsedKg,
+        lumpsWastageKg: calc.lumpsWastageKg,
+        fabricNetWeightKg: calc.fabricNetWeightKg,
+        fabricWastageKg: calc.fabricWastageKg,
+        status: current.status,
+        remarks: current.remarks.trim() || null,
+        clientId: realtimeClientIdRef.current,
+      });
+
+      const res = await fetch("/api/production/lamination/wastage", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: bodyString,
+        keepalive: keepalive && bodyString.length <= 60000,
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data?.error || `Wastage auto-save failed (HTTP ${res.status})`);
+      }
+
+      lastSavedPayloadRef.current = snapshotString;
+      hasUnsavedLocalEditsRef.current = false;
+      broadcastSyncRef.current?.({
+        action: current.status === "SUBMITTED" ? "SUBMIT" : "SAVE",
+        date: current.date,
+        shift: current.shiftName,
+      });
+      return "saved";
     },
-    [date, shiftName, operatorName, contractorName, rawMaterialUsedKg, fabricNetWeightKg, remarks, status, realtime, lumpsWastageKg, fabricWastageKg]
-  );
+  });
+
+  const isAutoSaving = autoSave.isAutoSaving;
+  const lastAutoSavedAt = autoSave.lastAutoSavedAt;
+
+  // Trigger debounced auto-save after state commits (header & wastage fields)
+  const triggerAutoSave = useCallback(() => {
+    hasUnsavedLocalEditsRef.current = true;
+    markLocalEditRef.current?.();
+    autoSave.markDirtyAndSchedule();
+  }, [autoSave.markDirtyAndSchedule]);
 
   // Real-time calculation
   const calculated = useMemo(() => {
@@ -285,9 +332,9 @@ export function LaminationWastageClient() {
     );
   }, [rawMaterialUsedKg, lumpsWastageKg, fabricNetWeightKg, fabricWastageKg]);
 
-  const handleSave = (targetStatus?: "DRAFT" | "SUBMITTED") => {
-    const finalStatus = targetStatus || status;
-    if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
+  const handleSave = (targetStatus: "SUBMITTED" = "SUBMITTED") => {
+    const finalStatus = targetStatus;
+    autoSave.cancel();
     startTransition(async () => {
       try {
         const payload = {
@@ -311,21 +358,29 @@ export function LaminationWastageClient() {
         });
 
         const data = await res.json();
-        if (data.success) {
+        if (res.ok && data.success) {
           setStatus(finalStatus);
           hasUnsavedLocalEditsRef.current = false;
-          setLastAutoSavedAt(new Date());
+          lastSavedPayloadRef.current = JSON.stringify({
+            date,
+            shiftName,
+            operatorName: operatorName.trim(),
+            contractorName: contractorName.trim(),
+            rawMaterialUsedKg: calculated.rawMaterialUsedKg,
+            lumpsWastageKg: calculated.lumpsWastageKg,
+            fabricNetWeightKg: calculated.fabricNetWeightKg,
+            fabricWastageKg: calculated.fabricWastageKg,
+            status: finalStatus,
+            remarks: remarks.trim(),
+          });
+          autoSave.reset(new Date());
           realtime.broadcastSync({
-            action: finalStatus === "SUBMITTED" ? "SUBMIT" : "SAVE",
+            action: "SUBMIT",
             date,
             shift: shiftName,
           });
-          toast.success(
-            finalStatus === "SUBMITTED"
-              ? "Lamination Wastage report submitted successfully"
-              : "Lamination Wastage report draft saved successfully"
-          );
-          fetchReport();
+          toast.success("Lamination Wastage report submitted successfully");
+          fetchReport(true);
         } else {
           toast.error(data.error || "Failed to save wastage report");
         }
@@ -384,6 +439,12 @@ export function LaminationWastageClient() {
             lastAction={realtime.lastAction}
             isSelfUpdate={realtime.isSelfUpdate}
           />
+          <AutoSaveStatusPill
+            autoSaving={isAutoSaving}
+            lastAutoSavedAt={lastAutoSavedAt}
+            saveError={autoSave.autoSaveError}
+            onRetry={() => void autoSave.flush()}
+          />
 
           <Button
             variant="outline"
@@ -403,21 +464,6 @@ export function LaminationWastageClient() {
           >
             <Printer className="h-4 w-4 mr-1.5 text-sky-600" />
             Print Report
-          </Button>
-
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => handleSave("DRAFT")}
-            disabled={isPending || isLoading}
-            className="h-9 text-xs border-slate-200 hover:bg-slate-50"
-          >
-            {isPending ? (
-              <Loader2 className="h-4 w-4 mr-1.5 animate-spin" />
-            ) : (
-              <Save className="h-4 w-4 mr-1.5" />
-            )}
-            Save Draft
           </Button>
 
           <Button
@@ -448,7 +494,10 @@ export function LaminationWastageClient() {
             <Input
               type="date"
               value={date}
-              onChange={(e) => setDate(e.target.value)}
+              onChange={(e) => {
+                void autoSave.flush({ keepalive: true });
+                setDate(e.target.value);
+              }}
               className="h-9 text-xs"
             />
           </div>
@@ -457,7 +506,10 @@ export function LaminationWastageClient() {
           <div>
             <UniversalShiftSelector
               value={shiftName}
-              onChange={(val) => setShiftName(val)}
+              onChange={(val) => {
+                void autoSave.flush({ keepalive: true });
+                setShiftName(val);
+              }}
               mode="byName"
               label="Shift"
             />
@@ -473,7 +525,10 @@ export function LaminationWastageClient() {
               type="operator"
               section="LAMINATION"
               value={operatorName}
-              onChange={(name) => setOperatorName(name)}
+              onChange={(name) => {
+                setOperatorName(name);
+                triggerAutoSave();
+              }}
               placeholder="Select operator..."
               inputClassName="h-9"
             />
@@ -488,7 +543,10 @@ export function LaminationWastageClient() {
             <UniversalPersonnelInput
               type="contractor"
               value={contractorName}
-              onChange={(name) => setContractorName(name)}
+              onChange={(name) => {
+                setContractorName(name);
+                triggerAutoSave();
+              }}
               options={contractorsList.map((c) => ({
                 id: c.id,
                 name: c.name,
@@ -508,7 +566,10 @@ export function LaminationWastageClient() {
             <Input
               placeholder="Startup lump purge, fabric rejection cause..."
               value={remarks}
-              onChange={(e) => setRemarks(e.target.value)}
+              onChange={(e) => {
+                setRemarks(e.target.value);
+                triggerAutoSave();
+              }}
               className="h-8 text-xs bg-slate-50/50 w-full sm:w-96"
             />
           </div>
@@ -713,7 +774,7 @@ export function LaminationWastageClient() {
                         onChange={(e) => {
                           hasUnsavedLocalEditsRef.current = true;
                           setLumpsWastageKg(e.target.value);
-                          triggerAutoSave(e.target.value, fabricWastageKg);
+                          triggerAutoSave();
                         }}
                         onFocus={() => {
                           activeFieldRef.current = "lumpsWastageKg";
@@ -758,7 +819,10 @@ export function LaminationWastageClient() {
                         step="0.1"
                         min="0"
                         value={fabricNetWeightKg}
-                        onChange={(e) => setFabricNetWeightKg(e.target.value)}
+                        onChange={(e) => {
+                          setFabricNetWeightKg(e.target.value);
+                          triggerAutoSave();
+                        }}
                         placeholder="0.00"
                         className="h-8 text-right font-bold text-xs pr-6 bg-white border-slate-200 focus-visible:ring-purple-500"
                       />
@@ -777,7 +841,7 @@ export function LaminationWastageClient() {
                         onChange={(e) => {
                           hasUnsavedLocalEditsRef.current = true;
                           setFabricWastageKg(e.target.value);
-                          triggerAutoSave(lumpsWastageKg, e.target.value);
+                          triggerAutoSave();
                         }}
                         onFocus={() => {
                           activeFieldRef.current = "fabricWastageKg";
@@ -902,7 +966,7 @@ export function LaminationWastageClient() {
                   onChange={(e) => {
                     hasUnsavedLocalEditsRef.current = true;
                     setLumpsWastageKg(e.target.value);
-                    triggerAutoSave(e.target.value, fabricWastageKg);
+                    triggerAutoSave();
                   }}
                   onFocus={() => {
                     activeFieldRef.current = "lumpsWastageKg";
@@ -981,7 +1045,7 @@ export function LaminationWastageClient() {
                   onChange={(e) => {
                     hasUnsavedLocalEditsRef.current = true;
                     setFabricWastageKg(e.target.value);
-                    triggerAutoSave(lumpsWastageKg, e.target.value);
+                    triggerAutoSave();
                   }}
                   onFocus={() => {
                     activeFieldRef.current = "fabricWastageKg";
@@ -1042,26 +1106,14 @@ export function LaminationWastageClient() {
             Submit Lamination Wastage Report
           </Button>
 
-          <div className="grid grid-cols-2 gap-2">
-            <Button
-              variant="outline"
-              onClick={() => handleSave("DRAFT")}
-              disabled={isPending || isLoading}
-              className="h-10 text-xs font-semibold border-slate-200 rounded-xl"
-            >
-              {isPending ? <Loader2 className="h-4 w-4 animate-spin mr-1.5" /> : <Save className="h-4 w-4 mr-1.5" />}
-              Save Draft
-            </Button>
-
-            <Button
-              variant="outline"
-              onClick={() => setIsPrintModalOpen(true)}
-              className="h-10 text-xs font-semibold border-slate-200 rounded-xl text-sky-700"
-            >
-              <Printer className="h-4 w-4 mr-1.5" />
-              Print
-            </Button>
-          </div>
+          <Button
+            variant="outline"
+            onClick={() => setIsPrintModalOpen(true)}
+            className="w-full h-10 text-xs font-semibold border-slate-200 rounded-xl text-sky-700"
+          >
+            <Printer className="h-4 w-4 mr-1.5" />
+            Print
+          </Button>
         </div>
       </div>
 

@@ -40,6 +40,7 @@ import { UniversalQualityInput } from "@/components/ui/UniversalQualityInput";
 import { UniversalPersonnelInput } from "@/components/ui/UniversalPersonnelInput";
 import { UniversalShiftSelector } from "@/components/production/UniversalShiftSelector";
 import { useProductionRealtime } from "@/hooks/useProductionRealtime";
+import { useDebouncedAutoSave } from "@/hooks/useDebouncedAutoSave";
 import { RealtimeSyncBadge } from "@/components/production/RealtimeSyncBadge";
 import { AutoSaveStatusPill } from "@/components/production/AutoSaveStatusPill";
 
@@ -96,9 +97,6 @@ export function ConvertexDailyReportClient() {
 
   const [loading, setLoading] = useState<boolean>(true);
   const [saving, setSaving] = useState<boolean>(false);
-  const [isAutoSaving, setIsAutoSaving] = useState<boolean>(false);
-  const [autoSaveError, setAutoSaveError] = useState<string | null>(null);
-  const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
   const [isPrintModalOpen, setIsPrintModalOpen] = useState<boolean>(false);
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
 
@@ -108,9 +106,6 @@ export function ConvertexDailyReportClient() {
   const [rollSearchQuery, setRollSearchQuery] = useState<string>("");
 
   const tableContainerRef = useRef<HTMLDivElement>(null);
-  const autoSaveTimerRef = useRef<NodeJS.Timeout | null>(null);
-  const isInitialLoadRef = useRef<boolean>(true);
-  const isDirtyRef = useRef<boolean>(false);
   const lastUserEditTimeRef = useRef<number>(0);
 
   // Google Docs Concurrent Sync & Typing Isolation Refs
@@ -195,29 +190,161 @@ export function ConvertexDailyReportClient() {
     fetchAvailableRolls();
   }, [fetchAvailableRolls]);
 
+  // Helper to determine if a row has any user entered data
+  const hasRowData = useCallback((e: ConvertexReportItem) => {
+    return Boolean(
+      (e.companyName && e.companyName.trim()) ||
+      (e.unitName && e.unitName.trim()) ||
+      (e.rollNumber && e.rollNumber.trim()) ||
+      (e.quality && e.quality.trim()) ||
+      (e.partyName && e.partyName.trim()) ||
+      (e.grade && e.grade.trim()) ||
+      (e.loomNumber && e.loomNumber.trim()) ||
+      Number(e.productionPcs) > 0 ||
+      Number(e.productionKg) > 0 ||
+      Number(e.coverPatchOs) > 0 ||
+      Number(e.coverPatchDs) > 0 ||
+      Number(e.valvePatch) > 0 ||
+      Number(e.rollMtr) > 0 ||
+      Number(e.netWeight) > 0 ||
+      Number(e.openingMeterReading) > 0 ||
+      Number(e.closingMeterReading) > 0 ||
+      (e.remarks && e.remarks.trim())
+    );
+  }, []);
+
+  const realtimeClientIdRef = useRef<string | undefined>(undefined);
+  const broadcastSyncRef = useRef<((payload: any) => void) | null>(null);
+  const markLocalEditRef = useRef<(() => void) | null>(null);
+
+  const autoSave = useDebouncedAutoSave({
+    delayMs: 1500,
+    onSave: async ({ keepalive }) => {
+      const current = latestDataRef.current;
+      if (!current.date || !current.shiftName) return "skipped";
+
+      const filledEntries = current.entries.filter(hasRowData);
+      const hasAnyData =
+        filledEntries.length > 0 ||
+        Boolean(current.operatorName.trim()) ||
+        Boolean(current.supervisorName.trim()) ||
+        Boolean(current.remarks.trim());
+
+      if (!hasAnyData && deletedEntryIdsRef.current.size === 0) {
+        return "skipped";
+      }
+
+      const serializedSnapshot = serializeConvertexReportPayload(current, filledEntries);
+      if (serializedSnapshot === lastSavedPayloadRef.current && deletedEntryIdsRef.current.size === 0) {
+        hasUnsavedLocalEditsRef.current = false;
+        return "skipped";
+      }
+
+      const currentTotals = computeConvertexTotals(current.entries);
+      const bodyStr = JSON.stringify({
+        date: current.date,
+        shiftName: current.shiftName,
+        machineNo: current.machineNo,
+        companyName: current.companyName,
+        unitName: current.unitName,
+        operatorName: current.operatorName.trim() || undefined,
+        supervisorName: current.supervisorName.trim() || undefined,
+        status: current.status || "DRAFT",
+        remarks: current.remarks.trim() || undefined,
+        clientId: realtimeClientIdRef.current,
+        deletedEntryIds: Array.from(deletedEntryIdsRef.current),
+        totalRolls: currentTotals.totalRolls,
+        totalRollMtr: currentTotals.totalRollMtr,
+        totalNetWt: currentTotals.totalNetWt,
+        avgWeightGsm: currentTotals.avgWeightGsm,
+        totalCoverPatchOs: currentTotals.totalCoverPatchOs,
+        totalCoverPatchDs: currentTotals.totalCoverPatchDs,
+        totalValvePatch: currentTotals.totalValvePatch,
+        totalProductionPcs: currentTotals.totalProductionPcs,
+        totalProductionKg: currentTotals.totalProductionKg,
+        totalTargetPcs: currentTotals.totalTargetPcs,
+        entries: filledEntries.map((e, idx) => ({ ...e, sequence: idx + 1 })),
+      });
+
+      const res = await fetch("/api/production/convertex/reports", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: bodyStr,
+        keepalive: keepalive && bodyStr.length <= 60000,
+      });
+
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        throw new Error(json?.error || "Failed to save Convertex report");
+      }
+
+      lastSavedPayloadRef.current = serializedSnapshot;
+      hasUnsavedLocalEditsRef.current = false;
+      deletedEntryIdsRef.current.clear();
+
+      if (Array.isArray(json.report?.entries)) {
+        const returnedEntries: ConvertexReportItem[] = json.report.entries.map((e: any, idx: number) =>
+          calculateConvertexRow({
+            ...e,
+            quality: e.quality || e.partyName || "",
+            partyName: e.quality || e.partyName || "",
+            sequence: idx + 1,
+          })
+        );
+        setEntries((prev) => {
+          const reconciled = reconcileServerConvertexReportEntries({
+            localEntries: prev,
+            incomingEntries: returnedEntries,
+            focusedCell: activeFocusedCellRef.current,
+            hasUnsavedLocalEdits: hasUnsavedLocalEditsRef.current,
+            deletedEntryIds: deletedEntryIdsRef.current,
+          });
+          while (reconciled.length < 5) {
+            reconciled.push(createEmptyConvertexRow(reconciled.length + 1));
+          }
+          return reconciled;
+        });
+      }
+
+      broadcastSyncRef.current?.({
+        action: current.status === "SUBMITTED" ? "SUBMIT" : "SAVE",
+        date: current.date,
+        shift: current.shiftName,
+      });
+
+      return "saved";
+    },
+  });
+
+  const autoSaveResetRef = useRef(autoSave.reset);
+  autoSaveResetRef.current = autoSave.reset;
+
   // Fetch report data for Date, Shift, and Machine
-  const fetchReportData = useCallback(async () => {
-    setLoading(true);
-    isInitialLoadRef.current = true;
-    isDirtyRef.current = false;
-    setAutoSaveError(null);
+  const fetchReportData = useCallback(async (silent: boolean = false) => {
+    if (!silent) {
+      setLoading(true);
+      autoSaveResetRef.current?.(null);
+    }
 
     try {
       const res = await fetch(
         `/api/production/convertex/reports?date=${date}&shiftName=${encodeURIComponent(
           shiftName
-        )}&machineNo=${encodeURIComponent(machineNo)}&_t=${Date.now()}`
+        )}&machineNo=${encodeURIComponent(machineNo)}&_t=${Date.now()}`,
+        { cache: "no-store" }
       );
       const json = await res.json();
 
       if (json.success && json.report) {
         const rep = json.report;
-        setStatus(rep.status || "DRAFT");
-        setOperatorName(rep.operatorName || "");
-        setSupervisorName(rep.supervisorName || "");
-        setCompanyName(rep.companyName || "FLEXICOM INDUSTRIES PVT. LIMITED, KATHUA");
-        setUnitName(rep.unitName || "Unit-1");
-        setRemarks(rep.remarks || "");
+        if (!hasUnsavedLocalEditsRef.current) {
+          setStatus(rep.status || "DRAFT");
+          setOperatorName(rep.operatorName || "");
+          setSupervisorName(rep.supervisorName || "");
+          setCompanyName(rep.companyName || "FLEXICOM INDUSTRIES PVT. LIMITED, KATHUA");
+          setUnitName(rep.unitName || "Unit-1");
+          setRemarks(rep.remarks || "");
+        }
 
         const incomingEntries: ConvertexReportItem[] =
           Array.isArray(rep.entries) && rep.entries.length > 0
@@ -246,7 +373,9 @@ export function ConvertexDailyReportClient() {
           return reconciled;
         });
 
-        setLastSavedAt(format(new Date(rep.updatedAt || Date.now()), "hh:mm a"));
+        if (!hasUnsavedLocalEditsRef.current && rep.updatedAt) {
+          autoSaveResetRef.current?.(new Date(rep.updatedAt));
+        }
       } else {
         // No report exists for this shift
         if (!hasUnsavedLocalEditsRef.current) {
@@ -259,21 +388,21 @@ export function ConvertexDailyReportClient() {
             createEmptyConvertexRow(4),
             createEmptyConvertexRow(5),
           ]);
-          setLastSavedAt(null);
+          lastSavedPayloadRef.current = "";
+          autoSaveResetRef.current?.(null);
         }
       }
     } catch (err: any) {
-      toast.error(err.message || "Failed to load Convertex production report");
+      if (!silent) {
+        toast.error(err.message || "Failed to load Convertex production report");
+      }
     } finally {
-      setLoading(false);
-      setTimeout(() => {
-        isInitialLoadRef.current = false;
-      }, 400);
+      if (!silent) setLoading(false);
     }
   }, [date, shiftName, machineNo]);
 
   useEffect(() => {
-    fetchReportData();
+    fetchReportData(false);
   }, [fetchReportData]);
 
   const realtime = useProductionRealtime({
@@ -283,21 +412,25 @@ export function ConvertexDailyReportClient() {
     shift: shiftName,
     onSync: (event?: { clientId?: string | null }) => {
       // Echo suppression: Ignore notifications originating from this client session
-      if (event?.clientId && event.clientId === realtime.clientId) return;
+      if (event?.clientId && event.clientId === realtimeClientIdRef.current) return;
       if (Date.now() - lastUserEditTimeRef.current < 2500 && activeFocusedCellRef.current) return;
-      fetchReportData();
+      fetchReportData(true);
     },
   });
+
+  realtimeClientIdRef.current = realtime.clientId;
+  broadcastSyncRef.current = realtime.broadcastSync;
+  markLocalEditRef.current = realtime.markLocalEdit;
 
   // Catch-up upon tab wake-up (e.g., user returns after lock or tab switch)
   useEffect(() => {
     const handleVisibilityCatchup = () => {
       if (document.visibilityState === "visible") {
-        fetchReportData();
+        fetchReportData(true);
       }
     };
     const handleFocusCatchup = () => {
-      fetchReportData();
+      fetchReportData(true);
     };
 
     document.addEventListener("visibilitychange", handleVisibilityCatchup);
@@ -309,63 +442,25 @@ export function ConvertexDailyReportClient() {
     };
   }, [fetchReportData]);
 
-  // Helper to determine if a row has any user entered data
-  const hasRowData = useCallback((e: ConvertexReportItem) => {
-    return Boolean(
-      (e.companyName && e.companyName.trim()) ||
-      (e.unitName && e.unitName.trim()) ||
-      (e.rollNumber && e.rollNumber.trim()) ||
-      (e.quality && e.quality.trim()) ||
-      (e.partyName && e.partyName.trim()) ||
-      (e.grade && e.grade.trim()) ||
-      (e.loomNumber && e.loomNumber.trim()) ||
-      Number(e.productionPcs) > 0 ||
-      Number(e.productionKg) > 0 ||
-      Number(e.coverPatchOs) > 0 ||
-      Number(e.coverPatchDs) > 0 ||
-      Number(e.valvePatch) > 0 ||
-      Number(e.rollMtr) > 0 ||
-      Number(e.netWeight) > 0 ||
-      Number(e.openingMeterReading) > 0 ||
-      Number(e.closingMeterReading) > 0 ||
-      (e.remarks && e.remarks.trim())
-    );
-  }, []);
-
-  // Save handler (manual submit or silent auto-save)
+  // Explicit submit handler
   const executeSave = useCallback(
-    async (targetStatus?: "DRAFT" | "SUBMITTED" | "APPROVED", silent = false) => {
+    async (targetStatus: "SUBMITTED" = "SUBMITTED") => {
       const current = latestDataRef.current;
       if (!current.date || !current.shiftName) return;
 
       const filledEntries = current.entries.filter(hasRowData);
-
-      const hasAnyData =
-        filledEntries.length > 0 ||
-        Boolean(current.operatorName.trim()) ||
-        Boolean(current.supervisorName.trim()) ||
-        Boolean(current.remarks.trim());
-
-      if (!hasAnyData && (!targetStatus || targetStatus === "DRAFT")) return;
-
-      // When submitting for final approval, require at least 1 entry with a valid Roll Number
-      if (targetStatus === "SUBMITTED") {
-        if (filledEntries.length === 0) {
-          toast.error("Please add at least one entry before submitting for approval");
-          return;
-        }
-        const hasMissingRolls = filledEntries.some((e) => !e.rollNumber?.trim());
-        if (hasMissingRolls) {
-          toast.error("All production entries must have a valid Roll Number before submission");
-          return;
-        }
+      if (filledEntries.length === 0) {
+        toast.error("Please add at least one entry before submitting for approval");
+        return;
+      }
+      const hasMissingRolls = filledEntries.some((e) => !e.rollNumber?.trim());
+      if (hasMissingRolls) {
+        toast.error("All production entries must have a valid Roll Number before submission");
+        return;
       }
 
-      if (!silent) setSaving(true);
-      else setIsAutoSaving(true);
-      setAutoSaveError(null);
-
-      const newStatus = targetStatus || current.status;
+      autoSave.cancel();
+      setSaving(true);
       const currentTotals = computeConvertexTotals(current.entries);
 
       try {
@@ -377,9 +472,9 @@ export function ConvertexDailyReportClient() {
           unitName: current.unitName,
           operatorName: current.operatorName.trim() || undefined,
           supervisorName: current.supervisorName.trim() || undefined,
-          status: newStatus,
+          status: targetStatus,
           remarks: current.remarks.trim() || undefined,
-          clientId: realtime.clientId,
+          clientId: realtimeClientIdRef.current,
           deletedEntryIds: Array.from(deletedEntryIdsRef.current),
           totalRolls: currentTotals.totalRolls,
           totalRollMtr: currentTotals.totalRollMtr,
@@ -400,57 +495,67 @@ export function ConvertexDailyReportClient() {
           body: JSON.stringify(payload),
         });
 
-        if (!res.ok) {
-          const err = await res.json();
-          throw new Error(err.error || "Failed to save Convertex report");
+        const json = await res.json();
+        if (!res.ok || !json.success) {
+          throw new Error(json?.error || "Failed to save Convertex report");
         }
 
-        lastSavedPayloadRef.current = serializeConvertexReportPayload(current, filledEntries);
+        lastSavedPayloadRef.current = serializeConvertexReportPayload(
+          { ...current, status: targetStatus },
+          filledEntries
+        );
         hasUnsavedLocalEditsRef.current = false;
         deletedEntryIdsRef.current.clear();
-        setStatus(newStatus);
-        setLastSavedAt(format(new Date(), "hh:mm:ss a"));
-        isDirtyRef.current = false;
+        setStatus(targetStatus);
+        autoSave.reset(new Date());
 
-        realtime.broadcastSync({
-          action: newStatus === "SUBMITTED" ? "SUBMIT" : "SAVE",
+        if (Array.isArray(json.report?.entries)) {
+          const returnedEntries: ConvertexReportItem[] = json.report.entries.map((e: any, idx: number) =>
+            calculateConvertexRow({
+              ...e,
+              quality: e.quality || e.partyName || "",
+              partyName: e.quality || e.partyName || "",
+              sequence: idx + 1,
+            })
+          );
+          setEntries((prev) => {
+            const reconciled = reconcileServerConvertexReportEntries({
+              localEntries: prev,
+              incomingEntries: returnedEntries,
+              focusedCell: activeFocusedCellRef.current,
+              hasUnsavedLocalEdits: false,
+              deletedEntryIds: deletedEntryIdsRef.current,
+            });
+            while (reconciled.length < 5) {
+              reconciled.push(createEmptyConvertexRow(reconciled.length + 1));
+            }
+            return reconciled;
+          });
+        }
+
+        broadcastSyncRef.current?.({
+          action: "SUBMIT",
           date: current.date,
           shift: current.shiftName,
         });
 
-        if (!silent) {
-          toast.success(
-            newStatus === "SUBMITTED"
-              ? "Convertex production report submitted successfully!"
-              : "Convertex report saved successfully"
-          );
-        }
+        toast.success("Convertex production report submitted successfully!");
       } catch (err: any) {
         console.error("Convertex save error:", err);
-        setAutoSaveError(err.message || "Auto-save failed");
-        if (!silent) toast.error(err.message || "Failed to save Convertex report");
+        toast.error(err.message || "Failed to save Convertex report");
       } finally {
         setSaving(false);
-        setIsAutoSaving(false);
       }
     },
-    [hasRowData, realtime]
+    [hasRowData, autoSave.cancel, autoSave.reset]
   );
 
-  const triggerAutoSave = useCallback(() => {
-    if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
-    autoSaveTimerRef.current = setTimeout(() => {
-      executeSave("DRAFT", true);
-    }, 1500);
-  }, [executeSave]);
-
   const markDirtyAndTriggerAutoSave = useCallback(() => {
-    isDirtyRef.current = true;
     hasUnsavedLocalEditsRef.current = true;
     lastUserEditTimeRef.current = Date.now();
-    realtime.markLocalEdit();
-    triggerAutoSave();
-  }, [realtime, triggerAutoSave]);
+    markLocalEditRef.current?.();
+    autoSave.markDirtyAndSchedule();
+  }, [autoSave.markDirtyAndSchedule]);
 
   // Handle cell edits with live recalculation and dirty flagging
   const handleCellChange = useCallback(
@@ -557,35 +662,6 @@ export function ConvertexDailyReportClient() {
   // Compute live totals
   const totals = useMemo(() => computeConvertexTotals(entries), [entries]);
 
-  // Auto-save effect for header fields (operator, supervisor, remarks)
-  useEffect(() => {
-    if (isInitialLoadRef.current || loading) return;
-    if (!isDirtyRef.current) return;
-
-    if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
-
-    autoSaveTimerRef.current = setTimeout(() => {
-      if (isDirtyRef.current) {
-        executeSave("DRAFT", true);
-      }
-    }, 1500);
-
-    return () => {
-      if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
-    };
-  }, [remarks, operatorName, supervisorName, loading, executeSave]);
-
-  // Flush unsaved changes on tab blur or beforeunload
-  useEffect(() => {
-    const handleBeforeUnload = () => {
-      if (isDirtyRef.current) {
-        executeSave("DRAFT", true);
-      }
-    };
-    window.addEventListener("beforeunload", handleBeforeUnload);
-    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
-  }, [executeSave]);
-
   const reportDataForPrint: ConvertexDailyReportData = useMemo(() => {
     return {
       date,
@@ -648,16 +724,17 @@ export function ConvertexDailyReportClient() {
                 isSelfUpdate={realtime.isSelfUpdate}
               />
               <AutoSaveStatusPill
-                autoSaving={isAutoSaving}
-                lastAutoSavedAt={lastSavedAt}
-                saveError={autoSaveError}
+                autoSaving={autoSave.isAutoSaving}
+                lastAutoSavedAt={autoSave.lastAutoSavedAt}
+                saveError={autoSave.autoSaveError}
+                onRetry={() => void autoSave.flush()}
                 savedPrefix="All saved"
               />
             </div>
 
             <div className="flex items-center justify-end gap-2 whitespace-nowrap shrink-0">
               <button
-                onClick={() => fetchReportData()}
+                onClick={() => fetchReportData(false)}
                 disabled={loading}
                 className="p-2 border border-slate-200 rounded-lg hover:bg-slate-50 text-slate-600 transition-colors"
                 title="Refresh sheet"
@@ -706,7 +783,9 @@ export function ConvertexDailyReportClient() {
               type="date"
               value={date}
               onChange={(e) => {
-                isDirtyRef.current = false;
+                void autoSave.flush({ keepalive: true });
+                hasUnsavedLocalEditsRef.current = false;
+                deletedEntryIdsRef.current.clear();
                 setDate(e.target.value);
               }}
               className="w-full px-3 py-1.5 text-sm border border-slate-200 rounded-md focus:ring-2 focus:ring-primary/20 focus:border-primary font-medium"
@@ -720,7 +799,9 @@ export function ConvertexDailyReportClient() {
             <UniversalShiftSelector
               value={shiftName}
               onChange={(val) => {
-                isDirtyRef.current = false;
+                void autoSave.flush({ keepalive: true });
+                hasUnsavedLocalEditsRef.current = false;
+                deletedEntryIdsRef.current.clear();
                 setShiftName(val);
               }}
               mode="byName"
@@ -736,7 +817,9 @@ export function ConvertexDailyReportClient() {
             <select
               value={machineNo}
               onChange={(e) => {
-                isDirtyRef.current = false;
+                void autoSave.flush({ keepalive: true });
+                hasUnsavedLocalEditsRef.current = false;
+                deletedEntryIdsRef.current.clear();
                 setMachineNo(e.target.value);
               }}
               className="w-full px-3 py-1.5 text-sm border border-slate-200 rounded-md focus:ring-2 focus:ring-primary/20 focus:border-primary bg-white font-medium"
@@ -756,8 +839,8 @@ export function ConvertexDailyReportClient() {
               section="CONVERTEX"
               value={operatorName}
               onChange={(name) => {
-                isDirtyRef.current = true;
                 setOperatorName(name);
+                markDirtyAndTriggerAutoSave();
               }}
               placeholder="Select operator..."
             />
@@ -771,8 +854,8 @@ export function ConvertexDailyReportClient() {
               type="supervisor"
               value={supervisorName}
               onChange={(name) => {
-                isDirtyRef.current = true;
                 setSupervisorName(name);
+                markDirtyAndTriggerAutoSave();
               }}
               placeholder="Select supervisor..."
             />
@@ -1693,8 +1776,8 @@ export function ConvertexDailyReportClient() {
           rows={2}
           value={remarks}
           onChange={(e) => {
-            isDirtyRef.current = true;
             setRemarks(e.target.value);
+            markDirtyAndTriggerAutoSave();
           }}
           placeholder="Record downtime reasons, machine maintenance, quality checks, roll defects..."
           className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:ring-2 focus:ring-primary/20 focus:border-primary resize-none"

@@ -28,6 +28,7 @@ const LaminationReportPrintModal = dynamic(
 );
 import { exportLaminationReportExcel } from "@/lib/lamination/lamination-report-export";
 import { useProductionRealtime } from "@/hooks/useProductionRealtime";
+import { useDebouncedAutoSave } from "@/hooks/useDebouncedAutoSave";
 import { RealtimeSyncBadge } from "@/components/production/RealtimeSyncBadge";
 import { AutoSaveStatusPill } from "@/components/production/AutoSaveStatusPill";
 import { Button } from "@/components/ui/button";
@@ -36,7 +37,6 @@ import { Badge } from "@/components/ui/badge";
 import {
   Printer,
   FileSpreadsheet,
-  Save,
   Plus,
   Trash2,
   Layers,
@@ -78,15 +78,35 @@ export function LaminationReportClient() {
   );
   const [loading, setLoading] = useState<boolean>(false);
   const [saving, setSaving] = useState<boolean>(false);
-  const [isAutoSaving, setIsAutoSaving] = useState<boolean>(false);
-  const [lastAutoSavedAt, setLastAutoSavedAt] = useState<Date | null>(null);
 
   // Google Docs Concurrent Sync & Typing Isolation Refs
   const lastSavedPayloadRef = useRef<string>("");
   const hasUnsavedLocalEditsRef = useRef<boolean>(false);
   const activeFocusedCellRef = useRef<FocusedLaminationCell | null>(null);
   const deletedEntryIdsRef = useRef<Set<string>>(new Set());
-  const autoSaveTimerRef = useRef<NodeJS.Timeout | null>(null);
+
+  const latestDataRef = useRef({
+    reportId,
+    date,
+    shiftName,
+    operatorName,
+    helperCount,
+    supervisorName,
+    status,
+    remarks,
+    entries,
+  });
+  latestDataRef.current = {
+    reportId,
+    date,
+    shiftName,
+    operatorName,
+    helperCount,
+    supervisorName,
+    status,
+    remarks,
+    entries,
+  };
 
   const [, setFocusedCellState] = useState<FocusedLaminationCell | null>(null);
 
@@ -160,21 +180,24 @@ export function LaminationReportClient() {
   }, [isFullscreen]);
 
   // Fetch report for Date and Shift with non-destructive 3-way reconciliation
-  const fetchReport = useCallback(async (targetDate: string, targetShift: string) => {
-    setLoading(true);
+  const fetchReport = useCallback(async (targetDate: string, targetShift: string, silent: boolean = false) => {
+    if (!silent) setLoading(true);
     try {
       const res = await fetch(
-        `/api/production/lamination/reports?date=${targetDate}&shiftName=${encodeURIComponent(targetShift)}&_t=${Date.now()}`
+        `/api/production/lamination/reports?date=${targetDate}&shiftName=${encodeURIComponent(targetShift)}&_t=${Date.now()}`,
+        { cache: "no-store" }
       );
       const json = await res.json();
       if (json.success && json.report) {
         const r = json.report;
         setReportId(r.id);
-        setOperatorName(r.operatorName || "");
-        setHelperCount(r.helperCount ?? 3);
-        setSupervisorName(r.supervisorName || "");
-        setStatus(r.status || "DRAFT");
-        setRemarks(r.remarks || "");
+        if (!hasUnsavedLocalEditsRef.current) {
+          setOperatorName(r.operatorName || "");
+          setHelperCount(r.helperCount ?? 3);
+          setSupervisorName(r.supervisorName || "");
+          setStatus(r.status || "DRAFT");
+          setRemarks(r.remarks || "");
+        }
 
         const incomingEntries = (r.entries || []).map((e: Partial<LaminationProductionEntryData>, idx: number) =>
           calculateLaminationEntry({ ...e, sequence: idx + 1 })
@@ -193,10 +216,12 @@ export function LaminationReportClient() {
             hasUnsavedLocalEdits: hasUnsavedLocalEditsRef.current,
             deletedEntryIds: deletedEntryIdsRef.current,
           });
-          lastSavedPayloadRef.current = serializeLaminationReportPayload(r, incomingEntries);
+          if (!hasUnsavedLocalEditsRef.current) {
+            lastSavedPayloadRef.current = serializeLaminationReportPayload(r, incomingEntries);
+          }
           return ensureStarterLaminationRows(reconciled);
         });
-      } else {
+      } else if (!hasUnsavedLocalEditsRef.current) {
         // Reset to clean starter rows without creating empty DB rows
         setReportId(undefined);
         setStatus("DRAFT");
@@ -205,9 +230,9 @@ export function LaminationReportClient() {
       }
     } catch (err) {
       console.error("Failed to load report:", err);
-      toast.error("Failed to load report data");
+      if (!silent) toast.error("Failed to load report data");
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, []);
 
@@ -245,16 +270,16 @@ export function LaminationReportClient() {
       // Echo suppression: prevent self-echo circular loops
       if (event?.clientId === realtime.clientId) return;
       if (date && shiftName) {
-        fetchReport(date, shiftName);
+        fetchReport(date, shiftName, true);
       }
     },
   });
 
-  // Tab switch / sleep wake-up listeners to pull latest edits immediately upon return
+  // Tab switch / sleep wake-up listeners to pull latest edits silently upon return
   useEffect(() => {
     const handleVisibilityOrFocus = () => {
       if (document.visibilityState === "visible" && date && shiftName) {
-        fetchReport(date, shiftName);
+        fetchReport(date, shiftName, true);
       }
     };
 
@@ -272,79 +297,102 @@ export function LaminationReportClient() {
     [entries]
   );
 
-  // Debounced auto-save handler (1500ms) with zero-loop echo broadcast (ignores untouched blank starter rows)
-  const triggerAutoSave = useCallback(
-    (currentEntries: LaminationProductionEntryData[], currentStatus: "DRAFT" | "SUBMITTED" | "APPROVED" = status) => {
-      const cleanEntries = currentEntries.filter(isLaminationEntryPopulated);
-      if (!date || !shiftName || (cleanEntries.length === 0 && deletedEntryIdsRef.current.size === 0)) return;
-      if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
+  const realtimeClientIdRef = useRef(realtime.clientId);
+  realtimeClientIdRef.current = realtime.clientId;
+  const broadcastSyncRef = useRef(realtime.broadcastSync);
+  broadcastSyncRef.current = realtime.broadcastSync;
+  const markLocalEditRef = useRef(realtime.markLocalEdit);
+  markLocalEditRef.current = realtime.markLocalEdit;
 
-      autoSaveTimerRef.current = setTimeout(async () => {
-        const payloadString = serializeLaminationReportPayload(
-          {
-            date,
-            shiftName,
-            operatorName,
-            operatorId: undefined,
-            helperCount: Number(helperCount) || 0,
-            supervisorName,
-            status: currentStatus,
-            remarks,
-          },
-          cleanEntries,
-          Array.from(deletedEntryIdsRef.current)
+  const autoSave = useDebouncedAutoSave({
+    delayMs: 1500,
+    onSave: async ({ keepalive }) => {
+      const current = latestDataRef.current;
+      const cleanEntries = current.entries.filter(isLaminationEntryPopulated);
+      const hasHeaderData = Boolean(
+        current.operatorName.trim() || current.supervisorName.trim() || current.remarks.trim()
+      );
+      if (
+        !current.date ||
+        !current.shiftName ||
+        (cleanEntries.length === 0 && deletedEntryIdsRef.current.size === 0 && !hasHeaderData)
+      ) {
+        return "skipped";
+      }
+
+      const payloadString = serializeLaminationReportPayload(
+        {
+          date: current.date,
+          shiftName: current.shiftName,
+          operatorName: current.operatorName,
+          operatorId: undefined,
+          helperCount: Number(current.helperCount) || 0,
+          supervisorName: current.supervisorName,
+          status: current.status,
+          remarks: current.remarks,
+        },
+        cleanEntries,
+        Array.from(deletedEntryIdsRef.current)
+      );
+
+      if (payloadString === lastSavedPayloadRef.current) {
+        hasUnsavedLocalEditsRef.current = false;
+        return "skipped";
+      }
+
+      const payload = JSON.parse(payloadString);
+      const bodyStr = JSON.stringify({
+        ...payload,
+        clientId: realtimeClientIdRef.current,
+      });
+
+      const res = await fetch("/api/production/lamination/reports", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: bodyStr,
+        keepalive: keepalive && bodyStr.length <= 60000,
+      });
+
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        throw new Error(json?.error || `Auto-save failed (HTTP ${res.status})`);
+      }
+
+      lastSavedPayloadRef.current = payloadString;
+      hasUnsavedLocalEditsRef.current = false;
+      deletedEntryIdsRef.current.clear();
+      if (json.report?.id) setReportId(json.report.id);
+      if (Array.isArray(json.report?.entries)) {
+        setEntries((prev) =>
+          ensureStarterLaminationRows(
+            reconcileServerLaminationReportEntries({
+              localEntries: prev.filter(isLaminationEntryPopulated),
+              incomingEntries: json.report.entries,
+              focusedCell: activeFocusedCellRef.current,
+              hasUnsavedLocalEdits: hasUnsavedLocalEditsRef.current,
+              deletedEntryIds: deletedEntryIdsRef.current,
+            })
+          )
         );
-
-        if (payloadString === lastSavedPayloadRef.current) {
-          hasUnsavedLocalEditsRef.current = false;
-          return;
-        }
-
-        setIsAutoSaving(true);
-        try {
-          const payload = JSON.parse(payloadString);
-          const res = await fetch("/api/production/lamination/reports", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              ...payload,
-              clientId: realtime.clientId,
-            }),
-          });
-          const json = await res.json();
-          if (res.ok && json.success) {
-            lastSavedPayloadRef.current = payloadString;
-            hasUnsavedLocalEditsRef.current = false;
-            setLastAutoSavedAt(new Date());
-            if (json.report?.id) setReportId(json.report.id);
-            if (Array.isArray(json.report?.entries)) {
-              setEntries((prev) =>
-                ensureStarterLaminationRows(
-                  reconcileServerLaminationReportEntries({
-                    localEntries: prev.filter(isLaminationEntryPopulated),
-                    incomingEntries: json.report.entries,
-                    focusedCell: activeFocusedCellRef.current,
-                    hasUnsavedLocalEdits: hasUnsavedLocalEditsRef.current,
-                    deletedEntryIds: deletedEntryIdsRef.current,
-                  })
-                )
-              );
-            }
-            realtime.broadcastSync({
-              action: currentStatus === "SUBMITTED" ? "SUBMIT" : "SAVE",
-              date,
-              shift: shiftName,
-            });
-          }
-        } catch (err) {
-          console.error("Auto-save failed:", err);
-        } finally {
-          setIsAutoSaving(false);
-        }
-      }, 1500);
+      }
+      broadcastSyncRef.current?.({
+        action: current.status === "SUBMITTED" ? "SUBMIT" : "SAVE",
+        date: current.date,
+        shift: current.shiftName,
+      });
+      return "saved";
     },
-    [date, shiftName, operatorName, helperCount, supervisorName, status, remarks, realtime]
-  );
+  });
+
+  const isAutoSaving = autoSave.isAutoSaving;
+  const lastAutoSavedAt = autoSave.lastAutoSavedAt;
+
+  // Trigger debounced auto-save after state commits (never from inside setState updaters)
+  const triggerAutoSave = useCallback(() => {
+    hasUnsavedLocalEditsRef.current = true;
+    markLocalEditRef.current?.();
+    autoSave.markDirtyAndSchedule();
+  }, [autoSave.markDirtyAndSchedule]);
 
   // Combined set of master qualities + any dynamically entered in active sheet
   const allQualities = useMemo(() => {
@@ -369,7 +417,6 @@ export function LaminationReportClient() {
     field: keyof LaminationProductionEntryData,
     value: LaminationProductionEntryData[keyof LaminationProductionEntryData]
   ) => {
-    hasUnsavedLocalEditsRef.current = true;
     setEntries((prev) => {
       const next = [...prev];
       const updated = {
@@ -377,29 +424,31 @@ export function LaminationReportClient() {
         [field]: value,
       };
       next[index] = calculateLaminationEntry(updated);
-      triggerAutoSave(next);
       return next;
     });
+    triggerAutoSave();
   };
 
   // Remove row
   const handleDeleteRow = (index: number) => {
-    hasUnsavedLocalEditsRef.current = true;
+    let shouldTriggerSave = false;
     setEntries((prev) => {
       const target = prev[index];
       if (target?.id) {
         deletedEntryIdsRef.current.add(target.id);
       }
+      if (isLaminationEntryPopulated(target)) {
+        shouldTriggerSave = true;
+      }
       const next = prev.filter((_, i) => i !== index);
-      const resequenced = ensureStarterLaminationRows(
+      return ensureStarterLaminationRows(
         next,
         next.length === 0 ? DEFAULT_LAMINATION_STARTER_ROWS : 0
       );
-      if (isLaminationEntryPopulated(target)) {
-        triggerAutoSave(resequenced);
-      }
-      return resequenced;
     });
+    if (shouldTriggerSave) {
+      triggerAutoSave();
+    }
   };
 
   // Add blank manual row (fills first blank starter slot or appends)
@@ -460,13 +509,13 @@ export function LaminationReportClient() {
           rollNumber,
         });
       }
-      triggerAutoSave(next);
       return next;
     });
+    triggerAutoSave();
   };
 
-  // Save report
-  const handleSaveReport = async (newStatus: "DRAFT" | "SUBMITTED" = "DRAFT") => {
+  // Submit report
+  const handleSaveReport = async (newStatus: "SUBMITTED" = "SUBMITTED") => {
     if (!date || !shiftName) {
       toast.error("Please select Date and Shift");
       return;
@@ -477,7 +526,7 @@ export function LaminationReportClient() {
       return;
     }
 
-    if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
+    autoSave.cancel();
     setSaving(true);
     try {
       const payload: LaminationProductionReportData & { deletedEntryIds: string[]; clientId: string } = {
@@ -516,18 +565,19 @@ export function LaminationReportClient() {
       setStatus(newStatus);
       hasUnsavedLocalEditsRef.current = false;
       deletedEntryIdsRef.current.clear();
-      setLastAutoSavedAt(new Date());
+      lastSavedPayloadRef.current = serializeLaminationReportPayload(
+        { date, shiftName, operatorName, helperCount: Number(helperCount) || 0, supervisorName, status: newStatus, remarks },
+        populatedEntries,
+        []
+      );
+      autoSave.reset(new Date());
       realtime.broadcastSync({
-        action: newStatus === "SUBMITTED" ? "SUBMIT" : "SAVE",
+        action: "SUBMIT",
         date,
         shift: shiftName,
       });
 
-      toast.success(
-        newStatus === "SUBMITTED"
-          ? "Lamination Production Report submitted successfully"
-          : "Lamination Production Report draft saved successfully"
-      );
+      toast.success("Lamination Production Report submitted successfully");
     } catch (err) {
       console.error(err);
       toast.error(err instanceof Error ? err.message : "Failed to save report");
@@ -615,6 +665,8 @@ export function LaminationReportClient() {
               <AutoSaveStatusPill
                 autoSaving={isAutoSaving}
                 lastAutoSavedAt={lastAutoSavedAt}
+                saveError={autoSave.autoSaveError}
+                onRetry={() => void autoSave.flush()}
               />
             </div>
 
@@ -639,17 +691,6 @@ export function LaminationReportClient() {
               >
                 <Printer className="h-4 w-4 mr-1.5 text-sky-600" />
                 Print Report
-              </Button>
-
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => handleSaveReport("DRAFT")}
-                disabled={saving || populatedEntries.length === 0}
-                className="h-9 text-xs border-slate-200 hover:bg-slate-50"
-              >
-                {saving ? <Loader2 className="h-4 w-4 mr-1.5 animate-spin" /> : <Save className="h-4 w-4 mr-1.5" />}
-                Save Draft
               </Button>
 
               <Button
@@ -681,7 +722,10 @@ export function LaminationReportClient() {
               <Input
                 type="date"
                 value={date}
-                onChange={(e) => setDate(e.target.value)}
+                onChange={(e) => {
+                  void autoSave.flush({ keepalive: true });
+                  setDate(e.target.value);
+                }}
                 className="h-9 text-xs"
               />
             </div>
@@ -690,7 +734,10 @@ export function LaminationReportClient() {
             <div>
               <UniversalShiftSelector
                 value={shiftName}
-                onChange={(val) => setShiftName(val)}
+                onChange={(val) => {
+                  void autoSave.flush({ keepalive: true });
+                  setShiftName(val);
+                }}
                 mode="byName"
                 label="Shift"
               />
@@ -706,7 +753,10 @@ export function LaminationReportClient() {
                 type="operator"
                 section="LAMINATION"
                 value={operatorName}
-                onChange={(name) => setOperatorName(name)}
+                onChange={(name) => {
+                  setOperatorName(name);
+                  triggerAutoSave();
+                }}
                 placeholder="Select operator..."
                 inputClassName="h-9"
               />
@@ -723,7 +773,10 @@ export function LaminationReportClient() {
                 min="0"
                 placeholder=""
                 value={helperCount || ""}
-                onChange={(e) => setHelperCount(Number(e.target.value) || 0)}
+                onChange={(e) => {
+                  setHelperCount(Number(e.target.value) || 0);
+                  triggerAutoSave();
+                }}
                 className="h-9 text-xs"
               />
             </div>
@@ -737,7 +790,10 @@ export function LaminationReportClient() {
               <UniversalPersonnelInput
                 type="supervisor"
                 value={supervisorName}
-                onChange={(name) => setSupervisorName(name)}
+                onChange={(name) => {
+                  setSupervisorName(name);
+                  triggerAutoSave();
+                }}
                 placeholder="Select supervisor..."
                 inputClassName="h-9"
               />
@@ -1183,14 +1239,20 @@ export function LaminationReportClient() {
               <Input
                 type="date"
                 value={date}
-                onChange={(e) => setDate(e.target.value)}
+                onChange={(e) => {
+                  void autoSave.flush({ keepalive: true });
+                  setDate(e.target.value);
+                }}
                 className="h-8 text-xs font-mono bg-slate-50 border-slate-200"
               />
             </div>
             <div>
               <UniversalShiftSelector
                 value={shiftName}
-                onChange={(val) => setShiftName(val)}
+                onChange={(val) => {
+                  void autoSave.flush({ keepalive: true });
+                  setShiftName(val);
+                }}
                 mode="byName"
                 label="Shift"
               />
@@ -1206,7 +1268,10 @@ export function LaminationReportClient() {
                 type="operator"
                 section="LAMINATION"
                 value={operatorName}
-                onChange={(name) => setOperatorName(name)}
+                onChange={(name) => {
+                  setOperatorName(name);
+                  triggerAutoSave();
+                }}
                 placeholder="Operator"
                 inputClassName="h-7 text-[11px]"
               />
@@ -1219,7 +1284,10 @@ export function LaminationReportClient() {
               <UniversalPersonnelInput
                 type="supervisor"
                 value={supervisorName}
-                onChange={(name) => setSupervisorName(name)}
+                onChange={(name) => {
+                  setSupervisorName(name);
+                  triggerAutoSave();
+                }}
                 placeholder="Supervisor"
                 inputClassName="h-7 text-[11px]"
               />
@@ -1234,7 +1302,10 @@ export function LaminationReportClient() {
                 min="0"
                 placeholder=""
                 value={helperCount || ""}
-                onChange={(e) => setHelperCount(Number(e.target.value) || 0)}
+                onChange={(e) => {
+                  setHelperCount(Number(e.target.value) || 0);
+                  triggerAutoSave();
+                }}
                 className="h-7 text-xs bg-slate-50 border-slate-200 font-mono"
               />
             </div>
