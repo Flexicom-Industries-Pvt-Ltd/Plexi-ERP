@@ -7,6 +7,7 @@ import {
   generatePunchLogsExcel,
   convertToCsv,
 } from "@/lib/hr/attendance-export";
+import { formatIstTime, getIstDateKey, getIstDayBounds } from "@/lib/hr/ist-time";
 
 export const dynamic = "force-dynamic";
 
@@ -20,15 +21,14 @@ export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
   const type = searchParams.get("type") || "attendance"; // "attendance" or "punches"
   const format = searchParams.get("format") || "xlsx"; // "xlsx" or "csv"
-  const dateStr = searchParams.get("date") || new Date().toISOString().split("T")[0];
+  const dateStr = searchParams.get("date") || getIstDateKey();
 
   try {
-    const targetDate = new Date(dateStr);
-    targetDate.setHours(0, 0, 0, 0);
+    const { dbDate, istStartUtc, istEndUtc } = getIstDayBounds(dateStr);
 
     if (type === "attendance") {
       const records = await db.dailyAttendance.findMany({
-        where: { date: targetDate },
+        where: { date: dbDate },
         orderBy: [{ department: "asc" }, { employeeName: "asc" }],
       });
 
@@ -37,8 +37,8 @@ export async function GET(request: NextRequest) {
         employeeName: r.employeeName,
         department: r.department,
         shiftName: r.shiftName || "DAY",
-        firstIn: r.firstIn ? new Date(r.firstIn).toLocaleTimeString("en-IN") : undefined,
-        lastOut: r.lastOut ? new Date(r.lastOut).toLocaleTimeString("en-IN") : undefined,
+        firstIn: r.firstIn ? formatIstTime(r.firstIn) : undefined,
+        lastOut: r.lastOut ? formatIstTime(r.lastOut) : undefined,
         workHours: r.workHours,
         overtimeHours: r.overtimeHours,
         status: r.status,
@@ -70,8 +70,8 @@ export async function GET(request: NextRequest) {
       const punches = await db.attendancePunch.findMany({
         where: {
           punchTime: {
-            gte: targetDate,
-            lte: new Date(targetDate.getTime() + 86400000 - 1),
+            gte: istStartUtc,
+            lte: istEndUtc,
           },
         },
         orderBy: { punchTime: "desc" },
@@ -81,7 +81,7 @@ export async function GET(request: NextRequest) {
         id: p.id,
         employeeCode: p.employeeCode,
         employeeName: p.employeeName || undefined,
-        punchTime: new Date(p.punchTime).toLocaleString("en-IN"),
+        punchTime: new Date(p.punchTime).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }),
         direction: p.direction,
         verifyMode: p.verifyMode || "Face",
         deviceName: p.deviceName || "IKOLAHA FACTORY",
