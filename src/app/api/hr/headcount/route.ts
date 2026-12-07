@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { requireApiAuth } from "@/lib/api-auth";
 import { Module } from "@/generated/prisma";
 import { apiSuccess, apiError } from "@/lib/api-response";
+import { getIstDateKey, getIstDayBounds } from "@/lib/hr/ist-time";
 
 export const dynamic = "force-dynamic";
 
@@ -19,14 +20,13 @@ export async function GET(request: NextRequest) {
   if (!auth.ok) return auth.response;
 
   const { searchParams } = new URL(request.url);
-  const dateStr = searchParams.get("date") || new Date().toISOString().split("T")[0];
+  const dateStr = searchParams.get("date") || getIstDateKey();
   const shiftName = searchParams.get("shift")?.trim();
 
   try {
-    const targetDate = new Date(dateStr);
-    targetDate.setHours(0, 0, 0, 0);
+    const { dbDate } = getIstDayBounds(dateStr);
 
-    const where: any = { date: targetDate };
+    const where: any = { date: dbDate };
     if (shiftName && shiftName !== "ALL") {
       where.shiftName = { equals: shiftName, mode: "insensitive" };
     }

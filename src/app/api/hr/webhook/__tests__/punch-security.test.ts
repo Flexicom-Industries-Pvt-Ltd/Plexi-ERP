@@ -2,6 +2,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { NextRequest } from "next/server";
 import { POST } from "../punch/route";
 import { db } from "@/lib/db";
+import { AttendanceProcessor } from "@/lib/hr/attendance-processor";
+import { getIstDateKey } from "@/lib/hr/ist-time";
 
 vi.mock("@/lib/db", () => ({
   db: {
@@ -86,5 +88,82 @@ describe("Biometric Webhook Security & Fail-Closed Validation (ERP-021)", () => 
 
     const res = await POST(req);
     expect(res.status).toBe(413);
+  });
+
+  it("ingests iAS PAYCODE/INOUT/DD-MM-YYYY punches, caches device lookups, and groups dates in IST", async () => {
+    const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    const istDate = getIstDateKey(yesterday);
+    const [y, m, d] = istDate.split("-");
+    const earlyMorningIasTime = `${d}/${m}/${y} 04:30:00`;
+    const eveningIasTime = `${d}/${m}/${y} 20:05:00`;
+
+    vi.mocked(db.biometricDevice.findUnique).mockResolvedValue({
+      id: "dev-1",
+      name: "IKOLAHA GATE 1",
+    } as any);
+
+    const txCreateMock = vi.fn().mockResolvedValue({ id: "punch-created-1" });
+    vi.mocked(db.$transaction).mockImplementationOnce(async (cb: any) =>
+      cb({
+        attendancePunch: {
+          findFirst: vi.fn().mockResolvedValue(null),
+          create: txCreateMock,
+        },
+      })
+    );
+
+    const req = new NextRequest("http://localhost:3000/api/hr/webhook/punch", {
+      method: "POST",
+      headers: { "x-webhook-secret": "test-secret-key-123" },
+      body: JSON.stringify([
+        {
+          PAYCODE: "1024",
+          EMPNAME: "Ramesh Kumar",
+          OFFICEPUNCH: earlyMorningIasTime,
+          INOUT: "I",
+          DeviceID: "TIPL596070524125",
+          DeviceName: "IKOLAHA GATE 1",
+        },
+        {
+          PAYCODE: "1024",
+          EMPNAME: "Ramesh Kumar",
+          OFFICEPUNCH: eveningIasTime,
+          INOUT: "O",
+          DeviceID: "TIPL596070524125",
+          DeviceName: "IKOLAHA GATE 1",
+        },
+      ]),
+    });
+
+    const res = await POST(req);
+    expect(res.status).toBe(200);
+    const json = await res.json();
+    expect(json.count).toBe(2);
+
+    // Device lookup should be cached once per request for duplicate serial
+    expect(db.biometricDevice.findUnique).toHaveBeenCalledTimes(1);
+
+    // Direction "I" -> "IN", "O" -> "OUT", and IST calendar date preserved
+    expect(txCreateMock).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        data: expect.objectContaining({
+          employeeCode: "1024",
+          employeeName: "Ramesh Kumar",
+          direction: "IN",
+          deviceId: "dev-1",
+        }),
+      })
+    );
+    expect(txCreateMock).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        data: expect.objectContaining({
+          employeeCode: "1024",
+          direction: "OUT",
+        }),
+      })
+    );
+    expect(AttendanceProcessor.processDate).toHaveBeenCalledWith(istDate);
   });
 });
