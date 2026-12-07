@@ -7,6 +7,7 @@ import {
   CreateUserSchema, 
   UpdateUserSchema, 
   ToggleStatusSchema, 
+  DeleteUserSchema,
   UpdateProfileSchema 
 } from "@/lib/schemas/users";
 import { requirePermission } from "@/lib/permissions";
@@ -29,11 +30,19 @@ export const updateUser = safeAction(UpdateUserSchema, async (data) => {
 });
 
 export const toggleUserStatus = safeAction(ToggleStatusSchema, async (data) => {
-  await requirePermission(Module.SETTINGS, "canUpdate");
+  await requirePermission([Module.SETTINGS, Module.USERS], "canUpdate");
   const { id, isActive } = data;
   const result = await UserService.toggleStatus(id, isActive);
   revalidatePath('/dashboard/settings/users');
   return { id: result.id, isActive: result.isActive };
+});
+
+export const deleteUser = safeAction(DeleteUserSchema, async (data) => {
+  await requirePermission([Module.SETTINGS, Module.USERS], "canDelete");
+  const session = await auth();
+  const result = await UserService.deleteUser(data.id, session?.user?.id);
+  revalidatePath('/dashboard/settings/users');
+  return result;
 });
 
 export const updateProfile = safeAction(UpdateProfileSchema, async (data) => {

@@ -208,10 +208,15 @@ describe("UserService", () => {
 
   describe("deleteUser", () => {
     it("should delete user", async () => {
-      vi.mocked(db.user.findUnique).mockResolvedValue({ id: "u-1", email: "test@example.com" } as any);
+      vi.mocked(db.user.findUnique).mockResolvedValue({
+        id: "u-1",
+        email: "test@example.com",
+        isActive: true,
+        role: { name: "Operator" },
+      } as any);
       vi.mocked(db.user.delete).mockResolvedValue({ id: "u-1" } as any);
 
-      const result = await UserService.deleteUser("u-1");
+      const result = await UserService.deleteUser("u-1", "u-admin");
 
       expect(db.user.delete).toHaveBeenCalledWith({ where: { id: "u-1" } });
       expect(result.success).toBe(true);
@@ -221,6 +226,71 @@ describe("UserService", () => {
       vi.mocked(db.user.findUnique).mockResolvedValue(null);
 
       await expect(UserService.deleteUser("missing")).rejects.toThrow("User not found.");
+    });
+
+    it("should prevent self-deletion", async () => {
+      vi.mocked(db.user.findUnique).mockResolvedValue({
+        id: "u-1",
+        email: "self@example.com",
+        isActive: true,
+        role: { name: "Admin" },
+      } as any);
+
+      await expect(UserService.deleteUser("u-1", "u-1")).rejects.toThrow(
+        "You cannot delete your own account."
+      );
+      expect(db.user.delete).not.toHaveBeenCalled();
+    });
+
+    it("should prevent deleting the last active Super Admin", async () => {
+      vi.mocked(db.user.findUnique).mockResolvedValue({
+        id: "u-sa-1",
+        email: "sa1@example.com",
+        isActive: true,
+        role: { name: "Super Admin" },
+      } as any);
+      vi.mocked(db.user.findMany).mockResolvedValue([
+        { id: "u-op", role: { name: "Operator" } },
+      ] as any);
+
+      await expect(UserService.deleteUser("u-sa-1", "u-other")).rejects.toThrow(
+        "Cannot delete the last active Super Admin account."
+      );
+      expect(db.user.delete).not.toHaveBeenCalled();
+    });
+
+    it("should allow deleting a Super Admin when another active Super Admin exists", async () => {
+      vi.mocked(db.user.findUnique).mockResolvedValue({
+        id: "u-sa-1",
+        email: "sa1@example.com",
+        isActive: true,
+        role: { name: "Super Admin" },
+      } as any);
+      vi.mocked(db.user.findMany).mockResolvedValue([
+        { id: "u-sa-2", role: { name: "SystemAdmin" } },
+      ] as any);
+      vi.mocked(db.user.delete).mockResolvedValue({ id: "u-sa-1" } as any);
+
+      const result = await UserService.deleteUser("u-sa-1", "u-sa-2");
+      expect(result.success).toBe(true);
+      expect(db.user.delete).toHaveBeenCalledWith({ where: { id: "u-sa-1" } });
+    });
+
+    it("should surface a clear conflict message when user has historical FK records", async () => {
+      vi.mocked(db.user.findUnique).mockResolvedValue({
+        id: "u-hist",
+        email: "hist@example.com",
+        isActive: false,
+        role: { name: "Operator" },
+      } as any);
+      vi.mocked(db.user.delete).mockRejectedValue({
+        code: "P2003",
+        message: "Foreign key constraint violated",
+      });
+
+      await expect(UserService.deleteUser("u-hist", "u-admin")).rejects.toThrow(
+        "Deactivate their account instead to preserve audit history."
+      );
     });
   });
 });
