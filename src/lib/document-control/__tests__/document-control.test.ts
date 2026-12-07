@@ -5,6 +5,7 @@ import {
   sanitizeSummarySnapshot,
 } from "../document-registry";
 import { stampControlledPrintHtml } from "../html-stamp";
+import { parseDocumentApiResponse } from "../client-issue";
 
 describe("document-registry helpers", () => {
   it("normalizes baseRef cleanly and strips prior revision suffixes", () => {
@@ -62,5 +63,35 @@ describe("stampControlledPrintHtml", () => {
     expect(stamped).toContain("RETRACTED DOCUMENT (LAM-PR-20261205-DAYSHIFT-R01)");
     expect(stamped).toContain("Incorrect net weight");
     expect(stamped).toContain("QA Head");
+  });
+});
+
+describe("parseDocumentApiResponse", () => {
+  it("unwraps direct apiSuccess payloads (without success wrapper)", async () => {
+    const res = new Response(JSON.stringify({ items: [], pagination: { total: 0 } }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+    const payload = await parseDocumentApiResponse<{ items: unknown[] }>(res, "Fallback");
+    expect(payload.items).toEqual([]);
+  });
+
+  it("unwraps enveloped { success: true, data } payloads", async () => {
+    const res = new Response(JSON.stringify({ success: true, data: { docRef: "CVX-R01" } }), {
+      status: 201,
+      headers: { "Content-Type": "application/json" },
+    });
+    const payload = await parseDocumentApiResponse<{ docRef: string }>(res, "Fallback");
+    expect(payload.docRef).toBe("CVX-R01");
+  });
+
+  it("extracts apiError string message cleanly on non-OK HTTP status", async () => {
+    const res = new Response(JSON.stringify({ error: "Forbidden: Insufficient permissions" }), {
+      status: 403,
+      headers: { "Content-Type": "application/json" },
+    });
+    await expect(parseDocumentApiResponse(res, "Fallback")).rejects.toThrow(
+      "Forbidden: Insufficient permissions"
+    );
   });
 });
