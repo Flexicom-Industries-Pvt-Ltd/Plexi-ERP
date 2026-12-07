@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { requireApiAuth } from "@/lib/api-auth";
 import { Module } from "@/generated/prisma";
 import { apiSuccess, apiError } from "@/lib/api-response";
+import { getIstDayBounds } from "@/lib/hr/ist-time";
 
 export const dynamic = "force-dynamic";
 
@@ -22,11 +23,8 @@ export async function GET(request: NextRequest) {
     const where: any = {};
 
     if (dateStr) {
-      const startOfDay = new Date(dateStr);
-      startOfDay.setHours(0, 0, 0, 0);
-      const endOfDay = new Date(dateStr);
-      endOfDay.setHours(23, 59, 59, 999);
-      where.punchTime = { gte: startOfDay, lte: endOfDay };
+      const { istStartUtc, istEndUtc } = getIstDayBounds(dateStr);
+      where.punchTime = { gte: istStartUtc, lte: istEndUtc };
     }
 
     if (employeeCode) {

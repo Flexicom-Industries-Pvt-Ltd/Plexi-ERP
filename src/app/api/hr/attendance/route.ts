@@ -5,6 +5,7 @@ import { Module } from "@/generated/prisma";
 import { apiSuccess, apiError } from "@/lib/api-response";
 import { AttendanceProcessor } from "@/lib/hr/attendance-processor";
 import { timewatchClient } from "@/lib/hr/timewatch-client";
+import { getIstDateKey, getIstDayBounds } from "@/lib/hr/ist-time";
 
 export const dynamic = "force-dynamic";
 
@@ -16,25 +17,24 @@ export async function GET(request: NextRequest) {
   if (!auth.ok) return auth.response;
 
   const { searchParams } = new URL(request.url);
-  const dateStr = searchParams.get("date") || new Date().toISOString().split("T")[0];
+  const dateStr = searchParams.get("date") || getIstDateKey();
   const department = searchParams.get("department")?.trim();
   const shift = searchParams.get("shift")?.trim();
   const search = searchParams.get("search")?.trim().toLowerCase();
 
   try {
-    const targetDate = new Date(dateStr);
-    targetDate.setHours(0, 0, 0, 0);
+    const { dbDate, dateKey } = getIstDayBounds(dateStr);
 
     // Check if daily records exist for this date
     const recordsCount = await db.dailyAttendance.count({
-      where: { date: targetDate },
+      where: { date: dbDate },
     });
 
     // If zero records, auto-sync from TimeWatch client and process date
     if (recordsCount === 0) {
       const syncResult = await timewatchClient.getPunchData({
-        fromDate: dateStr,
-        toDate: dateStr,
+        fromDate: dateKey,
+        toDate: dateKey,
       });
 
       if (syncResult.success && syncResult.data.length > 0) {
@@ -64,11 +64,11 @@ export async function GET(request: NextRequest) {
       }
 
       // Process day records against dynamic Shifts
-      await AttendanceProcessor.processDate(targetDate);
+      await AttendanceProcessor.processDate(dateKey);
     }
 
     // Build filter query
-    const where: any = { date: targetDate };
+    const where: any = { date: dbDate };
 
     if (department && department !== "ALL") {
       where.department = { equals: department, mode: "insensitive" };
@@ -92,7 +92,7 @@ export async function GET(request: NextRequest) {
 
     // Aggregate summary KPIs
     const allForDate = await db.dailyAttendance.findMany({
-      where: { date: targetDate },
+      where: { date: dbDate },
       select: { status: true, isLate: true, workHours: true },
     });
 

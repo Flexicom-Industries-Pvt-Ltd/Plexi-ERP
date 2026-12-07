@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { parseTimeWatchTimestamp } from "../timewatch-client";
+import { normalizePunchDirection, parseTimeWatchTimestamp } from "../timewatch-client";
+import { getIstDateKey, getIstDayBounds, getIstTimeParts } from "../ist-time";
 import {
   generateDailyAttendanceExcel,
   generatePunchLogsExcel,
@@ -147,6 +148,42 @@ describe("TimeWatch & Attendance Unit Tests", () => {
       expect(parsed.validation.totalRows).toBe(2);
       expect(parsed.validation.errorRows).toBe(2);
       expect(parsed.validation.errors.length).toBe(2);
+    });
+  });
+
+  describe("IST Timezone & TimeWatch Format Hardening", () => {
+    it("parses timezone-less ISO strings and Indian DD/MM/YYYY iAS strings deterministically as IST (+05:30)", () => {
+      const isoNoTz = parseTimeWatchTimestamp("2026-12-07T09:29:00");
+      expect(isoNoTz.toISOString()).toBe("2026-12-07T03:59:00.000Z");
+
+      const iasFormat = parseTimeWatchTimestamp("07/12/2026 09:29:00");
+      expect(iasFormat.toISOString()).toBe("2026-12-07T03:59:00.000Z");
+
+      const sqlFormat = parseTimeWatchTimestamp("2026-12-07 04:30:00");
+      expect(sqlFormat.toISOString()).toBe("2026-12-06T23:00:00.000Z");
+      expect(getIstDateKey(sqlFormat)).toBe("2026-12-07");
+
+      const parts = getIstTimeParts(sqlFormat);
+      expect(parts.hours).toBe(4);
+      expect(parts.minutes).toBe(30);
+    });
+
+    it("computes canonical @db.Date key and IST UTC boundaries", () => {
+      const bounds = getIstDayBounds("2026-12-07");
+      expect(bounds.dateKey).toBe("2026-12-07");
+      expect(bounds.dbDate.toISOString()).toBe("2026-12-07T00:00:00.000Z");
+      expect(bounds.istStartUtc.toISOString()).toBe("2026-12-06T18:30:00.000Z");
+      expect(bounds.istEndUtc.toISOString()).toBe("2026-12-07T18:29:59.999Z");
+    });
+
+    it("normalizes TimeWatch iDMS (0/1) and iAS (I/O) punch directions", () => {
+      expect(normalizePunchDirection("0")).toBe("IN");
+      expect(normalizePunchDirection("I")).toBe("IN");
+      expect(normalizePunchDirection("in")).toBe("IN");
+      expect(normalizePunchDirection("1")).toBe("OUT");
+      expect(normalizePunchDirection("O")).toBe("OUT");
+      expect(normalizePunchDirection("out")).toBe("OUT");
+      expect(normalizePunchDirection("unknown")).toBe("AUTO");
     });
   });
 });
