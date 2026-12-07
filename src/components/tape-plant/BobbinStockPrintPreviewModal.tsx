@@ -19,9 +19,10 @@ import {
   BOBBINS_PER_CRATE,
   exportBobbinStockExcel,
   generateBobbinStockSheetHtml,
-  printBobbinStockSummary,
 } from "@/lib/tape-plant/bobbin-stock";
 import { WhatsAppShareButton } from "@/components/shared/WhatsAppShareButton";
+import { issueAndPrintDocument } from "@/lib/document-control/client-issue";
+import { IssueDocumentDescriptor } from "@/lib/document-control/document-registry";
 
 interface BobbinStockPrintPreviewModalProps {
   open: boolean;
@@ -53,12 +54,33 @@ export function BobbinStockPrintPreviewModal({
     hour12: true,
   });
 
-  const handleDirectPrint = () => {
-    printBobbinStockSummary({
+  const documentMeta: IssueDocumentDescriptor = {
+    baseRef: docRef,
+    sourceModule: "TAPE_PLANT",
+    docType: "BOBBIN_STOCK_REPORT",
+    title: `Bobbin & Crate Stock Summary (${docDate})`,
+    businessDate: docDate,
+    shiftName: shiftDescription,
+    referenceTag: `${items.length} Qualities`,
+    sourceUrl: "/dashboard/production/tape-plant?tab=bobbin-stock",
+    summarySnapshot: {
       dateDescription,
       shiftDescription,
-      items,
-      totals,
+      activeQualities: items.length,
+      totalNetProductionKg: totals.totalNetProductionKg,
+    },
+  };
+
+  const handleDirectPrint = () => {
+    void issueAndPrintDocument({
+      descriptor: documentMeta,
+      generateHtml: () =>
+        generateBobbinStockSheetHtml({
+          dateDescription,
+          shiftDescription,
+          items,
+          totals,
+        }),
     });
   };
 
@@ -115,6 +137,7 @@ export function BobbinStockPrintPreviewModal({
               fileName={docRef}
               title={`Bobbin & Crate Stock Summary (${docDate})`}
               message={`Bobbin Stock Summary — ${dateDescription} • ${shiftDescription} (Ref: ${docRef})`}
+              documentMeta={documentMeta}
             />
             <button
               type="button"

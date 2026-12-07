@@ -7,9 +7,10 @@ import {
 } from "@/lib/convertex/convertex-types";
 import {
   generateConvertexWastageReportHtml,
-  printConvertexWastageReport,
 } from "@/lib/convertex/print-convertex-wastage";
 import { WhatsAppShareButton } from "@/components/shared/WhatsAppShareButton";
+import { issueAndPrintDocument } from "@/lib/document-control/client-issue";
+import { IssueDocumentDescriptor } from "@/lib/document-control/document-registry";
 import { exportConvertexWastageReportExcel } from "@/lib/convertex/convertex-export";
 import { FileText, Printer, FileSpreadsheet, X } from "lucide-react";
 
@@ -38,6 +39,33 @@ export function ConvertexWastagePrintModal({
   const docRef = `CVX-WS-${docDate}-${(data.shiftName || "SHIFT")
     .toUpperCase()
     .replace(/\s+/g, "")}-${(data.machineNo || "M1").replace(/[^a-zA-Z0-9]/g, "")}`;
+  const documentMeta: IssueDocumentDescriptor = {
+    baseRef: docRef,
+    sourceModule: "CONVERTEX",
+    docType: "WASTAGE_REPORT",
+    title: `Convertex Wastage Report (${data.date})`,
+    businessDate: data.date || null,
+    shiftName: data.shiftName || null,
+    machineNo: data.machineNo || null,
+    referenceTag: `${totals.totalWastageKg.toFixed(1)} Kg`,
+    sourceUrl: "/dashboard/production/convertex/wastage",
+    summarySnapshot: {
+      date: data.date,
+      shiftName: data.shiftName,
+      machineNo: data.machineNo,
+      status: data.status,
+      totalWastageKg: totals.totalWastageKg,
+      totalWastagePct: totals.totalWastagePct,
+    },
+  };
+
+  const handlePrint = () => {
+    void issueAndPrintDocument({
+      descriptor: documentMeta,
+      generateHtml: () => generateConvertexWastageReportHtml(data),
+    });
+  };
+
   const genTimestamp = new Date().toLocaleString("en-IN", {
     day: "2-digit",
     month: "short",
@@ -85,6 +113,7 @@ export function ConvertexWastagePrintModal({
               fileName={docRef}
               title={`Convertex Wastage Report (${data.date})`}
               message={`Convertex Wastage Report — ${data.date} • ${data.shiftName} • Machine ${data.machineNo} (Ref: ${docRef})`}
+              documentMeta={documentMeta}
             />
             <button
               onClick={() => exportConvertexWastageReportExcel(data)}
@@ -94,7 +123,7 @@ export function ConvertexWastagePrintModal({
               Download Excel
             </button>
             <button
-              onClick={() => printConvertexWastageReport(data)}
+              onClick={handlePrint}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-primary hover:bg-primary/90 text-white transition-colors shadow-xs"
             >
               <Printer className="h-3.5 w-3.5" />

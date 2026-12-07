@@ -14,9 +14,10 @@ import { RecipePlanItem } from "./TapePlantPlanningSection";
 import { generateTapePlantPlanningExcel } from "@/lib/tape-plant/planning-export";
 import {
   generatePlanningSheetHtml,
-  printTapePlantPlanningSheet,
 } from "@/lib/tape-plant/print-planning-sheet";
 import { WhatsAppShareButton } from "@/components/shared/WhatsAppShareButton";
+import { issueAndPrintDocument } from "@/lib/document-control/client-issue";
+import { IssueDocumentDescriptor } from "@/lib/document-control/document-registry";
 
 interface PlanningPrintPreviewModalProps {
   open: boolean;
@@ -125,16 +126,37 @@ export function PlanningPrintPreviewModal({
 
   const totalAllMaterialsKg = totalBatchSum;
 
+  const docDate = date || new Date().toISOString().split("T")[0];
+  const docRef = `TP-PLN-${docDate.replace(/-/g, "")}-${(shiftName || "SHIFT").toUpperCase().replace(/\s+/g, "")}`;
+  const documentMeta: IssueDocumentDescriptor = {
+    baseRef: docRef,
+    sourceModule: "TAPE_PLANT",
+    docType: "PLANNING_SHEET",
+    title: `Tape Plant Shift Plan (${docDate})`,
+    businessDate: docDate,
+    shiftName,
+    referenceTag: `${plans.length} Recipes`,
+    sourceUrl: "/dashboard/production/tape-plant?tab=planning",
+    summarySnapshot: {
+      date: docDate,
+      shiftName,
+      status,
+      recipeCount: plans.length,
+      totalShiftPlannedKg,
+      totalDayNightPlannedKg,
+    },
+  };
+
   const handleDirectPrint = () => {
-    printTapePlantPlanningSheet({ date, shiftName, status, plans });
+    void issueAndPrintDocument({
+      descriptor: documentMeta,
+      generateHtml: () => generatePlanningSheetHtml({ date, shiftName, status, plans }),
+    });
   };
 
   const handleExportExcel = () => {
     generateTapePlantPlanningExcel({ date, shiftName, status, plans });
   };
-
-  const docDate = date || new Date().toISOString().split("T")[0];
-  const docRef = `TP-PLN-${docDate.replace(/-/g, "")}-${(shiftName || "SHIFT").toUpperCase().replace(/\s+/g, "")}`;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/75 backdrop-blur-xs overflow-y-auto">
@@ -182,6 +204,7 @@ export function PlanningPrintPreviewModal({
               fileName={docRef}
               title={`Tape Plant Shift Plan (${date})`}
               message={`Tape Plant Shift Plan — ${date} • ${shiftName} • ${plans.length} Recipe(s) (Ref: ${docRef})`}
+              documentMeta={documentMeta}
             />
             <button
               type="button"

@@ -5,9 +5,10 @@ import { X, Printer, FileText } from "lucide-react";
 import {
   BobbinIssueSlipData,
   generateBobbinIssueSlipHtml,
-  printBobbinIssueSlip,
 } from "@/lib/tape-plant/print-bobbin-issue-slip";
 import { WhatsAppShareButton } from "@/components/shared/WhatsAppShareButton";
+import { issueAndPrintDocument } from "@/lib/document-control/client-issue";
+import { IssueDocumentDescriptor } from "@/lib/document-control/document-registry";
 
 interface BobbinIssueSlipModalProps {
   open: boolean;
@@ -30,8 +31,32 @@ export function BobbinIssueSlipModal({ open, onClose, data, slipData }: BobbinIs
     hour12: true,
   });
 
+  const baseRef = `TP-ISS-${activeData.slipNumber}`;
+  const documentMeta: IssueDocumentDescriptor = {
+    baseRef,
+    sourceModule: "TAPE_PLANT",
+    docType: "BOBBIN_ISSUE_SLIP",
+    title: `Bobbin Issue Slip (${activeData.slipNumber})`,
+    businessDate: activeData.date || null,
+    shiftName: activeData.shiftName || null,
+    machineNo: targetLoom,
+    referenceTag: activeData.slipNumber,
+    sourceUrl: "/dashboard/production/tape-plant?tab=bobbin-issue",
+    summarySnapshot: {
+      slipNumber: activeData.slipNumber,
+      recipeQuality: activeData.recipeQuality,
+      targetLoom,
+      crateCount: activeData.crateCount,
+      bobbinCount: activeData.bobbinCount,
+      weightKg: activeData.weightKg,
+    },
+  };
+
   const handlePrint = () => {
-    printBobbinIssueSlip(activeData);
+    void issueAndPrintDocument({
+      descriptor: documentMeta,
+      generateHtml: () => generateBobbinIssueSlipHtml(activeData),
+    });
   };
 
   return (
@@ -51,9 +76,10 @@ export function BobbinIssueSlipModal({ open, onClose, data, slipData }: BobbinIs
           <div className="flex items-center gap-2">
             <WhatsAppShareButton
               getHtml={() => generateBobbinIssueSlipHtml(activeData)}
-              fileName={`TP-ISS-${activeData.slipNumber}`}
+              fileName={baseRef}
               title={`Bobbin Issue Slip (${activeData.slipNumber})`}
               message={`Bobbin Issue Slip ${activeData.slipNumber} -> ${targetLoom} • ${activeData.weightKg.toFixed(2)} kg`}
+              documentMeta={documentMeta}
             />
             <button
               type="button"

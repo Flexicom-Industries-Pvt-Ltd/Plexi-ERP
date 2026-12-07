@@ -4,9 +4,10 @@ import React from "react";
 import { LaminationWastageReportData } from "@/lib/lamination/lamination-wastage-types";
 import {
   generateWastageReportHtml,
-  printWastageReport,
 } from "@/lib/lamination/print-wastage-report";
 import { WhatsAppShareButton } from "@/components/shared/WhatsAppShareButton";
+import { issueAndPrintDocument } from "@/lib/document-control/client-issue";
+import { IssueDocumentDescriptor } from "@/lib/document-control/document-registry";
 import { exportWastageReportExcel } from "@/lib/lamination/wastage-export";
 import { FileText, Printer, FileSpreadsheet, X } from "lucide-react";
 
@@ -34,8 +35,29 @@ export function WastagePrintModal({
     hour12: true,
   });
 
+  const documentMeta: IssueDocumentDescriptor = {
+    baseRef: docRef,
+    sourceModule: "LAMINATION",
+    docType: "WASTAGE_REPORT",
+    title: `Lamination Wastage Report (${reportData.date})`,
+    businessDate: reportData.date || null,
+    shiftName: reportData.shiftName || null,
+    referenceTag: `${reportData.totalWastageKg.toFixed(1)} Kg`,
+    sourceUrl: "/dashboard/production/lamination/wastage",
+    summarySnapshot: {
+      date: reportData.date,
+      shiftName: reportData.shiftName,
+      status: reportData.status || "DRAFT",
+      totalWastageKg: reportData.totalWastageKg,
+      totalWastagePct: reportData.totalWastagePct,
+    },
+  };
+
   const handlePrint = () => {
-    printWastageReport(reportData);
+    void issueAndPrintDocument({
+      descriptor: documentMeta,
+      generateHtml: () => generateWastageReportHtml(reportData),
+    });
   };
 
   const handleExcelExport = () => {
@@ -77,6 +99,7 @@ export function WastagePrintModal({
               fileName={docRef}
               title={`Lamination Wastage Report (${reportData.date})`}
               message={`Lamination Wastage Report — ${reportData.date} • ${reportData.shiftName} • Total: ${reportData.totalWastageKg.toFixed(2)} Kg (Ref: ${docRef})`}
+              documentMeta={documentMeta}
             />
             <button
               onClick={handleExcelExport}

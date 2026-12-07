@@ -4,9 +4,10 @@ import React, { useMemo } from "react";
 import { ValvomaticDailyReportData, computeValvomaticTotals } from "@/lib/valvomatic/valvomatic-types";
 import {
   generateValvomaticReportHtml,
-  printValvomaticReport,
 } from "@/lib/valvomatic/print-valvomatic-production";
 import { WhatsAppShareButton } from "@/components/shared/WhatsAppShareButton";
+import { issueAndPrintDocument } from "@/lib/document-control/client-issue";
+import { IssueDocumentDescriptor } from "@/lib/document-control/document-registry";
 import { exportValvomaticReportExcel } from "@/lib/valvomatic/valvomatic-export";
 import { FileText, Printer, FileSpreadsheet, X } from "lucide-react";
 
@@ -36,8 +37,32 @@ export function ValvomaticReportPrintModal({
     hour12: true,
   });
 
+  const documentMeta: IssueDocumentDescriptor = {
+    baseRef: docRef,
+    sourceModule: "VALVOMATIC",
+    docType: "DAILY_PRODUCTION",
+    title: `Valvomatic Daily Production Report (${data.date})`,
+    businessDate: data.date || null,
+    shiftName: data.shiftName || null,
+    machineNo: data.machineNo || null,
+    referenceTag: `${data.entries.length} Rolls`,
+    sourceUrl: "/dashboard/production/valvomatic",
+    summarySnapshot: {
+      date: data.date,
+      shiftName: data.shiftName,
+      machineNo: data.machineNo,
+      status: data.status,
+      rollCount: data.entries.length,
+      totalProductionPcs: totals.totalProductionPcs,
+      totalProductionKg: totals.totalProductionKg,
+    },
+  };
+
   const handlePrint = () => {
-    printValvomaticReport(data);
+    void issueAndPrintDocument({
+      descriptor: documentMeta,
+      generateHtml: () => generateValvomaticReportHtml(data),
+    });
   };
 
   const handleExportExcel = () => {
@@ -82,6 +107,7 @@ export function ValvomaticReportPrintModal({
               fileName={docRef}
               title={`Valvomatic Production Report (${data.date})`}
               message={`Valvomatic Production Report — ${data.date} • ${data.shiftName} • Machine ${data.machineNo} (Ref: ${docRef})`}
+              documentMeta={documentMeta}
             />
             <button
               onClick={handleExportExcel}

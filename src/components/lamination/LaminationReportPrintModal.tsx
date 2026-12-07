@@ -4,9 +4,10 @@ import React, { useMemo } from "react";
 import { LaminationProductionReportData, computeLaminationReportTotals } from "@/lib/lamination/lamination-types";
 import {
   generateLaminationReportHtml,
-  printLaminationReport,
 } from "@/lib/lamination/print-lamination-report";
 import { WhatsAppShareButton } from "@/components/shared/WhatsAppShareButton";
+import { issueAndPrintDocument } from "@/lib/document-control/client-issue";
+import { IssueDocumentDescriptor } from "@/lib/document-control/document-registry";
 import { exportLaminationReportExcel } from "@/lib/lamination/lamination-report-export";
 import { FileText, Printer, FileSpreadsheet, X } from "lucide-react";
 
@@ -36,8 +37,32 @@ export function LaminationReportPrintModal({
     hour12: true,
   });
 
+  const documentMeta: IssueDocumentDescriptor = {
+    baseRef: docRef,
+    sourceModule: "LAMINATION",
+    docType: "DAILY_PRODUCTION",
+    title: `Daily Lamination Production Report (${data.date})`,
+    businessDate: data.date || null,
+    shiftName: data.shiftName || null,
+    referenceTag: `${data.entries.length} Rolls`,
+    sourceUrl: "/dashboard/production/lamination",
+    summarySnapshot: {
+      date: data.date,
+      shiftName: data.shiftName,
+      operatorName: data.operatorName || null,
+      supervisorName: data.supervisorName || null,
+      status: data.status || "DRAFT",
+      rollCount: data.entries.length,
+      totalProductionMtrs: totals.totalProductionMtrs,
+      avgCoatingKg: totals.avgCoating,
+    },
+  };
+
   const handlePrint = () => {
-    printLaminationReport(data);
+    void issueAndPrintDocument({
+      descriptor: documentMeta,
+      generateHtml: () => generateLaminationReportHtml(data),
+    });
   };
 
   const handleExportExcel = () => {
@@ -80,6 +105,7 @@ export function LaminationReportPrintModal({
               fileName={docRef}
               title={`Daily Lamination Report (${data.date})`}
               message={`Lamination Production Report — ${data.date} • ${data.shiftName} • ${data.entries.length} Roll(s) (Ref: ${docRef})`}
+              documentMeta={documentMeta}
             />
             <button
               onClick={handleExportExcel}

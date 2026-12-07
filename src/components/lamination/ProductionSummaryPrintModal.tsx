@@ -4,9 +4,10 @@ import React from "react";
 import {
   ProductionSummaryPrintData,
   generateProductionSummaryHtml,
-  printProductionSummary,
 } from "@/lib/lamination/print-production-summary";
 import { WhatsAppShareButton } from "@/components/shared/WhatsAppShareButton";
+import { issueAndPrintDocument } from "@/lib/document-control/client-issue";
+import { IssueDocumentDescriptor } from "@/lib/document-control/document-registry";
 import { exportProductionSummaryExcel } from "@/lib/lamination/production-summary-export";
 import { FileText, Printer, FileSpreadsheet, X } from "lucide-react";
 
@@ -33,8 +34,28 @@ export function ProductionSummaryPrintModal({
     hour12: true,
   });
 
+  const baseRef = `LAM-SUMMARY-${filters.dateFrom.replace(/-/g, "")}-${filters.dateTo.replace(/-/g, "")}`;
+  const documentMeta: IssueDocumentDescriptor = {
+    baseRef,
+    sourceModule: "LAMINATION",
+    docType: "PRODUCTION_SUMMARY",
+    title: `Lamination Production Summary (${filters.dateFrom} to ${filters.dateTo})`,
+    businessDate: filters.dateTo || filters.dateFrom || null,
+    referenceTag: `${filters.dateFrom}..${filters.dateTo}`,
+    sourceUrl: "/dashboard/production/lamination/summary",
+    summarySnapshot: {
+      dateFrom: filters.dateFrom,
+      dateTo: filters.dateTo,
+      totalShifts: overall.totalShifts,
+      totalRolls: overall.totalRolls,
+    },
+  };
+
   const handlePrint = () => {
-    printProductionSummary(data);
+    void issueAndPrintDocument({
+      descriptor: documentMeta,
+      generateHtml: () => generateProductionSummaryHtml(data),
+    });
   };
 
   const handleExcelExport = () => {
@@ -69,9 +90,10 @@ export function ProductionSummaryPrintModal({
           <div className="flex items-center gap-2">
             <WhatsAppShareButton
               getHtml={() => generateProductionSummaryHtml(data)}
-              fileName={`LAM-SUMMARY-${filters.dateFrom}_${filters.dateTo}`}
+              fileName={baseRef}
               title={`Lamination Production Summary (${filters.dateFrom} to ${filters.dateTo})`}
               message={`Lamination Production Summary (${filters.dateFrom} to ${filters.dateTo}) — ${overall.totalRolls} Roll(s)`}
+              documentMeta={documentMeta}
             />
             <button
               onClick={handleExcelExport}
