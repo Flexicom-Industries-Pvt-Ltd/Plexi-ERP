@@ -1,5 +1,6 @@
 import { db } from "@/lib/db";
 import { AttendanceStatus } from "@/generated/prisma";
+import { getIstDayBounds, getIstTimeParts } from "./ist-time";
 
 export interface ProcessedDailyRecord {
   date: Date;
@@ -20,12 +21,8 @@ export class AttendanceProcessor {
   /**
    * Process and aggregate punches for a specific date against dynamic Shifts
    */
-  static async processDate(targetDate: Date): Promise<void> {
-    const startOfDay = new Date(targetDate);
-    startOfDay.setHours(0, 0, 0, 0);
-
-    const endOfDay = new Date(targetDate);
-    endOfDay.setHours(23, 59, 59, 999);
+  static async processDate(targetDate: Date | string): Promise<void> {
+    const { dbDate, istStartUtc, istEndUtc } = getIstDayBounds(targetDate);
 
     // 1. Fetch dynamic shifts from DB (never hardcoded)
     const shifts = await db.shift.findMany({
@@ -37,12 +34,12 @@ export class AttendanceProcessor {
     const dayShift = shifts.find((s) => s.name.toUpperCase().includes("DAY") || s.name.includes("A")) || shifts[0];
     const nightShift = shifts.find((s) => s.name.toUpperCase().includes("NIGHT") || s.name.includes("B"));
 
-    // 2. Fetch all punches for this date
+    // 2. Fetch all punches for this IST calendar day
     const punches = await db.attendancePunch.findMany({
       where: {
         punchTime: {
-          gte: startOfDay,
-          lte: endOfDay,
+          gte: istStartUtc,
+          lte: istEndUtc,
         },
       },
       orderBy: { punchTime: "asc" },
@@ -90,8 +87,9 @@ export class AttendanceProcessor {
       const firstIn = firstPunch;
       const lastOut = empPunches.length > 1 ? lastPunch : undefined;
 
-      // Determine shift dynamically based on first in time
-      const punchHour = firstIn ? firstIn.getHours() + firstIn.getMinutes() / 60 : 8;
+      // Determine shift & late status in IST (UTC+05:30), never server local TZ
+      const firstInIst = firstIn ? getIstTimeParts(firstIn) : null;
+      const punchHour = firstInIst ? firstInIst.hours + firstInIst.minutes / 60 : 8;
       const assignedShift = punchHour >= 18 || punchHour < 6 ? nightShift || dayShift : dayShift;
 
       // Dynamic calculation parameters
@@ -101,10 +99,10 @@ export class AttendanceProcessor {
 
       // Calculate shift start time object
       let isLate = false;
-      if (assignedShift && firstIn) {
+      if (assignedShift && firstInIst) {
         const [shiftHour, shiftMin] = assignedShift.startTime.split(":").map(Number);
         const shiftStartMins = shiftHour * 60 + shiftMin;
-        const actualInMins = firstIn.getHours() * 60 + firstIn.getMinutes();
+        const actualInMins = firstInIst.hours * 60 + firstInIst.minutes;
         if (actualInMins > shiftStartMins + gracePeriod) {
           isLate = true;
         }
@@ -135,7 +133,7 @@ export class AttendanceProcessor {
       await db.dailyAttendance.upsert({
         where: {
           date_employeeCode: {
-            date: startOfDay,
+            date: dbDate,
             employeeCode: code,
           },
         },
@@ -152,7 +150,7 @@ export class AttendanceProcessor {
           isLate,
         },
         create: {
-          date: startOfDay,
+          date: dbDate,
           employeeCode: code,
           employeeName: meta.name,
           department: meta.department,
@@ -178,7 +176,7 @@ export class AttendanceProcessor {
       await db.shiftHeadcount.upsert({
         where: {
           date_shiftName_department: {
-            date: startOfDay,
+            date: dbDate,
             shiftName,
             department: dept,
           },
@@ -190,7 +188,7 @@ export class AttendanceProcessor {
           isVerified: true,
         },
         create: {
-          date: startOfDay,
+          date: dbDate,
           shiftName,
           department: dept,
           totalReported: total,
