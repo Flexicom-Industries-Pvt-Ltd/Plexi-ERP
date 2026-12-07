@@ -10,10 +10,11 @@ import {
 import { RawMaterialRow } from "./RawMaterialSection";
 import {
   generateRawMaterialSheetHtml,
-  printTapePlantRawMaterialSheet,
   RawMaterialPrintData,
 } from "@/lib/tape-plant/print-raw-material-sheet";
 import { WhatsAppShareButton } from "@/components/shared/WhatsAppShareButton";
+import { issueAndPrintDocument } from "@/lib/document-control/client-issue";
+import { IssueDocumentDescriptor } from "@/lib/document-control/document-registry";
 import { exportTapePlantRawMaterialExcel } from "@/lib/tape-plant/raw-material-export";
 import { toast } from "sonner";
 
@@ -76,19 +77,40 @@ export function RawMaterialPrintPreviewModal({
     totWastage += wstVal;
   });
 
+  const rawMatPrintData: RawMaterialPrintData = {
+    date,
+    shiftName,
+    operatorName,
+    status,
+    records,
+  };
+
+  const documentMeta: IssueDocumentDescriptor = {
+    baseRef: docRef,
+    sourceModule: "TAPE_PLANT",
+    docType: "RAW_MATERIAL_REPORT",
+    title: `Tape Plant Raw Material Sheet (${date})`,
+    businessDate: date || null,
+    shiftName,
+    referenceTag: `${records.length} Materials`,
+    sourceUrl: "/dashboard/production/tape-plant?tab=raw-material",
+    summarySnapshot: {
+      date,
+      shiftName,
+      operatorName: operatorName || null,
+      status,
+      materialCount: records.length,
+      totConsumption,
+      totClosing,
+      totWastage,
+    },
+  };
+
   const handlePrint = () => {
-    try {
-      printTapePlantRawMaterialSheet({
-        date,
-        shiftName,
-        operatorName,
-        status,
-        records,
-      });
-      toast.success("Print document generated");
-    } catch (err: any) {
-      toast.error(err.message || "Failed to trigger print");
-    }
+    void issueAndPrintDocument({
+      descriptor: documentMeta,
+      generateHtml: () => generateRawMaterialSheetHtml(rawMatPrintData),
+    });
   };
 
   const handleExportExcel = () => {
@@ -132,18 +154,11 @@ export function RawMaterialPrintPreviewModal({
 
           <div className="flex items-center gap-2">
             <WhatsAppShareButton
-              getHtml={() =>
-                generateRawMaterialSheetHtml({
-                  date,
-                  shiftName,
-                  operatorName,
-                  status,
-                  records,
-                })
-              }
+              getHtml={() => generateRawMaterialSheetHtml(rawMatPrintData)}
               fileName={docRef}
               title={`Tape Plant Raw Material Sheet (${date})`}
               message={`Tape Plant Raw Material Consumption — ${date} • ${shiftName} (Ref: ${docRef})`}
+              documentMeta={documentMeta}
             />
             <button
               type="button"

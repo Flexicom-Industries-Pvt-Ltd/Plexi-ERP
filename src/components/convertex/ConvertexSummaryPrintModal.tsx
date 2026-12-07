@@ -4,9 +4,10 @@ import React from "react";
 import { ConvertexSummaryResult } from "@/lib/convertex/convertex-types";
 import {
   generateConvertexSummaryHtml,
-  printConvertexSummaryReport,
 } from "@/lib/convertex/print-convertex-summary";
 import { WhatsAppShareButton } from "@/components/shared/WhatsAppShareButton";
+import { issueAndPrintDocument } from "@/lib/document-control/client-issue";
+import { IssueDocumentDescriptor, sanitizeBaseRef } from "@/lib/document-control/document-registry";
 import { exportConvertexSummaryExcel } from "@/lib/convertex/convertex-export";
 import { FileText, Printer, FileSpreadsheet, X } from "lucide-react";
 
@@ -35,6 +36,26 @@ export function ConvertexSummaryPrintModal({
   });
 
   const periodText = dateRange || "All Active Records";
+  const baseRef = sanitizeBaseRef(`CVX-SUMMARY-${periodText}`);
+  const documentMeta: IssueDocumentDescriptor = {
+    baseRef,
+    sourceModule: "CONVERTEX",
+    docType: "PRODUCTION_SUMMARY",
+    title: `Convertex Executive Summary (${periodText})`,
+    referenceTag: periodText,
+    sourceUrl: "/dashboard/production/convertex/summary",
+    summarySnapshot: {
+      periodText,
+      totalWasteKg: data.wastage.totalWasteKg,
+    },
+  };
+
+  const handlePrint = () => {
+    void issueAndPrintDocument({
+      descriptor: documentMeta,
+      generateHtml: () => generateConvertexSummaryHtml(data, dateRange),
+    });
+  };
   const totalWaste = data.wastage.totalWasteKg || 1;
   const wasteStreams = [
     { label: "Loom Wastage", kg: data.wastage.loomWasteKg, share: totalWaste > 0 ? (data.wastage.loomWasteKg / totalWaste) * 100 : 0 },
@@ -66,9 +87,10 @@ export function ConvertexSummaryPrintModal({
           <div className="flex items-center gap-2">
             <WhatsAppShareButton
               getHtml={() => generateConvertexSummaryHtml(data, dateRange)}
-              fileName={`CVX-SUMMARY-${periodText}`}
+              fileName={baseRef}
               title={`Convertex Executive Summary (${periodText})`}
               message={`Convertex Production & Wastage Executive Summary (${periodText})`}
+              documentMeta={documentMeta}
             />
             <button
               onClick={() => exportConvertexSummaryExcel(data, dateRange)}
@@ -78,7 +100,7 @@ export function ConvertexSummaryPrintModal({
               Download Excel
             </button>
             <button
-              onClick={() => printConvertexSummaryReport(data, dateRange)}
+              onClick={handlePrint}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-primary hover:bg-primary/90 text-white transition-colors shadow-xs"
             >
               <Printer className="h-3.5 w-3.5" />

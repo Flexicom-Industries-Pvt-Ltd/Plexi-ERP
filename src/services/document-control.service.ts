@@ -1,0 +1,350 @@
+import { db } from "@/lib/db";
+import { Module, Prisma } from "@/generated/prisma";
+import { withTransaction } from "@/lib/transaction";
+import { logEvent } from "@/lib/logging";
+import {
+  formatRevisionedDocRef,
+  sanitizeBaseRef,
+  sanitizeSummarySnapshot,
+} from "@/lib/document-control/document-registry";
+
+export interface IssueDocumentInput {
+  baseRef: string;
+  sourceModule: string;
+  docType: string;
+  title: string;
+  channel?: "PRINT" | "WHATSAPP_PDF";
+  businessDate?: string | null;
+  shiftName?: string | null;
+  machineNo?: string | null;
+  referenceTag?: string | null;
+  sourceEntityId?: string | null;
+  sourceUrl?: string | null;
+  summarySnapshot?: Record<string, unknown> | null;
+  issuedById?: string | null;
+  issuedByName?: string | null;
+  issuedByIp?: string | null;
+}
+
+export interface ListDocumentsFilters {
+  q?: string;
+  sourceModule?: string;
+  docType?: string;
+  status?: "ISSUED" | "RETRACTED" | "";
+  channel?: "PRINT" | "WHATSAPP_PDF" | "";
+  shiftName?: string;
+  issuedById?: string;
+  dateFrom?: string;
+  dateTo?: string;
+  businessDateFrom?: string;
+  businessDateTo?: string;
+  page?: number;
+  limit?: number;
+}
+
+export interface RetractDocumentInput {
+  docRef: string;
+  reason: string;
+  retractedById?: string | null;
+  retractedByName?: string | null;
+}
+
+export class DocumentControlService {
+  /**
+   * Atomically assigns the next sequential revision for `baseRef`,
+   * persists a lean IssuedDocument record, and records AuditLog + LogEntry telemetry.
+   * Existing revisions remain ISSUED unless manually retracted.
+   */
+  static async issueDocument(input: IssueDocumentInput) {
+    const cleanBaseRef = sanitizeBaseRef(input.baseRef);
+    const channel = input.channel === "WHATSAPP_PDF" ? "WHATSAPP_PDF" : "PRINT";
+    const boundedSnapshot = sanitizeSummarySnapshot(input.summarySnapshot);
+
+    const created = await withTransaction(
+      {
+        action: "ISSUE_DOCUMENT",
+        module: Module.DOCUMENT_CONTROL,
+        entityId: cleanBaseRef,
+        newValues: {
+          baseRef: cleanBaseRef,
+          sourceModule: input.sourceModule,
+          docType: input.docType,
+          channel,
+          referenceTag: input.referenceTag || null,
+        },
+      },
+      async (tx, context) => {
+        const agg = await tx.issuedDocument.aggregate({
+          where: { baseRef: cleanBaseRef },
+          _max: { revision: true },
+        });
+        const nextRevision = (agg._max.revision ?? 0) + 1;
+        const docRef = formatRevisionedDocRef(cleanBaseRef, nextRevision);
+
+        return tx.issuedDocument.create({
+          data: {
+            docRef,
+            baseRef: cleanBaseRef,
+            revision: nextRevision,
+            sourceModule: input.sourceModule.trim().toUpperCase(),
+            docType: input.docType.trim().toUpperCase(),
+            title: input.title.trim().slice(0, 180),
+            channel,
+            status: "ISSUED",
+            businessDate: input.businessDate?.trim() || null,
+            shiftName: input.shiftName?.trim() || null,
+            machineNo: input.machineNo?.trim() || null,
+            referenceTag: input.referenceTag?.trim().slice(0, 120) || null,
+            sourceEntityId: input.sourceEntityId?.trim() || null,
+            sourceUrl: input.sourceUrl?.trim().slice(0, 300) || null,
+            summarySnapshot: boundedSnapshot ?? Prisma.JsonNull,
+            issuedById: input.issuedById || context.userId || null,
+            issuedByName: input.issuedByName?.trim() || null,
+            issuedByIp: input.issuedByIp || context.ipAddress || null,
+          },
+        });
+      }
+    );
+
+    void logEvent({
+      userId: created.issuedById ?? undefined,
+      module: "DOCUMENT_CONTROL",
+      severity: "INFO",
+      action: `DOCUMENT_ISSUED:${channel}`,
+      payload: {
+        docRef: created.docRef,
+        baseRef: created.baseRef,
+        revision: created.revision,
+        sourceModule: created.sourceModule,
+        docType: created.docType,
+        referenceTag: created.referenceTag,
+      },
+    });
+
+    return created;
+  }
+
+  /**
+   * Lists issued documents with cursor-friendly pagination, instant multi-field Doc Ref search,
+   * multi-facet filters, and headline KPI counts.
+   */
+  static async listDocuments(filters: ListDocumentsFilters = {}) {
+    const page = Math.max(1, Math.floor(filters.page || 1));
+    const limit = Math.min(100, Math.max(10, Math.floor(filters.limit || 25)));
+    const skip = (page - 1) * limit;
+
+    const where: Prisma.IssuedDocumentWhereInput = {};
+    const andClauses: Prisma.IssuedDocumentWhereInput[] = [];
+
+    const query = filters.q?.trim();
+    if (query) {
+      andClauses.push({
+        OR: [
+          { docRef: { contains: query, mode: "insensitive" } },
+          { baseRef: { contains: query, mode: "insensitive" } },
+          { referenceTag: { contains: query, mode: "insensitive" } },
+          { title: { contains: query, mode: "insensitive" } },
+          { issuedByName: { contains: query, mode: "insensitive" } },
+          { machineNo: { contains: query, mode: "insensitive" } },
+          { retractReason: { contains: query, mode: "insensitive" } },
+        ],
+      });
+    }
+
+    if (filters.sourceModule) {
+      where.sourceModule = filters.sourceModule.trim().toUpperCase();
+    }
+    if (filters.docType) {
+      where.docType = filters.docType.trim().toUpperCase();
+    }
+    if (filters.status === "ISSUED" || filters.status === "RETRACTED") {
+      where.status = filters.status;
+    }
+    if (filters.channel === "PRINT" || filters.channel === "WHATSAPP_PDF") {
+      where.channel = filters.channel;
+    }
+    if (filters.shiftName?.trim()) {
+      where.shiftName = { contains: filters.shiftName.trim(), mode: "insensitive" };
+    }
+    if (filters.issuedById?.trim()) {
+      where.issuedById = filters.issuedById.trim();
+    }
+
+    if (filters.dateFrom || filters.dateTo) {
+      const issuedAtFilter: Prisma.DateTimeFilter = {};
+      if (filters.dateFrom) {
+        const start = new Date(`${filters.dateFrom}T00:00:00.000Z`);
+        if (!Number.isNaN(start.getTime())) issuedAtFilter.gte = start;
+      }
+      if (filters.dateTo) {
+        const end = new Date(`${filters.dateTo}T23:59:59.999Z`);
+        if (!Number.isNaN(end.getTime())) issuedAtFilter.lte = end;
+      }
+      if (issuedAtFilter.gte || issuedAtFilter.lte) {
+        where.issuedAt = issuedAtFilter;
+      }
+    }
+
+    if (filters.businessDateFrom || filters.businessDateTo) {
+      const bDateFilter: Prisma.StringNullableFilter = {};
+      if (filters.businessDateFrom) bDateFilter.gte = filters.businessDateFrom;
+      if (filters.businessDateTo) bDateFilter.lte = filters.businessDateTo;
+      where.businessDate = bDateFilter;
+    }
+
+    if (andClauses.length > 0) {
+      where.AND = andClauses;
+    }
+
+    const startOfToday = new Date();
+    startOfToday.setHours(0, 0, 0, 0);
+
+    const [items, total, issuedTotal, retractedTotal, issuedToday, issuers] = await Promise.all([
+      db.issuedDocument.findMany({
+        where,
+        orderBy: [{ issuedAt: "desc" }],
+        skip,
+        take: limit,
+      }),
+      db.issuedDocument.count({ where }),
+      db.issuedDocument.count({ where: { status: "ISSUED" } }),
+      db.issuedDocument.count({ where: { status: "RETRACTED" } }),
+      db.issuedDocument.count({ where: { issuedAt: { gte: startOfToday } } }),
+      db.issuedDocument.findMany({
+        where: { issuedById: { not: null } },
+        distinct: ["issuedById"],
+        select: { issuedById: true, issuedByName: true },
+        orderBy: { issuedByName: "asc" },
+        take: 100,
+      }),
+    ]);
+
+    return {
+      items,
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / limit)),
+      },
+      stats: {
+        totalAll: issuedTotal + retractedTotal,
+        issuedCount: issuedTotal,
+        retractedCount: retractedTotal,
+        issuedTodayCount: issuedToday,
+      },
+      filterOptions: {
+        issuers: issuers
+          .filter((u) => Boolean(u.issuedById))
+          .map((u) => ({
+            id: u.issuedById!,
+            name: u.issuedByName || "Unknown User",
+          })),
+      },
+    };
+  }
+
+  /**
+   * Resolves a document by exact `docRef` (or latest revision if queried by `baseRef`),
+   * along with all sibling revisions for full revision history traceability.
+   */
+  static async getDocumentByRef(rawRef: string) {
+    const cleanRef = rawRef.trim().toUpperCase();
+    if (!cleanRef) return null;
+
+    let doc = await db.issuedDocument.findUnique({
+      where: { docRef: cleanRef },
+    });
+
+    if (!doc) {
+      doc = await db.issuedDocument.findFirst({
+        where: { baseRef: cleanRef },
+        orderBy: { revision: "desc" },
+      });
+    }
+
+    if (!doc) return null;
+
+    const revisions = await db.issuedDocument.findMany({
+      where: { baseRef: doc.baseRef },
+      orderBy: { revision: "desc" },
+      select: {
+        id: true,
+        docRef: true,
+        revision: true,
+        channel: true,
+        status: true,
+        issuedByName: true,
+        issuedAt: true,
+        retractedByName: true,
+        retractedAt: true,
+        retractReason: true,
+      },
+    });
+
+    return { document: doc, revisions };
+  }
+
+  /**
+   * Manually retracts (voids) an issued document with a mandatory audit reason.
+   * Underlying submitted business reports are never modified.
+   */
+  static async retractDocument(input: RetractDocumentInput) {
+    const cleanRef = input.docRef.trim().toUpperCase();
+    const reason = input.reason.trim();
+    if (!cleanRef) {
+      throw new Error("Document reference number is required.");
+    }
+    if (reason.length < 3) {
+      throw new Error("A retraction reason of at least 3 characters is required.");
+    }
+
+    const updated = await withTransaction(
+      {
+        action: "RETRACT_DOCUMENT",
+        module: Module.DOCUMENT_CONTROL,
+        entityId: cleanRef,
+        oldValues: { status: "ISSUED" },
+        newValues: { status: "RETRACTED", retractReason: reason },
+      },
+      async (tx, context) => {
+        const existing = await tx.issuedDocument.findUnique({
+          where: { docRef: cleanRef },
+        });
+        if (!existing) {
+          throw new Error(`Issued document "${cleanRef}" was not found.`);
+        }
+        if (existing.status === "RETRACTED") {
+          throw new Error(`Document "${cleanRef}" has already been retracted.`);
+        }
+
+        return tx.issuedDocument.update({
+          where: { id: existing.id },
+          data: {
+            status: "RETRACTED",
+            retractedById: input.retractedById || context.userId || null,
+            retractedByName: input.retractedByName?.trim() || "Authorized User",
+            retractedAt: new Date(),
+            retractReason: reason.slice(0, 500),
+          },
+        });
+      }
+    );
+
+    void logEvent({
+      userId: updated.retractedById ?? undefined,
+      module: "DOCUMENT_CONTROL",
+      severity: "NOTICE",
+      action: "DOCUMENT_RETRACTED",
+      payload: {
+        docRef: updated.docRef,
+        baseRef: updated.baseRef,
+        sourceModule: updated.sourceModule,
+        docType: updated.docType,
+        retractReason: updated.retractReason,
+      },
+    });
+
+    return updated;
+  }
+}

@@ -17,9 +17,10 @@ import {
 import { exportLoomRollCuttingExcel } from "@/lib/loom/loom-roll-cutting-export";
 import {
   generateLoomRollCuttingHtml,
-  printLoomRollCutting,
 } from "@/lib/loom/print-loom-roll-cutting";
 import { WhatsAppShareButton } from "@/components/shared/WhatsAppShareButton";
+import { issueAndPrintDocument } from "@/lib/document-control/client-issue";
+import { IssueDocumentDescriptor } from "@/lib/document-control/document-registry";
 
 interface LoomRollCuttingPrintModalProps {
   open: boolean;
@@ -64,8 +65,31 @@ export function LoomRollCuttingPrintModal({
   const contractorSummaries = computeContractorRollSummary(entries);
   const qualitySummaries = computeQualityRollSummary(entries);
 
+  const documentMeta: IssueDocumentDescriptor = {
+    baseRef: docRef,
+    sourceModule: "LOOM",
+    docType: "LOOM_ROLL_CUTTING",
+    title: `Loom Roll Cutting Report (${report.date})`,
+    businessDate: report.date || null,
+    shiftName: report.shiftName || null,
+    referenceTag: `${entries.length} Rolls`,
+    sourceUrl: "/dashboard/production/loom?tab=roll-cutting",
+    summarySnapshot: {
+      date: report.date,
+      shiftName: report.shiftName,
+      status: report.status,
+      rollCount: entries.length,
+      totalMeters,
+      totalNettKg: totalNett,
+      overallAvgGsm: overallAvg,
+    },
+  };
+
   const handlePrint = () => {
-    printLoomRollCutting({ report, entries, kpis });
+    void issueAndPrintDocument({
+      descriptor: documentMeta,
+      generateHtml: () => generateLoomRollCuttingHtml({ report, entries, kpis }),
+    });
   };
 
   const handleExportExcel = () => {
@@ -110,6 +134,7 @@ export function LoomRollCuttingPrintModal({
               fileName={docRef}
               title={`Loom Roll Cutting Report (${report.date})`}
               message={`Loom Roll Cutting Report — ${report.date} • ${report.shiftName} • ${entries.length} Roll(s) (Ref: ${docRef})`}
+              documentMeta={documentMeta}
             />
             <button
               onClick={handleExportExcel}

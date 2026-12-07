@@ -4,6 +4,9 @@ import React, { useState } from "react";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { shareReportPdfViaWhatsApp } from "@/lib/shared/whatsapp-share";
+import { IssueDocumentDescriptor } from "@/lib/document-control/document-registry";
+import { issueControlledDocumentRecord } from "@/lib/document-control/client-issue";
+import { stampControlledPrintHtml } from "@/lib/document-control/html-stamp";
 
 interface WhatsAppShareButtonProps {
   getHtml: () => string;
@@ -12,6 +15,8 @@ interface WhatsAppShareButtonProps {
   message?: string;
   label?: string;
   className?: string;
+  documentMeta?: IssueDocumentDescriptor;
+  onIssued?: (docRef: string) => void;
 }
 
 /**
@@ -25,6 +30,8 @@ export function WhatsAppShareButton({
   message,
   label = "Send via WhatsApp",
   className,
+  documentMeta,
+  onIssued,
 }: WhatsAppShareButtonProps) {
   const [isSharing, setIsSharing] = useState(false);
 
@@ -32,11 +39,39 @@ export function WhatsAppShareButton({
     if (isSharing) return;
     setIsSharing(true);
     try {
+      let resolvedFileName = fileName;
+      let resolvedMessage = message;
+      let resolvedGetHtml = getHtml;
+
+      if (documentMeta) {
+        const issued = await issueControlledDocumentRecord(documentMeta, "WHATSAPP_PDF");
+        resolvedFileName = issued.docRef;
+        if (resolvedMessage && issued.baseRef && resolvedMessage.includes(issued.baseRef)) {
+          resolvedMessage = resolvedMessage.replace(issued.baseRef, issued.docRef);
+        } else if (resolvedMessage) {
+          resolvedMessage = `${resolvedMessage} • Doc Ref: ${issued.docRef}`;
+        } else {
+          resolvedMessage = `${title} (Ref: ${issued.docRef})`;
+        }
+
+        const stampMeta = {
+          docRef: issued.docRef,
+          baseRef: issued.baseRef,
+          revision: issued.revision,
+          status: issued.status,
+          issuedAt: issued.issuedAt,
+          issuedByName: issued.issuedByName,
+          origin: typeof window !== "undefined" ? window.location.origin : "",
+        };
+        resolvedGetHtml = () => stampControlledPrintHtml(getHtml(), stampMeta);
+        onIssued?.(issued.docRef);
+      }
+
       await shareReportPdfViaWhatsApp({
-        getHtml,
-        fileName,
+        getHtml: resolvedGetHtml,
+        fileName: resolvedFileName,
         title,
-        message,
+        message: resolvedMessage,
       });
     } catch (err) {
       toast.error(

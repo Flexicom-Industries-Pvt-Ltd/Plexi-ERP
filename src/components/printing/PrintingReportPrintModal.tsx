@@ -4,9 +4,10 @@ import React, { useMemo } from "react";
 import { PrintingDailyReportData, computePrintingTotals } from "@/lib/printing/printing-types";
 import {
   generatePrintingReportHtml,
-  printPrintingReport,
 } from "@/lib/printing/print-printing-report";
 import { WhatsAppShareButton } from "@/components/shared/WhatsAppShareButton";
+import { issueAndPrintDocument } from "@/lib/document-control/client-issue";
+import { IssueDocumentDescriptor } from "@/lib/document-control/document-registry";
 import { exportPrintingReportExcel } from "@/lib/printing/printing-export";
 import { FileText, Printer, FileSpreadsheet, X } from "lucide-react";
 
@@ -36,8 +37,30 @@ export function PrintingReportPrintModal({
     hour12: true,
   });
 
+  const documentMeta: IssueDocumentDescriptor = {
+    baseRef: docRef,
+    sourceModule: "PRINTING",
+    docType: "DAILY_PRODUCTION",
+    title: `Printing Daily Production Report (${data.date})`,
+    businessDate: data.date || null,
+    shiftName: data.shiftName || null,
+    referenceTag: `${data.entries.length} Rolls`,
+    sourceUrl: "/dashboard/production/printing",
+    summarySnapshot: {
+      date: data.date,
+      shiftName: data.shiftName,
+      status: data.status,
+      rollCount: data.entries.length,
+      totalPrintMtrs: totals.totalPrintMtrs,
+      totalNetWt: totals.totalNetWt,
+    },
+  };
+
   const handlePrint = () => {
-    printPrintingReport(data);
+    void issueAndPrintDocument({
+      descriptor: documentMeta,
+      generateHtml: () => generatePrintingReportHtml(data),
+    });
   };
 
   const handleExportExcel = () => {
@@ -82,6 +105,7 @@ export function PrintingReportPrintModal({
               fileName={docRef}
               title={`Printing Daily Production Report (${data.date})`}
               message={`Printing Daily Production Report — ${data.date} • ${data.shiftName} (Ref: ${docRef})`}
+              documentMeta={documentMeta}
             />
             <button
               onClick={handleExportExcel}

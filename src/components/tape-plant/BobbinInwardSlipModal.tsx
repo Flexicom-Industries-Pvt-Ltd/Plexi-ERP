@@ -5,9 +5,10 @@ import { X, Printer, FileText } from "lucide-react";
 import {
   BobbinInwardSlipData,
   generateBobbinInwardSlipHtml,
-  printBobbinInwardSlip,
 } from "@/lib/tape-plant/print-bobbin-inward-slip";
 import { WhatsAppShareButton } from "@/components/shared/WhatsAppShareButton";
+import { issueAndPrintDocument } from "@/lib/document-control/client-issue";
+import { IssueDocumentDescriptor } from "@/lib/document-control/document-registry";
 
 interface BobbinInwardSlipModalProps {
   open: boolean;
@@ -27,8 +28,28 @@ export function BobbinInwardSlipModal({ open, onClose, data }: BobbinInwardSlipM
     hour12: true,
   });
 
+  const baseRef = `TP-INW-${data.referenceNo}`;
+  const documentMeta: IssueDocumentDescriptor = {
+    baseRef,
+    sourceModule: "TAPE_PLANT",
+    docType: "BOBBIN_INWARD_SLIP",
+    title: `Bobbin Inward Slip (${data.referenceNo})`,
+    businessDate: data.date || null,
+    shiftName: data.shiftName || null,
+    referenceTag: data.referenceNo,
+    sourceUrl: "/dashboard/production/tape-plant?tab=bobbin-issue",
+    summarySnapshot: {
+      referenceNo: data.referenceNo,
+      recipeQuality: data.recipeQuality,
+      netKg: data.netKg,
+    },
+  };
+
   const handlePrint = () => {
-    printBobbinInwardSlip(data);
+    void issueAndPrintDocument({
+      descriptor: documentMeta,
+      generateHtml: () => generateBobbinInwardSlipHtml(data),
+    });
   };
 
   return (
@@ -48,9 +69,10 @@ export function BobbinInwardSlipModal({ open, onClose, data }: BobbinInwardSlipM
           <div className="flex items-center gap-2">
             <WhatsAppShareButton
               getHtml={() => generateBobbinInwardSlipHtml(data)}
-              fileName={`TP-INW-${data.referenceNo}`}
+              fileName={baseRef}
               title={`Bobbin Inward Slip (${data.referenceNo})`}
               message={`Tape Plant Bobbin Inward Slip ${data.referenceNo} — ${data.recipeQuality} • Net: ${data.netKg.toFixed(2)} kg`}
+              documentMeta={documentMeta}
             />
             <button
               type="button"
