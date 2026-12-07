@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
 import { UsersClient } from "./users-client";
-import { requirePermission } from "@/lib/permissions";
+import { getAuthenticatedUserWithRole, requirePermission } from "@/lib/permissions";
+import { isSuperAdminRole } from "@/lib/rbac";
 import { Module } from "@/generated/prisma";
 import { Metadata } from "next";
 
@@ -11,9 +12,10 @@ export const metadata: Metadata = {
 export const dynamic = "force-dynamic";
 
 export default async function UsersPage() {
-  await requirePermission(Module.SETTINGS, "canRead");
+  await requirePermission([Module.SETTINGS, Module.USERS], "canRead");
 
-  const [users, roles, departments] = await Promise.all([
+  const [currentUser, rawUsers, roles, departments] = await Promise.all([
+    getAuthenticatedUserWithRole(),
     db.user.findMany({
       orderBy: { createdAt: 'desc' },
       include: { 
@@ -29,6 +31,19 @@ export default async function UsersPage() {
     })
   ]);
 
+  const users = rawUsers.map(({ password: _password, ...sanitized }) => sanitized);
+  const canDelete = Boolean(
+    currentUser?.role &&
+      (isSuperAdminRole(currentUser.role.name) ||
+        currentUser.role.permissions.some(
+          (p) =>
+            (p.module === Module.SETTINGS ||
+              p.module === Module.USERS ||
+              p.module === "ALL") &&
+            p.canDelete
+        ))
+  );
+
   return (
     <div className="flex flex-col gap-6 p-6 lg:p-8 max-w-7xl mx-auto w-full">
       <div className="flex flex-col gap-2">
@@ -42,6 +57,8 @@ export default async function UsersPage() {
         users={users}
         roles={roles}
         departments={departments}
+        currentUserId={currentUser?.id ?? null}
+        canDelete={canDelete}
       />
     </div>
   );

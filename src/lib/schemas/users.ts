@@ -26,6 +26,10 @@ export const ToggleStatusSchema = z.object({
   isActive: z.boolean(),
 });
 
+export const DeleteUserSchema = z.object({
+  id: z.string().min(1, "User ID is required"),
+});
+
 export const UpdateProfileSchema = z.object({
   id: z.string(),
   name: z.string().optional(),

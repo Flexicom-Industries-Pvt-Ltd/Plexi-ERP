@@ -1,19 +1,10 @@
 import { db } from "@/lib/db";
 import { Module } from "@/generated/prisma";
 import { unstable_cache } from "next/cache";
+import { isSuperAdminRole, PermissionAction } from "@/lib/rbac-utils";
 
-export type PermissionAction = "canCreate" | "canRead" | "canUpdate" | "canDelete";
-
-/**
- * Case-insensitive and variant-aware Super Admin / System Admin detector (ERP-010)
- * Only legitimate SuperAdmin and SystemAdmin roles are granted bypass access.
- * Generic "Admin" roles do NOT receive global super admin bypass.
- */
-export function isSuperAdminRole(roleName?: string | null): boolean {
-  if (!roleName) return false;
-  const normalized = roleName.trim().toUpperCase().replace(/[\s_-]/g, "");
-  return normalized === "SUPERADMIN" || normalized === "SYSTEMADMIN";
-}
+export { isSuperAdminRole };
+export type { PermissionAction };
 
 export const getRolePermissions = unstable_cache(
   async (roleName: string, moduleName: Module) => {
