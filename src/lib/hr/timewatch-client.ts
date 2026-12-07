@@ -5,6 +5,7 @@ import {
   TimeWatchDeviceResponse,
   NormalizedPunch,
 } from "./timewatch-types";
+import { makeIstDate } from "./ist-time";
 
 const DEFAULT_TIMEWATCH_URL =
   process.env.TIMEWATCH_API_URL || "http://192.168.1.66:8001/TimeWatchAPI";
@@ -12,28 +13,61 @@ const DEFAULT_TIMEWATCH_KEY =
   process.env.TIMEWATCH_API_KEY || "";
 
 /**
- * Normalizes different date string variations into standard UTC Date objects.
+ * Normalizes TimeWatch / iAS direction flags (`"0"`, `"I"`, `"IN"`, `"1"`, `"O"`, `"OUT"`).
+ */
+export function normalizePunchDirection(rawMode?: string | null): "IN" | "OUT" | "AUTO" {
+  const normalized = String(rawMode ?? "").trim().toUpperCase();
+  if (normalized === "0" || normalized === "I" || normalized === "IN") {
+    return "IN";
+  }
+  if (normalized === "1" || normalized === "O" || normalized === "OUT") {
+    return "OUT";
+  }
+  return "AUTO";
+}
+
+/**
+ * Normalizes TimeWatch iDMS & iAS date strings into UTC Date objects,
+ * treating timezone-less strings as IST (`+05:30`) regardless of server `TZ`.
  */
 export function parseTimeWatchTimestamp(raw: string): Date {
   if (!raw) return new Date(NaN);
   const trimmed = raw.trim();
 
-  // Try standard ISO
-  if (trimmed.includes("T")) {
+  // Explicit timezone offset (e.g. "2026-10-30T08:00:00+05:30" or "...Z")
+  if (/(?:Z|[+-]\d{2}:?\d{2})$/i.test(trimmed)) {
     const d = new Date(trimmed);
-    if (!isNaN(d.getTime())) return d;
+    return isNaN(d.getTime()) ? new Date(NaN) : d;
   }
 
-  // Handle "YYYY-MM-DD HH:mm:ss" or "YYYY-MM-DD HH:mm"
-  if (trimmed.includes(" ") && trimmed.includes("-")) {
-    const [datePart, timePart] = trimmed.split(" ");
-    const [year, month, day] = datePart.split("-").map(Number);
-    const timeSegments = (timePart || "").split(":").map(Number);
-    const hour = timeSegments[0] || 0;
-    const min = timeSegments[1] || 0;
-    const sec = timeSegments[2] || 0;
-    if (isNaN(year) || isNaN(month) || isNaN(day)) return new Date(NaN);
-    return new Date(Date.UTC(year, month - 1, day, hour - 5, min - 30, sec)); // IST -> UTC approx
+  // ISO / SQL datetime without offset: "YYYY-MM-DDTHH:mm[:ss]" or "YYYY-MM-DD HH:mm[:ss]"
+  const ymdMatch = trimmed.match(
+    /^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T ](\d{1,2}):(\d{1,2})(?::(\d{1,2}))?(?:\.\d+)?)?$/
+  );
+  if (ymdMatch) {
+    return makeIstDate(
+      Number(ymdMatch[1]),
+      Number(ymdMatch[2]),
+      Number(ymdMatch[3]),
+      Number(ymdMatch[4] ?? 0),
+      Number(ymdMatch[5] ?? 0),
+      Number(ymdMatch[6] ?? 0)
+    );
+  }
+
+  // Indian / Access DB format: "DD/MM/YYYY HH:mm[:ss]" or "DD-MM-YYYY HH:mm[:ss]"
+  const dmyMatch = trimmed.match(
+    /^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})(?:[T ](\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?$/
+  );
+  if (dmyMatch) {
+    return makeIstDate(
+      Number(dmyMatch[3]),
+      Number(dmyMatch[2]),
+      Number(dmyMatch[1]),
+      Number(dmyMatch[4] ?? 0),
+      Number(dmyMatch[5] ?? 0),
+      Number(dmyMatch[6] ?? 0)
+    );
   }
 
   const d = new Date(trimmed);
@@ -208,10 +242,7 @@ export class TimeWatchClient {
     rec: TimeWatchPunchRecord,
     source: NormalizedPunch["source"] = "API_REALTIME"
   ): NormalizedPunch {
-    const rawMode = String(rec.InOutMode || "0").trim();
-    // In TimeWatch: "0" = IN, "1" = OUT
-    const direction: "IN" | "OUT" | "AUTO" =
-      rawMode === "0" ? "IN" : rawMode === "1" ? "OUT" : "AUTO";
+    const direction = normalizePunchDirection(rec.InOutMode);
 
     return {
       employeeCode: String(rec.UserID || "").trim(),
