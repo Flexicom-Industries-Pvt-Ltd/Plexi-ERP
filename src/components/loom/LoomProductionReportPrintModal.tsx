@@ -20,9 +20,10 @@ import {
   ReportKpis,
   ReportPeriod,
   generateLoomProductionReportHtml,
-  printLoomProductionReport,
 } from "@/lib/loom/print-loom-production-report";
 import { WhatsAppShareButton } from "@/components/shared/WhatsAppShareButton";
+import { issueAndPrintDocument } from "@/lib/document-control/client-issue";
+import { IssueDocumentDescriptor } from "@/lib/document-control/document-registry";
 import { exportLoomProductionReportExcel } from "@/lib/loom/loom-production-report-export";
 
 export type ViewCriteria = "LOOM" | "SUPERVISOR" | "OPERATOR" | "CONSOLIDATED";
@@ -76,14 +77,34 @@ export function LoomProductionReportPrintModal({
       ? "Operator-Wise Report"
       : "Consolidated Production Report";
 
-  const handlePrint = () => {
-    printLoomProductionReport({
+  const documentMeta: IssueDocumentDescriptor = {
+    baseRef: docRef,
+    sourceModule: "LOOM",
+    docType: "LOOM_PRODUCTION_REPORT",
+    title: `Loom Production Report (${criteriaLabel})`,
+    businessDate: period.endDate || period.startDate || null,
+    shiftName: period.shiftName || null,
+    referenceTag: `${selectedCriteria} (${periodLabel})`,
+    sourceUrl: "/dashboard/production/loom?tab=production-report",
+    summarySnapshot: {
       criteria: selectedCriteria,
-      period,
-      kpis,
-      loomWise,
-      supervisorWise,
-      operatorWise,
+      periodLabel,
+      shiftName: period.shiftName,
+    },
+  };
+
+  const handlePrint = () => {
+    void issueAndPrintDocument({
+      descriptor: documentMeta,
+      generateHtml: () =>
+        generateLoomProductionReportHtml({
+          criteria: selectedCriteria,
+          period,
+          kpis,
+          loomWise,
+          supervisorWise,
+          operatorWise,
+        }),
     });
   };
 
@@ -137,6 +158,7 @@ export function LoomProductionReportPrintModal({
               fileName={docRef}
               title={`Loom Production Report (${criteriaLabel})`}
               message={`Loom Production Report (${criteriaLabel}) — ${periodLabel} • ${period.shiftName} (Ref: ${docRef})`}
+              documentMeta={documentMeta}
             />
             <button
               onClick={handleExportExcel}

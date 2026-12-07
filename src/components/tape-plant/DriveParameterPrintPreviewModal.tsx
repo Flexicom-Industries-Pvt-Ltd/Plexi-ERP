@@ -11,10 +11,11 @@ import {
 import { DriveParameterReading } from "./ProcessDriveParameterSection";
 import {
   generateDriveSheetHtml,
-  printTapePlantDriveSheet,
   DriveParameterPrintData,
 } from "@/lib/tape-plant/print-drive-parameter-sheet";
 import { WhatsAppShareButton } from "@/components/shared/WhatsAppShareButton";
+import { issueAndPrintDocument } from "@/lib/document-control/client-issue";
+import { IssueDocumentDescriptor } from "@/lib/document-control/document-registry";
 import { exportTapePlantDriveExcel } from "@/lib/tape-plant/drive-parameter-export";
 import { toast } from "sonner";
 
@@ -78,19 +79,39 @@ export function DriveParameterPrintPreviewModal({
   const avgSpacer = calcAvg(records.map((r) => r.spacerWidth));
   const avgTapeCount = calcAvg(records.map((r) => r.numberOfTape));
 
+  const drivePrintData: DriveParameterPrintData = {
+    date,
+    shiftName,
+    operatorName,
+    status,
+    records,
+  };
+
+  const documentMeta: IssueDocumentDescriptor = {
+    baseRef: docRef,
+    sourceModule: "TAPE_PLANT",
+    docType: "DRIVE_PARAMETER_SHEET",
+    title: `Tape Plant Process Drive (${date})`,
+    businessDate: date || null,
+    shiftName,
+    referenceTag: `${records.length} Slots`,
+    sourceUrl: "/dashboard/production/tape-plant?tab=drive",
+    summarySnapshot: {
+      date,
+      shiftName,
+      operatorName: operatorName || null,
+      status,
+      slotCount: records.length,
+      avgDenier,
+      avgStrength,
+    },
+  };
+
   const handlePrint = () => {
-    try {
-      printTapePlantDriveSheet({
-        date,
-        shiftName,
-        operatorName,
-        status,
-        records,
-      });
-      toast.success("Print document generated");
-    } catch (err: any) {
-      toast.error(err.message || "Failed to trigger print");
-    }
+    void issueAndPrintDocument({
+      descriptor: documentMeta,
+      generateHtml: () => generateDriveSheetHtml(drivePrintData),
+    });
   };
 
   const handleExportExcel = () => {
@@ -135,17 +156,12 @@ export function DriveParameterPrintPreviewModal({
           <div className="flex items-center gap-2">
             <WhatsAppShareButton
               getHtml={() =>
-                generateDriveSheetHtml({
-                  date,
-                  shiftName,
-                  operatorName,
-                  status,
-                  records,
-                })
+                generateDriveSheetHtml(drivePrintData)
               }
               fileName={docRef}
               title={`Tape Plant Process Drive (${date})`}
               message={`Tape Plant Process Drive Parameters — ${date} • ${shiftName} (Ref: ${docRef})`}
+              documentMeta={documentMeta}
             />
             <button
               type="button"

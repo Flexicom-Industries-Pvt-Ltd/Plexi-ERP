@@ -4,9 +4,10 @@ import React from "react";
 import { LaminationRawMaterialReportData } from "@/lib/lamination/lamination-raw-material-types";
 import {
   generateRawMaterialReportHtml,
-  printRawMaterialReport,
 } from "@/lib/lamination/print-raw-material-report";
 import { WhatsAppShareButton } from "@/components/shared/WhatsAppShareButton";
+import { issueAndPrintDocument } from "@/lib/document-control/client-issue";
+import { IssueDocumentDescriptor } from "@/lib/document-control/document-registry";
 import { exportRawMaterialReportExcel } from "@/lib/lamination/raw-material-export";
 import { FileText, Printer, FileSpreadsheet, X } from "lucide-react";
 
@@ -41,8 +42,30 @@ export function RawMaterialPrintModal({
   const netDiffSign = diffTotal > 0 ? `+${diffTotal}` : `${diffTotal}`;
   const netDiffColor = diffTotal > 0 ? "text-emerald-700" : diffTotal < 0 ? "text-amber-700" : "text-slate-800";
 
+  const documentMeta: IssueDocumentDescriptor = {
+    baseRef: docRef,
+    sourceModule: "LAMINATION",
+    docType: "RAW_MATERIAL_REPORT",
+    title: `Lamination Raw Material Report (${reportData.date})`,
+    businessDate: reportData.date || null,
+    shiftName: reportData.shiftName || null,
+    referenceTag: `${reportData.entries.length} Materials`,
+    sourceUrl: "/dashboard/production/lamination/raw-materials",
+    summarySnapshot: {
+      date: reportData.date,
+      shiftName: reportData.shiftName,
+      status: reportData.status || "DRAFT",
+      materialCount: reportData.entries.length,
+      totalPercentage,
+      diffTotalKg: diffTotal,
+    },
+  };
+
   const handlePrint = () => {
-    printRawMaterialReport(reportData);
+    void issueAndPrintDocument({
+      descriptor: documentMeta,
+      generateHtml: () => generateRawMaterialReportHtml(reportData),
+    });
   };
 
   const handleExcelExport = () => {
@@ -85,6 +108,7 @@ export function RawMaterialPrintModal({
               fileName={docRef}
               title={`Lamination Raw Material Report (${reportData.date})`}
               message={`Lamination Raw Material Consumption — ${reportData.date} • ${reportData.shiftName} (Ref: ${docRef})`}
+              documentMeta={documentMeta}
             />
             <button
               onClick={handleExcelExport}

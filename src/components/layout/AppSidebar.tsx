@@ -20,6 +20,7 @@ import {
   ScanLine,
   UserCheck,
   Recycle,
+  FileCheck2,
   X,
 } from "lucide-react";
 
@@ -197,6 +198,7 @@ export function AppSidebar({ user, allowedModules }: AppSidebarProps) {
     Boolean(allowedModules["LAMINATION"]) ||
     Boolean(allowedModules["PRINTING"]) ||
     Boolean(allowedModules["CONVERTEX"]);
+  const hasDocumentControlAccess = isSuperAdmin || Boolean(allowedModules["DOCUMENT_CONTROL"]);
 
   const visibleNavItems = navItems.filter(
     (item) => (!item.module || isSuperAdmin || allowedModules[item.module]),
@@ -514,6 +516,19 @@ export function AppSidebar({ user, allowedModules }: AppSidebarProps) {
               >
                 <ScanLine className="h-4 w-4" />
                 <span>Roll Tracing</span>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          )}
+
+          {hasDocumentControlAccess && (
+            <SidebarMenuItem>
+              <SidebarMenuButton
+                render={<Link href="/dashboard/documents" />}
+                isActive={pathname === "/dashboard/documents" || pathname.startsWith("/dashboard/documents/")}
+                tooltip="Document Control"
+              >
+                <FileCheck2 className="h-4 w-4" />
+                <span>Document Control</span>
               </SidebarMenuButton>
             </SidebarMenuItem>
           )}

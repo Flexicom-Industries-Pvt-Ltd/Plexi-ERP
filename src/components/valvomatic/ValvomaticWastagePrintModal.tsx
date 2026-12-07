@@ -7,9 +7,10 @@ import {
 } from "@/lib/valvomatic/valvomatic-types";
 import {
   generateValvomaticWastageReportHtml,
-  printValvomaticWastageReport,
 } from "@/lib/valvomatic/print-valvomatic-wastage";
 import { WhatsAppShareButton } from "@/components/shared/WhatsAppShareButton";
+import { issueAndPrintDocument } from "@/lib/document-control/client-issue";
+import { IssueDocumentDescriptor } from "@/lib/document-control/document-registry";
 import { exportValvomaticWastageReportExcel } from "@/lib/valvomatic/valvomatic-export";
 import { FileText, Printer, FileSpreadsheet, X } from "lucide-react";
 
@@ -38,6 +39,33 @@ export function ValvomaticWastagePrintModal({
   const docRef = `VLV-WS-${docDate}-${(data.shiftName || "SHIFT")
     .toUpperCase()
     .replace(/\s+/g, "")}-${(data.machineNo || "M1").replace(/[^a-zA-Z0-9]/g, "")}`;
+  const documentMeta: IssueDocumentDescriptor = {
+    baseRef: docRef,
+    sourceModule: "VALVOMATIC",
+    docType: "WASTAGE_REPORT",
+    title: `Valvomatic Wastage Report (${data.date})`,
+    businessDate: data.date || null,
+    shiftName: data.shiftName || null,
+    machineNo: data.machineNo || null,
+    referenceTag: `${totals.totalWastageKg.toFixed(1)} Kg`,
+    sourceUrl: "/dashboard/production/valvomatic/wastage",
+    summarySnapshot: {
+      date: data.date,
+      shiftName: data.shiftName,
+      machineNo: data.machineNo,
+      status: data.status,
+      totalWastageKg: totals.totalWastageKg,
+      totalWastagePct: totals.totalWastagePct,
+    },
+  };
+
+  const handlePrint = () => {
+    void issueAndPrintDocument({
+      descriptor: documentMeta,
+      generateHtml: () => generateValvomaticWastageReportHtml(data),
+    });
+  };
+
   const genTimestamp = new Date().toLocaleString("en-IN", {
     day: "2-digit",
     month: "short",
@@ -85,6 +113,7 @@ export function ValvomaticWastagePrintModal({
               fileName={docRef}
               title={`Valvomatic Wastage Report (${data.date})`}
               message={`Valvomatic Wastage Report — ${data.date} • ${data.shiftName} • Machine ${data.machineNo} (Ref: ${docRef})`}
+              documentMeta={documentMeta}
             />
             <button
               onClick={() => exportValvomaticWastageReportExcel(data)}
@@ -94,7 +123,7 @@ export function ValvomaticWastagePrintModal({
               Download Excel
             </button>
             <button
-              onClick={() => printValvomaticWastageReport(data)}
+              onClick={handlePrint}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-primary hover:bg-primary/90 text-white transition-colors shadow-xs"
             >
               <Printer className="h-3.5 w-3.5" />
