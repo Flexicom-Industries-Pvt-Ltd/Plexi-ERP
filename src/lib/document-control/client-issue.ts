@@ -23,6 +23,35 @@ export interface IssuedDocumentResult {
 }
 
 /**
+ * Parses JSON API responses created by either direct `apiSuccess(payload)` / `apiError(message)`
+ * or `{ success: true, data }` envelopes without assuming a single shape.
+ */
+export async function parseDocumentApiResponse<T>(
+  res: Response,
+  fallbackErrorMessage: string
+): Promise<T> {
+  const json = await res.json().catch(() => null);
+  if (!res.ok || json?.success === false) {
+    const errMsg =
+      (typeof json?.error === "string" ? json.error : json?.error?.message) ||
+      json?.message ||
+      fallbackErrorMessage;
+    throw new Error(errMsg);
+  }
+
+  const payload =
+    json && typeof json === "object" && "data" in json && json.success === true
+      ? json.data
+      : json;
+
+  if (!payload || typeof payload !== "object") {
+    throw new Error(fallbackErrorMessage);
+  }
+
+  return payload as T;
+}
+
+/**
  * Registers an issued document copy on the server and returns its revisioned Doc Ref (`-R01`, `-R02`).
  * Degrades gracefully if offline so shop-floor printing is never blocked.
  */
@@ -43,18 +72,21 @@ export async function issueControlledDocumentRecord(
       }),
     });
 
-    const json = await res.json().catch(() => null);
-    if (!res.ok || !json?.success || !json?.data?.docRef) {
-      throw new Error(json?.error?.message || "Failed to register issued document");
+    const data = await parseDocumentApiResponse<Partial<IssuedDocumentResult>>(
+      res,
+      "Failed to register issued document"
+    );
+    if (!data?.docRef) {
+      throw new Error("Missing docRef in issuance response");
     }
 
     return {
-      docRef: json.data.docRef,
-      baseRef: json.data.baseRef || cleanBase,
-      revision: Number(json.data.revision || 1),
-      status: json.data.status === "RETRACTED" ? "RETRACTED" : "ISSUED",
-      issuedAt: json.data.issuedAt || new Date().toISOString(),
-      issuedByName: json.data.issuedByName || null,
+      docRef: data.docRef,
+      baseRef: data.baseRef || cleanBase,
+      revision: Number(data.revision || 1),
+      status: data.status === "RETRACTED" ? "RETRACTED" : "ISSUED",
+      issuedAt: data.issuedAt || new Date().toISOString(),
+      issuedByName: data.issuedByName || null,
       isFallback: false,
     };
   } catch (err) {

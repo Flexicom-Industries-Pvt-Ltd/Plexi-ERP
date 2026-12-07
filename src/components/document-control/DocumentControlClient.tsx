@@ -31,7 +31,10 @@ import {
   getSourceModuleLabel,
 } from "@/lib/document-control/document-registry";
 import { generateControlledVerificationHtml } from "@/lib/document-control/controlled-slip";
-import { printHtmlViaIframe } from "@/lib/document-control/client-issue";
+import {
+  parseDocumentApiResponse,
+  printHtmlViaIframe,
+} from "@/lib/document-control/client-issue";
 
 export interface IssuedDocumentRecord {
   id: string;
@@ -166,14 +169,16 @@ export function DocumentControlClient({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [retractTarget, selectedDoc]);
 
-  // Debounce search query
+  // Debounce search query without triggering redundant page reset on mount
   useEffect(() => {
+    const nextTrimmed = searchInput.trim();
+    if (nextTrimmed === debouncedQuery) return;
     const timer = setTimeout(() => {
       setPage(1);
-      setDebouncedQuery(searchInput.trim());
+      setDebouncedQuery(nextTrimmed);
     }, 240);
     return () => clearTimeout(timer);
-  }, [searchInput]);
+  }, [searchInput, debouncedQuery]);
 
   const fetchDocuments = useCallback(
     async (targetPage = page) => {
@@ -197,11 +202,11 @@ export function DocumentControlClient({
         const res = await fetch(`/api/documents?${params.toString()}`, {
           cache: "no-store",
         });
-        const json = await res.json();
-        if (!res.ok || !json?.success) {
-          throw new Error(json?.error?.message || "Failed to load Document Register");
-        }
-        setData(json.data);
+        const payload = await parseDocumentApiResponse<DocumentListPayload>(
+          res,
+          "Failed to load Document Register"
+        );
+        setData(payload);
       } catch (err: any) {
         toast.error(err?.message || "Failed to load issued documents");
       } finally {
@@ -224,15 +229,56 @@ export function DocumentControlClient({
     ]
   );
 
-  // Trigger refetch when filters or page change (skip redundant mount fetch unless initialRef present)
-  const mountedRef = useRef(false);
+  // Trigger refetch only when query/filter key changes after initial SSR render
+  const initialQueryKey = JSON.stringify({
+    q: initialRef || "",
+    status: "",
+    sourceModule: "",
+    docType: "",
+    channel: "",
+    dateFrom: "",
+    dateTo: "",
+    businessDateFrom: "",
+    businessDateTo: "",
+    shiftName: "",
+    issuedById: "",
+    page: initialData.pagination.page || 1,
+  });
+  const lastQueryKeyRef = useRef<string>(initialQueryKey);
+
   useEffect(() => {
-    if (!mountedRef.current) {
-      mountedRef.current = true;
-      if (!initialRef) return;
-    }
+    const nextKey = JSON.stringify({
+      q: debouncedQuery,
+      status: statusFilter,
+      sourceModule: moduleFilter,
+      docType: docTypeFilter,
+      channel: channelFilter,
+      dateFrom,
+      dateTo,
+      businessDateFrom,
+      businessDateTo,
+      shiftName: shiftFilter.trim(),
+      issuedById: issuerFilter,
+      page,
+    });
+    if (nextKey === lastQueryKeyRef.current) return;
+    lastQueryKeyRef.current = nextKey;
     void fetchDocuments(page);
-  }, [fetchDocuments, page, initialRef]);
+  }, [
+    fetchDocuments,
+    debouncedQuery,
+    statusFilter,
+    moduleFilter,
+    docTypeFilter,
+    channelFilter,
+    dateFrom,
+    dateTo,
+    businessDateFrom,
+    businessDateTo,
+    shiftFilter,
+    issuerFilter,
+    page,
+  ]);
 
   const openDocumentDetail = useCallback(async (docOrRef: IssuedDocumentRecord | string) => {
     const docRef = typeof docOrRef === "string" ? docOrRef : docOrRef.docRef;
@@ -244,10 +290,13 @@ export function DocumentControlClient({
       const res = await fetch(`/api/documents/${encodeURIComponent(docRef)}`, {
         cache: "no-store",
       });
-      const json = await res.json();
-      if (res.ok && json?.success && json?.data?.document) {
-        setSelectedDoc(json.data.document);
-        setRevisions(json.data.revisions || []);
+      const detail = await parseDocumentApiResponse<{
+        document?: IssuedDocumentRecord;
+        revisions?: DocumentRevisionItem[];
+      }>(res, "Failed to inspect document");
+      if (detail?.document) {
+        setSelectedDoc(detail.document);
+        setRevisions(detail.revisions || []);
       }
     } catch {
       // Keep optimistic drawer data if fetch fails
@@ -349,13 +398,12 @@ export function DocumentControlClient({
           body: JSON.stringify({ reason }),
         }
       );
-      const json = await res.json();
-      if (!res.ok || !json?.success) {
-        throw new Error(json?.error?.message || "Failed to retract document");
-      }
+      const updatedDoc = await parseDocumentApiResponse<IssuedDocumentRecord>(
+        res,
+        "Failed to retract document"
+      );
 
       toast.success(`Document ${retractTarget.docRef} retracted.`);
-      const updatedDoc: IssuedDocumentRecord = json.data;
       setRetractTarget(null);
       setRetractReason("");
 
@@ -393,20 +441,10 @@ export function DocumentControlClient({
   return (
     <div className="space-y-5 text-[#111111]">
       {/* Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">
-              Document Control
-            </h1>
-            <span className="text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200">
-              Issued Register
-            </span>
-          </div>
-          <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-            Search, verify, reprint, and retract controlled documents issued across all factory modules.
-          </p>
-        </div>
+      <div className="flex items-center justify-between gap-3">
+        <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">
+          Document Control
+        </h1>
 
         <button
           type="button"
@@ -690,9 +728,6 @@ export function DocumentControlClient({
               {hasActiveFilters
                 ? "No issued documents match these filters"
                 : "No documents issued yet"}
-            </p>
-            <p className="text-xs text-slate-500 mt-1 max-w-md mx-auto">
-              Every printout and WhatsApp PDF exported from Gate, Tape Plant, Loom, Lamination, Printing, Convertex, Valvomatic, RP Plant, and Roll Trace is registered here automatically.
             </p>
             {hasActiveFilters && (
               <button
