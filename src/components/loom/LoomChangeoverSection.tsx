@@ -18,7 +18,8 @@ import {
 } from "lucide-react";
 import type { LoomChangeoverLogItem } from "@/app/api/production/loom/changeover/route";
 import { exportLoomChangeoverExcel } from "@/lib/loom/loom-changeover-export";
-import { printLoomChangeover } from "@/lib/loom/print-loom-changeover";
+import { generateLoomChangeoverHtml } from "@/lib/loom/print-loom-changeover";
+import { issueAndPrintDocument } from "@/lib/document-control/client-issue";
 import { LOOM_BREAKDOWN_REASONS } from "@/lib/loom/loom-reading-types";
 import { useProductionRealtime } from "@/hooks/useProductionRealtime";
 import { RealtimeSyncBadge } from "@/components/production/RealtimeSyncBadge";
@@ -134,12 +135,37 @@ export function LoomChangeoverSection() {
   };
 
   const handlePrint = () => {
-    printLoomChangeover({
-      logs,
-      breakdownLogs,
-      kpis,
-      filterDate,
-      filterShift: filterShift === "ALL" ? "" : filterShift,
+    const isoDate = filterDate || new Date().toISOString().slice(0, 10);
+    const docDate = new Date().toISOString().slice(0, 10).replace(/-/g, "");
+    const shiftFilter = filterShift === "ALL" ? "" : filterShift;
+    const baseRef = `LM-CO-LOG-${docDate}`;
+
+    void issueAndPrintDocument({
+      descriptor: {
+        baseRef,
+        sourceModule: "LOOM",
+        docType: "LOOM_CHANGEOVER",
+        title: `Loom Changeover & Breakdown Log (${isoDate})`,
+        businessDate: isoDate,
+        shiftName: shiftFilter || "All Shifts",
+        referenceTag: `${logs.length} Logs`,
+        sourceUrl: "/dashboard/production/loom?tab=changeover",
+        summarySnapshot: {
+          activeSubTab,
+          filterDate: filterDate || "All",
+          filterShift: filterShift || "ALL",
+          logCount: logs.length,
+          breakdownCount: breakdownLogs.length,
+        },
+      },
+      generateHtml: () =>
+        generateLoomChangeoverHtml({
+          logs,
+          breakdownLogs,
+          kpis,
+          filterDate,
+          filterShift: shiftFilter,
+        }),
     });
   };
 

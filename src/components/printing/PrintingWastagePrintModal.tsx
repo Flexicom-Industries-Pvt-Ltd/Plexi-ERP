@@ -4,9 +4,10 @@ import React from "react";
 import { PrintingWastageReportData, calculatePrintingWastage } from "@/lib/printing/printing-types";
 import {
   generatePrintingWastageHtml,
-  printPrintingWastageReport,
 } from "@/lib/printing/print-printing-wastage";
 import { WhatsAppShareButton } from "@/components/shared/WhatsAppShareButton";
+import { issueAndPrintDocument } from "@/lib/document-control/client-issue";
+import { IssueDocumentDescriptor } from "@/lib/document-control/document-registry";
 import { FileText, Printer, X } from "lucide-react";
 
 interface PrintingWastagePrintModalProps {
@@ -49,8 +50,29 @@ export function PrintingWastagePrintModal({
     assessmentColor = "text-amber-700 bg-amber-50 border-amber-200";
   }
 
+  const documentMeta: IssueDocumentDescriptor = {
+    baseRef: docRef,
+    sourceModule: "PRINTING",
+    docType: "WASTAGE_REPORT",
+    title: `Printing Wastage Report (${data.date})`,
+    businessDate: data.date || null,
+    shiftName: data.shiftName || null,
+    referenceTag: `${calc.totalWastageKg.toFixed(1)} Kg`,
+    sourceUrl: "/dashboard/production/printing/wastage",
+    summarySnapshot: {
+      date: data.date,
+      shiftName: data.shiftName,
+      status: data.status || "DRAFT",
+      totalWastageKg: calc.totalWastageKg,
+      totalWastagePct: calc.totalWastagePct,
+    },
+  };
+
   const handlePrint = () => {
-    printPrintingWastageReport(data);
+    void issueAndPrintDocument({
+      descriptor: documentMeta,
+      generateHtml: () => generatePrintingWastageHtml(data),
+    });
   };
 
   return (
@@ -89,6 +111,7 @@ export function PrintingWastagePrintModal({
               fileName={docRef}
               title={`Printing Wastage Report (${data.date})`}
               message={`Printing Wastage Report — ${data.date} • ${data.shiftName} • ${calc.totalWastageKg.toFixed(2)} Kg (Ref: ${docRef})`}
+              documentMeta={documentMeta}
             />
             <button
               onClick={handlePrint}

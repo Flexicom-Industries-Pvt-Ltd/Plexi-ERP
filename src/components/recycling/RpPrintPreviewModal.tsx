@@ -13,9 +13,10 @@ import {
 import {
   generateRpProductionHtml,
   generateWastageCollectionHtml,
-  openPrintWindow,
 } from "@/lib/recycling/print-rp-reports";
 import { WhatsAppShareButton } from "@/components/shared/WhatsAppShareButton";
+import { issueAndPrintDocument } from "@/lib/document-control/client-issue";
+import { IssueDocumentDescriptor } from "@/lib/document-control/document-registry";
 
 type RpPrintPreviewModalProps =
   | {
@@ -60,12 +61,46 @@ export function RpPrintPreviewModal(props: RpPrintPreviewModalProps) {
     hour12: true,
   });
 
+  const documentMeta: IssueDocumentDescriptor = {
+    baseRef: docRef,
+    sourceModule: "RECYCLING_PLANT",
+    docType: mode === "wastage" ? "RP_WASTAGE_COLLECTION" : "RP_PRODUCTION_REPORT",
+    title:
+      mode === "wastage"
+        ? `RP Wastage Collection Report (${reportData.date})`
+        : `RP Plant Production Report (${reportData.date})`,
+    businessDate: reportData.date || null,
+    shiftName: shifts.join(" + "),
+    referenceTag: `Sr-${serial}`,
+    sourceUrl:
+      mode === "wastage"
+        ? "/dashboard/production/recycling-plant"
+        : "/dashboard/production/recycling-plant/production",
+    summarySnapshot:
+      mode === "wastage"
+        ? {
+            serialNo: serial,
+            date: reportData.date,
+            grandTotalKg: reportData.grandTotalKg,
+            status: reportData.status,
+          }
+        : {
+            serialNo: serial,
+            date: reportData.date,
+            totalProductionOnDate: reportData.totalProductionOnDate,
+            totalClosingStock: reportData.totalClosingStock,
+            status: reportData.status,
+          },
+  };
+
   const handlePrint = () => {
-    if (mode === "wastage") {
-      openPrintWindow(generateWastageCollectionHtml(reportData));
-    } else {
-      openPrintWindow(generateRpProductionHtml(reportData));
-    }
+    void issueAndPrintDocument({
+      descriptor: documentMeta,
+      generateHtml: () =>
+        mode === "wastage"
+          ? generateWastageCollectionHtml(reportData)
+          : generateRpProductionHtml(reportData),
+    });
   };
 
   const handleExcel = () => {
@@ -130,6 +165,7 @@ export function RpPrintPreviewModal(props: RpPrintPreviewModalProps) {
                   ? `Wastage Collection Report (${reportData.date}, Sl. ${serial}) — Total: ${reportData.grandTotalKg.toFixed(1)} Kg`
                   : `R.P. Plant Production Report (${reportData.date}, Sr. ${serial}) — Closing Stock: ${reportData.totalClosingStock.toLocaleString()} Kg`
               }
+              documentMeta={documentMeta}
             />
             <button
               type="button"

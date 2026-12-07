@@ -4,9 +4,10 @@ import React from "react";
 import { PrintingProductionSummaryResult } from "@/lib/printing/printing-types";
 import {
   generatePrintingSummaryHtml,
-  printPrintingSummaryReport,
 } from "@/lib/printing/print-printing-summary";
 import { WhatsAppShareButton } from "@/components/shared/WhatsAppShareButton";
+import { issueAndPrintDocument } from "@/lib/document-control/client-issue";
+import { IssueDocumentDescriptor } from "@/lib/document-control/document-registry";
 import { FileText, Printer, X } from "lucide-react";
 
 interface PrintingSummaryPrintModalProps {
@@ -36,8 +37,27 @@ export function PrintingSummaryPrintModal({
     hour12: true,
   });
 
+  const baseRef = `PRN-SUMMARY-${(data.startDate || "ALL").replace(/-/g, "")}-${(data.endDate || "NOW").replace(/-/g, "")}`;
+  const documentMeta: IssueDocumentDescriptor = {
+    baseRef,
+    sourceModule: "PRINTING",
+    docType: "PRODUCTION_SUMMARY",
+    title: `Printing Executive Summary (${periodText})`,
+    businessDate: data.endDate || data.startDate || null,
+    referenceTag: periodText,
+    sourceUrl: "/dashboard/production/printing/summary",
+    summarySnapshot: {
+      periodText,
+      totalPrintMtrs: data.overall.totalPrintMtrs,
+      customerCount: data.customers.length,
+    },
+  };
+
   const handlePrint = () => {
-    printPrintingSummaryReport(data);
+    void issueAndPrintDocument({
+      descriptor: documentMeta,
+      generateHtml: () => generatePrintingSummaryHtml(data),
+    });
   };
 
   return (
@@ -62,9 +82,10 @@ export function PrintingSummaryPrintModal({
           <div className="flex items-center gap-2">
             <WhatsAppShareButton
               getHtml={() => generatePrintingSummaryHtml(data)}
-              fileName={`PRN-SUMMARY-${periodText}`}
+              fileName={baseRef}
               title={`Printing Executive Summary (${periodText})`}
               message={`Printing Production Summary (${periodText}) — ${data.overall.totalPrintMtrs.toLocaleString()} Metres`}
+              documentMeta={documentMeta}
             />
             <button
               onClick={handlePrint}

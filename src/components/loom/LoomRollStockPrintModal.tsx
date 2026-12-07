@@ -11,9 +11,10 @@ import { LoomRollStockItem, LoomRollStockSummary } from "@/lib/loom/loom-roll-st
 import { exportLoomRollStockExcel } from "@/lib/loom/loom-roll-stock-export";
 import {
   generateLoomRollStockHtml,
-  printLoomRollStock,
 } from "@/lib/loom/print-loom-roll-stock";
 import { WhatsAppShareButton } from "@/components/shared/WhatsAppShareButton";
+import { issueAndPrintDocument } from "@/lib/document-control/client-issue";
+import { IssueDocumentDescriptor } from "@/lib/document-control/document-registry";
 
 interface LoomRollStockPrintModalProps {
   open: boolean;
@@ -43,8 +44,26 @@ export function LoomRollStockPrintModal({
     hour12: true,
   });
 
+  const isoDate = new Date().toISOString().slice(0, 10);
+  const documentMeta: IssueDocumentDescriptor = {
+    baseRef: docRef,
+    sourceModule: "LOOM",
+    docType: "LOOM_ROLL_STOCK",
+    title: `Loom Roll Stock (${rolls.length} Rolls)`,
+    businessDate: isoDate,
+    referenceTag: `${rolls.length} Rolls`,
+    sourceUrl: "/dashboard/production/loom?tab=roll-stock",
+    summarySnapshot: {
+      filterLabel,
+      rollCount: rolls.length,
+    },
+  };
+
   const handlePrint = () => {
-    printLoomRollStock({ rolls, summary, filterLabel });
+    void issueAndPrintDocument({
+      descriptor: documentMeta,
+      generateHtml: () => generateLoomRollStockHtml({ rolls, summary, filterLabel }),
+    });
   };
 
   const handleExportExcel = () => {
@@ -83,6 +102,7 @@ export function LoomRollStockPrintModal({
               fileName={docRef}
               title={`Loom Roll Stock (${rolls.length} Rolls)`}
               message={`Loom Roll Stock — ${filterLabel} • ${rolls.length} Rolls (Ref: ${docRef})`}
+              documentMeta={documentMeta}
             />
             <button
               onClick={handleExportExcel}
