@@ -12,9 +12,10 @@ import { LoomReadingEntryItem, IntervalKpiSummary } from "@/lib/loom/loom-readin
 import { exportLoomReadingSheetExcel } from "@/lib/loom/loom-reading-export";
 import {
   generateLoomReadingHtml,
-  printLoomReadingSheet,
 } from "@/lib/loom/print-loom-reading";
 import { WhatsAppShareButton } from "@/components/shared/WhatsAppShareButton";
+import { issueAndPrintDocument } from "@/lib/document-control/client-issue";
+import { IssueDocumentDescriptor } from "@/lib/document-control/document-registry";
 
 interface LoomReadingPrintPreviewModalProps {
   open: boolean;
@@ -115,28 +116,53 @@ export function LoomReadingPrintPreviewModal({
     ? Math.round((effValues.reduce((a, b) => a + b, 0) / effValues.length) * 10) / 10
     : kpis?.averageEfficiency || 0;
 
-  const handlePrint = () => {
-    printLoomReadingSheet({
+  const readingOptions = {
+    date,
+    shiftName,
+    preparedBy,
+    checkedBy,
+    approvedBy,
+    timeSlots,
+    initialTimeSlot,
+    entries,
+    kpis: {
+      totalLooms: 91,
+      runningLoomsCount: runningLooms,
+      idleLoomsCount: idleLooms,
+      totalShiftMeters: totalMeters,
+      totalShiftKg: totalKg,
+      totalWastageKg: kpis?.totalWastageKg || 0,
+      averageEfficiency,
+      totalBreakdownMins: kpis?.totalBreakdownMins ?? totalBreakdownMins,
+      intervalTotals: [],
+    },
+    filterActiveOnly: false,
+  };
+
+  const documentMeta: IssueDocumentDescriptor = {
+    baseRef: docRef,
+    sourceModule: "LOOM",
+    docType: "LOOM_READING_SHEET",
+    title: `2 Hours Loom Reading Sheet (${date})`,
+    businessDate: date || null,
+    shiftName,
+    referenceTag: `${entries.length} Looms`,
+    sourceUrl: "/dashboard/production/loom?tab=reading-sheet",
+    summarySnapshot: {
       date,
       shiftName,
-      preparedBy,
-      checkedBy,
-      approvedBy,
-      timeSlots,
-      initialTimeSlot,
-      entries,
-      kpis: {
-        totalLooms: 91,
-        runningLoomsCount: runningLooms,
-        idleLoomsCount: idleLooms,
-        totalShiftMeters: totalMeters,
-        totalShiftKg: totalKg,
-        totalWastageKg: kpis?.totalWastageKg || 0,
-        averageEfficiency,
-        totalBreakdownMins: kpis?.totalBreakdownMins ?? totalBreakdownMins,
-        intervalTotals: [],
-      },
-      filterActiveOnly: false,
+      runningLooms,
+      idleLooms,
+      totalMeters,
+      totalKg,
+      averageEfficiency,
+    },
+  };
+
+  const handlePrint = () => {
+    void issueAndPrintDocument({
+      descriptor: documentMeta,
+      generateHtml: () => generateLoomReadingHtml(readingOptions),
     });
   };
 
@@ -195,33 +221,11 @@ export function LoomReadingPrintPreviewModal({
           {/* Action Buttons */}
           <div className="flex items-center gap-2">
             <WhatsAppShareButton
-              getHtml={() =>
-                generateLoomReadingHtml({
-                  date,
-                  shiftName,
-                  preparedBy,
-                  checkedBy,
-                  approvedBy,
-                  timeSlots,
-                  initialTimeSlot,
-                  entries,
-                  kpis: {
-                    totalLooms: 91,
-                    runningLoomsCount: runningLooms,
-                    idleLoomsCount: idleLooms,
-                    totalShiftMeters: totalMeters,
-                    totalShiftKg: totalKg,
-                    totalWastageKg: kpis?.totalWastageKg || 0,
-                    averageEfficiency,
-                    totalBreakdownMins: kpis?.totalBreakdownMins ?? totalBreakdownMins,
-                    intervalTotals: [],
-                  },
-                  filterActiveOnly: false,
-                })
-              }
+              getHtml={() => generateLoomReadingHtml(readingOptions)}
               fileName={docRef}
               title={`2 Hours Loom Reading Sheet (${date})`}
               message={`2 Hours Loom Reading Sheet — ${date} • ${shiftName} • ${totalMeters.toLocaleString()} m (Ref: ${docRef})`}
+              documentMeta={documentMeta}
             />
             <button
               onClick={handleExportExcel}

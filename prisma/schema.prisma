@@ -28,6 +28,7 @@ enum Module {
   DISPATCH
   DATA_CENTRE
   HR
+  DOCUMENT_CONTROL
 }
 
 
@@ -109,6 +110,8 @@ model User {
   finishedGoodsLotsReceived    FinishedGoodsLot[]           @relation("FinishedGoodsReceiver")
   dispatchOrdersCreated        DispatchOrder[]              @relation("DispatchOrderCreator")
   dispatchOrdersLoaded         DispatchOrder[]              @relation("DispatchOrderLoader")
+  issuedDocuments              IssuedDocument[]             @relation("IssuedDocumentIssuer")
+  retractedDocuments           IssuedDocument[]             @relation("IssuedDocumentRetractor")
   createdAt         DateTime       @default(now())
   updatedAt     DateTime    @updatedAt
 
@@ -2987,4 +2990,52 @@ model RpProductionReport {
 
   @@index([status])
   @@index([serialNo])
+}
+
+// ==========================================
+// Document Control: Issued Document Register
+// ==========================================
+
+enum IssuedDocumentStatus {
+  ISSUED
+  RETRACTED
+}
+
+model IssuedDocument {
+  id              String               @id @default(cuid())
+  docRef          String               @unique
+  baseRef         String
+  revision        Int                  @default(1)
+  sourceModule    String               // e.g., SECURITY_GATE, TAPE_PLANT, LOOM, LAMINATION, PRINTING, CONVERTEX, VALVOMATIC, RECYCLING_PLANT, PRODUCTION
+  docType         String               // e.g., PRODUCTION_REPORT, WASTAGE_REPORT, GATE_TRANSPORT_SLIP, BOBBIN_ISSUE_SLIP
+  title           String
+  channel         String               @default("PRINT") // PRINT | WHATSAPP_PDF
+  status          IssuedDocumentStatus @default(ISSUED)
+  businessDate    String?              // YYYY-MM-DD when applicable
+  shiftName       String?
+  machineNo       String?
+  referenceTag    String?              // Roll No / Truck No / Slip No / Serial / Period label
+  sourceEntityId  String?
+  sourceUrl       String?
+  summarySnapshot Json?
+  issuedById      String?
+  issuedByName    String?
+  issuedByIp      String?
+  issuedAt        DateTime             @default(now())
+  retractedById   String?
+  retractedByName String?
+  retractedAt     DateTime?
+  retractReason   String?
+
+  issuedBy    User? @relation("IssuedDocumentIssuer", fields: [issuedById], references: [id], onDelete: SetNull)
+  retractedBy User? @relation("IssuedDocumentRetractor", fields: [retractedById], references: [id], onDelete: SetNull)
+
+  @@unique([baseRef, revision])
+  @@index([baseRef])
+  @@index([status, issuedAt(sort: Desc)])
+  @@index([sourceModule, docType, issuedAt(sort: Desc)])
+  @@index([businessDate])
+  @@index([referenceTag])
+  @@index([issuedById])
+  @@index([issuedAt(sort: Desc)])
 }

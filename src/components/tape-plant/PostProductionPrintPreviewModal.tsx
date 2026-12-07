@@ -15,10 +15,11 @@ import {
 import { RecipePostProductionEntry } from "./PostProductionSection";
 import {
   generatePostProductionSheetHtml,
-  printTapePlantPostProductionSheet,
   PostProductionPrintData,
 } from "@/lib/tape-plant/print-post-production-sheet";
 import { WhatsAppShareButton } from "@/components/shared/WhatsAppShareButton";
+import { issueAndPrintDocument } from "@/lib/document-control/client-issue";
+import { IssueDocumentDescriptor } from "@/lib/document-control/document-registry";
 import { exportTapePlantPostProductionExcel } from "@/lib/tape-plant/post-production-export";
 import { toast } from "sonner";
 
@@ -70,8 +71,33 @@ export function PostProductionPrintPreviewModal({
     entries,
   };
 
+  const documentMeta: IssueDocumentDescriptor = {
+    baseRef: docRef,
+    sourceModule: "TAPE_PLANT",
+    docType: "POST_PRODUCTION_SHEET",
+    title: `Tape Plant Post Production (${date})`,
+    businessDate: date || null,
+    shiftName,
+    referenceTag: `${entries.length} Runs`,
+    sourceUrl: "/dashboard/production/tape-plant?tab=post-production",
+    summarySnapshot: {
+      date,
+      shiftName,
+      operatorName: operatorName || null,
+      status,
+      totalPlannedKg,
+      totalDoneKg,
+      totalWasteKg,
+      totalNetKg,
+      overallEfficiency,
+    },
+  };
+
   const handlePrint = () => {
-    printTapePlantPostProductionSheet(printData);
+    void issueAndPrintDocument({
+      descriptor: documentMeta,
+      generateHtml: () => generatePostProductionSheetHtml(printData),
+    });
   };
 
   const handleExportExcel = () => {
@@ -120,6 +146,7 @@ export function PostProductionPrintPreviewModal({
               fileName={docRef}
               title={`Tape Plant Post Production Report (${date})`}
               message={`Tape Plant Post Production — ${date} • ${shiftName} • Eff: ${overallEfficiency}% (Ref: ${docRef})`}
+              documentMeta={documentMeta}
             />
             <button
               onClick={handleExportExcel}

@@ -7,9 +7,10 @@ import {
 } from "@/lib/printing/printing-types";
 import {
   generatePrintingRawMaterialHtml,
-  printPrintingRawMaterialReport,
 } from "@/lib/printing/print-printing-raw-materials";
 import { WhatsAppShareButton } from "@/components/shared/WhatsAppShareButton";
+import { issueAndPrintDocument } from "@/lib/document-control/client-issue";
+import { IssueDocumentDescriptor } from "@/lib/document-control/document-registry";
 import { FileText, Printer, X } from "lucide-react";
 
 interface PrintingRawMaterialPrintModalProps {
@@ -41,8 +42,29 @@ export function PrintingRawMaterialPrintModal({
     hour12: true,
   });
 
+  const documentMeta: IssueDocumentDescriptor = {
+    baseRef: docRef,
+    sourceModule: "PRINTING",
+    docType: "RAW_MATERIAL_REPORT",
+    title: `Printing Raw Material Report (${data.date})`,
+    businessDate: data.date || null,
+    shiftName: data.shiftName || null,
+    referenceTag: `${data.entries.length} Materials`,
+    sourceUrl: "/dashboard/production/printing/raw-materials",
+    summarySnapshot: {
+      date: data.date,
+      shiftName: data.shiftName,
+      status: data.status || "DRAFT",
+      totalConsumedKg: totals.totalConsumedKg,
+      overallMileage: totals.overallMileage,
+    },
+  };
+
   const handlePrint = () => {
-    printPrintingRawMaterialReport(data);
+    void issueAndPrintDocument({
+      descriptor: documentMeta,
+      generateHtml: () => generatePrintingRawMaterialHtml(data),
+    });
   };
 
   return (
@@ -81,6 +103,7 @@ export function PrintingRawMaterialPrintModal({
               fileName={docRef}
               title={`Printing Raw Material Report (${data.date})`}
               message={`Printing Raw Material Consumption — ${data.date} • ${data.shiftName} • ${totals.totalConsumedKg.toFixed(2)} Kg (Ref: ${docRef})`}
+              documentMeta={documentMeta}
             />
             <button
               onClick={handlePrint}

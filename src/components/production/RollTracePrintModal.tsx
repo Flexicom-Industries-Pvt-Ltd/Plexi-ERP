@@ -5,9 +5,10 @@ import { FileText, Printer, X, CheckCircle2, Clock } from "lucide-react";
 import { RollTraceResult } from "@/lib/production/roll-trace";
 import {
   generateRollTraceHtml,
-  printRollTrace,
 } from "@/lib/production/print-roll-trace";
 import { WhatsAppShareButton } from "@/components/shared/WhatsAppShareButton";
+import { issueAndPrintDocument } from "@/lib/document-control/client-issue";
+import { IssueDocumentDescriptor } from "@/lib/document-control/document-registry";
 
 interface RollTracePrintModalProps {
   open: boolean;
@@ -38,8 +39,25 @@ export function RollTracePrintModal({
     hour12: true,
   });
 
+  const documentMeta: IssueDocumentDescriptor = {
+    baseRef: docRef,
+    sourceModule: "PRODUCTION",
+    docType: "ROLL_TRACE_TRAVELER",
+    title: `Roll Process Traveler #${rollNumber}`,
+    referenceTag: rollNumber,
+    sourceUrl: `/dashboard/production/roll-trace?roll=${encodeURIComponent(rollNumber)}`,
+    summarySnapshot: {
+      rollNumber,
+      qualityType: data.specs.qualityType || null,
+      currentStageLabel: data.currentStageLabel,
+    },
+  };
+
   const handlePrint = () => {
-    printRollTrace(data);
+    void issueAndPrintDocument({
+      descriptor: documentMeta,
+      generateHtml: () => generateRollTraceHtml(data),
+    });
   };
 
   return (
@@ -72,6 +90,7 @@ export function RollTracePrintModal({
               fileName={docRef}
               title={`Roll Process Traveler #${rollNumber}`}
               message={`Roll Process Traveler #${rollNumber} — Stage: ${data.currentStageLabel} (Ref: ${docRef})`}
+              documentMeta={documentMeta}
             />
             <button
               onClick={handlePrint}
