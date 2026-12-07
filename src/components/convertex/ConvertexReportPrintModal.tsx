@@ -4,9 +4,10 @@ import React, { useMemo } from "react";
 import { ConvertexDailyReportData, computeConvertexTotals } from "@/lib/convertex/convertex-types";
 import {
   generateConvertexReportHtml,
-  printConvertexReport,
 } from "@/lib/convertex/print-convertex-production";
 import { WhatsAppShareButton } from "@/components/shared/WhatsAppShareButton";
+import { issueAndPrintDocument } from "@/lib/document-control/client-issue";
+import { IssueDocumentDescriptor } from "@/lib/document-control/document-registry";
 import { exportConvertexReportExcel } from "@/lib/convertex/convertex-export";
 import { FileText, Printer, FileSpreadsheet, X } from "lucide-react";
 
@@ -36,8 +37,32 @@ export function ConvertexReportPrintModal({
     hour12: true,
   });
 
+  const documentMeta: IssueDocumentDescriptor = {
+    baseRef: docRef,
+    sourceModule: "CONVERTEX",
+    docType: "DAILY_PRODUCTION",
+    title: `Convertex Daily Production Report (${data.date})`,
+    businessDate: data.date || null,
+    shiftName: data.shiftName || null,
+    machineNo: data.machineNo || null,
+    referenceTag: `${data.entries.length} Rolls`,
+    sourceUrl: "/dashboard/production/convertex",
+    summarySnapshot: {
+      date: data.date,
+      shiftName: data.shiftName,
+      machineNo: data.machineNo,
+      status: data.status,
+      rollCount: data.entries.length,
+      totalProductionPcs: totals.totalProductionPcs,
+      totalProductionKg: totals.totalProductionKg,
+    },
+  };
+
   const handlePrint = () => {
-    printConvertexReport(data);
+    void issueAndPrintDocument({
+      descriptor: documentMeta,
+      generateHtml: () => generateConvertexReportHtml(data),
+    });
   };
 
   const handleExportExcel = () => {
@@ -82,6 +107,7 @@ export function ConvertexReportPrintModal({
               fileName={docRef}
               title={`Convertex Production Report (${data.date})`}
               message={`Convertex Production Report — ${data.date} • ${data.shiftName} • Machine ${data.machineNo} (Ref: ${docRef})`}
+              documentMeta={documentMeta}
             />
             <button
               onClick={handleExportExcel}

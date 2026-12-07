@@ -28,7 +28,8 @@ import {
   LoomSummaryDataset,
   exportLoomSummaryExcel,
 } from "@/lib/loom/loom-summary-export";
-import { printLoomSummary } from "@/lib/loom/print-loom-summary";
+import { generateLoomSummaryHtml } from "@/lib/loom/print-loom-summary";
+import { issueAndPrintDocument } from "@/lib/document-control/client-issue";
 import { RecipeQualityBadge } from "../tape-plant/RecipeQualityBadge";
 import { RecipeLoomSummaryItem, LoomMachineSummaryItem } from "@/lib/loom/loom-summary-types";
 import { UniversalQualityInput } from "@/components/ui/UniversalQualityInput";
@@ -432,7 +433,9 @@ export function LoomSummarySection() {
       toast.error("No Loom summary data available to print");
       return;
     }
-    printLoomSummary({
+    const isoDate = new Date().toISOString().slice(0, 10);
+    const baseRef = `LM-SUM-${isoDate.replace(/-/g, "")}-${activeView.toUpperCase()}`;
+    const summaryOpts = {
       ...data,
       activeView,
       selectedDate: "Continuous Lifetime",
@@ -443,6 +446,26 @@ export function LoomSummarySection() {
       showActiveOnly: loomStatusFilter === "ACTIVE_ONLY",
       recipeSummaries: recipeList,
       loomSummaries: displayedLoomList,
+    };
+
+    void issueAndPrintDocument({
+      descriptor: {
+        baseRef,
+        sourceModule: "LOOM",
+        docType: "LOOM_SUMMARY",
+        title: `Loom Allocations & Summary (${activeView})`,
+        businessDate: isoDate,
+        shiftName: "All Shifts",
+        referenceTag: activeView === "recipes" ? `${recipeList.length} Recipes` : `${displayedLoomList.length} Looms`,
+        sourceUrl: "/dashboard/production/loom?tab=summary",
+        summarySnapshot: {
+          activeView,
+          recipeCount: recipeList.length,
+          loomCount: displayedLoomList.length,
+          showActiveOnly: loomStatusFilter === "ACTIVE_ONLY",
+        },
+      },
+      generateHtml: () => generateLoomSummaryHtml(summaryOpts),
     });
   };
 

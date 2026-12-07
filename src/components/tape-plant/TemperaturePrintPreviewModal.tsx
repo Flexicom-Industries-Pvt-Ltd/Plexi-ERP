@@ -11,10 +11,11 @@ import {
 import { TemperatureReading } from "./ProcessTemperatureSection";
 import {
   generateTemperatureSheetHtml,
-  printTapePlantTemperatureSheet,
   TemperaturePrintData,
 } from "@/lib/tape-plant/print-temperature-sheet";
 import { WhatsAppShareButton } from "@/components/shared/WhatsAppShareButton";
+import { issueAndPrintDocument } from "@/lib/document-control/client-issue";
+import { IssueDocumentDescriptor } from "@/lib/document-control/document-registry";
 import { exportTapePlantTemperatureExcel } from "@/lib/tape-plant/temperature-export";
 import { toast } from "sonner";
 
@@ -111,8 +112,32 @@ export function TemperaturePrintPreviewModal({
     readings,
   };
 
+  const documentMeta: IssueDocumentDescriptor = {
+    baseRef: docRef,
+    sourceModule: "TAPE_PLANT",
+    docType: "TEMPERATURE_SHEET",
+    title: `Tape Plant Process Temperature (${date})`,
+    businessDate: date || null,
+    shiftName,
+    referenceTag: `${readings.length} Slots`,
+    sourceUrl: "/dashboard/production/tape-plant?tab=temperature",
+    summarySnapshot: {
+      date,
+      shiftName,
+      operatorName: operatorName || null,
+      status,
+      slotCount: readings.length,
+      avgBarrel,
+      avgDie,
+      avgMelt,
+    },
+  };
+
   const handleDirectPrint = () => {
-    printTapePlantTemperatureSheet(printData);
+    void issueAndPrintDocument({
+      descriptor: documentMeta,
+      generateHtml: () => generateTemperatureSheetHtml(printData),
+    });
   };
 
   const handleExportExcel = () => {
@@ -164,6 +189,7 @@ export function TemperaturePrintPreviewModal({
               fileName={docRef}
               title={`Tape Plant Process Temperature (${date})`}
               message={`Tape Plant Process Temperature — ${date} • ${shiftName} (Ref: ${docRef})`}
+              documentMeta={documentMeta}
             />
             <button
               type="button"

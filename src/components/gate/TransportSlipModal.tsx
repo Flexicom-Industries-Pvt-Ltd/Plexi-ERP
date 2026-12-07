@@ -10,10 +10,11 @@ import {
 } from "lucide-react";
 import {
   generateTransportSlipHtml,
-  printTransportSlip,
   GatePrintEntry,
 } from "@/lib/gate/print-transport-slip";
 import { WhatsAppShareButton } from "@/components/shared/WhatsAppShareButton";
+import { issueAndPrintDocument } from "@/lib/document-control/client-issue";
+import { IssueDocumentDescriptor } from "@/lib/document-control/document-registry";
 
 export interface TransportSlipModalProps {
   open: boolean;
@@ -65,8 +66,32 @@ function formatStatus(status: string | null | undefined): string {
 export function TransportSlipModal({ open, onClose, entry }: TransportSlipModalProps) {
   if (!open || !entry) return null;
 
+  const baseRef = `GATE-${entry.entryNumber || entry.id || "SLIP"}`;
+  const documentMeta: IssueDocumentDescriptor = {
+    baseRef,
+    sourceModule: "SECURITY_GATE",
+    docType: "GATE_TRANSPORT_SLIP",
+    title: `Transport Slip / Gate Pass #${entry.entryNumber}`,
+    businessDate: entry.arrivalTime ? new Date(entry.arrivalTime).toISOString().slice(0, 10) : null,
+    referenceTag: entry.entryNumber || entry.truckNumber || null,
+    sourceEntityId: entry.id || null,
+    sourceUrl: entry.id ? `/dashboard/gate/${entry.id}` : "/dashboard/gate",
+    summarySnapshot: {
+      entryNumber: entry.entryNumber,
+      truckNumber: entry.truckNumber,
+      driverName: entry.driverName,
+      purpose: entry.purpose,
+      status: entry.status,
+      supplierCustomer: entry.supplierCustomer || null,
+    },
+  };
+
   const handlePrint = () => {
-    printTransportSlip(entry);
+    void issueAndPrintDocument({
+      descriptor: documentMeta,
+      generateHtml: () => generateTransportSlipHtml(entry),
+      iframeId: "transport-slip-print-iframe",
+    });
   };
 
   const statusLogs = entry.statusLogs && entry.statusLogs.length > 0
@@ -137,9 +162,10 @@ export function TransportSlipModal({ open, onClose, entry }: TransportSlipModalP
           <div className="flex items-center gap-2">
             <WhatsAppShareButton
               getHtml={() => generateTransportSlipHtml(entry)}
-              fileName={`GATE-${entry.entryNumber || "SLIP"}`}
+              fileName={baseRef}
               title={`Transport Slip / Gate Pass #${entry.entryNumber}`}
               message={`Gate Pass #${entry.entryNumber} — Truck: ${entry.truckNumber || "—"}`}
+              documentMeta={documentMeta}
               className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg bg-[#25D366] hover:bg-[#1ebe5b] disabled:opacity-60 text-slate-950 transition-colors shadow-xs cursor-pointer"
             />
             <button

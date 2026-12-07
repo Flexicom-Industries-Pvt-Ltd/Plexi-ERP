@@ -10,9 +10,10 @@ import {
 import { TapePlantReportDataset, exportTapePlantReportsExcel } from "@/lib/tape-plant/reports-export";
 import {
   generateTapePlantReportHtml,
-  printTapePlantReport,
 } from "@/lib/tape-plant/print-report-sheet";
 import { WhatsAppShareButton } from "@/components/shared/WhatsAppShareButton";
+import { issueAndPrintDocument } from "@/lib/document-control/client-issue";
+import { IssueDocumentDescriptor } from "@/lib/document-control/document-registry";
 import { toast } from "sonner";
 
 interface ReportPrintPreviewModalProps {
@@ -57,15 +58,38 @@ export function ReportPrintPreviewModal({
       ? "TAPE PLANT PRODUCTION SHIFT-WISE ANALYSIS"
       : "TAPE PLANT DETAILED PRODUCTION LOG REGISTER";
 
-  const handlePrint = () => {
-    printTapePlantReport({
-      data,
+  const documentMeta: IssueDocumentDescriptor = {
+    baseRef: docRef,
+    sourceModule: "TAPE_PLANT",
+    docType: "TAPE_PLANT_REPORT",
+    title: `Tape Plant Performance Report (${dateRangeLabel})`,
+    businessDate: dateTo || dateFrom || null,
+    shiftName: filterShiftName || null,
+    referenceTag: `${dateFrom}..${dateTo}`,
+    sourceUrl: "/dashboard/production/tape-plant?tab=reports",
+    summarySnapshot: {
       dateFrom,
       dateTo,
-      mode: activeTab === "summary" ? "summary" : "shift",
-      filterShiftName,
-      filterOperatorName,
-      filterRecipeQuality,
+      activeTab,
+      filterShiftName: filterShiftName || null,
+      filterOperatorName: filterOperatorName || null,
+      filterRecipeQuality: filterRecipeQuality || null,
+    },
+  };
+
+  const handlePrint = () => {
+    void issueAndPrintDocument({
+      descriptor: documentMeta,
+      generateHtml: () =>
+        generateTapePlantReportHtml({
+          data,
+          dateFrom,
+          dateTo,
+          mode: activeTab === "summary" ? "summary" : "shift",
+          filterShiftName,
+          filterOperatorName,
+          filterRecipeQuality,
+        }),
     });
   };
 
@@ -124,6 +148,7 @@ export function ReportPrintPreviewModal({
               fileName={docRef}
               title={`Tape Plant Performance Report (${dateRangeLabel})`}
               message={`Tape Plant Performance Report — ${dateRangeLabel} (Ref: ${docRef})`}
+              documentMeta={documentMeta}
             />
             <button
               onClick={handleExportExcel}

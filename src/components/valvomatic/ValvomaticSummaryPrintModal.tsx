@@ -4,9 +4,10 @@ import React from "react";
 import { ValvomaticSummaryResult } from "@/lib/valvomatic/valvomatic-types";
 import {
   generateValvomaticSummaryHtml,
-  printValvomaticSummaryReport,
 } from "@/lib/valvomatic/print-valvomatic-summary";
 import { WhatsAppShareButton } from "@/components/shared/WhatsAppShareButton";
+import { issueAndPrintDocument } from "@/lib/document-control/client-issue";
+import { IssueDocumentDescriptor, sanitizeBaseRef } from "@/lib/document-control/document-registry";
 import { exportValvomaticSummaryExcel } from "@/lib/valvomatic/valvomatic-export";
 import { FileText, Printer, FileSpreadsheet, X } from "lucide-react";
 
@@ -35,6 +36,26 @@ export function ValvomaticSummaryPrintModal({
   });
 
   const periodText = dateRange || "All Active Records";
+  const baseRef = sanitizeBaseRef(`VLV-SUMMARY-${periodText}`);
+  const documentMeta: IssueDocumentDescriptor = {
+    baseRef,
+    sourceModule: "VALVOMATIC",
+    docType: "PRODUCTION_SUMMARY",
+    title: `Valvomatic Executive Summary (${periodText})`,
+    referenceTag: periodText,
+    sourceUrl: "/dashboard/production/valvomatic/summary",
+    summarySnapshot: {
+      periodText,
+      totalWasteKg: data.wastage.totalWasteKg,
+    },
+  };
+
+  const handlePrint = () => {
+    void issueAndPrintDocument({
+      descriptor: documentMeta,
+      generateHtml: () => generateValvomaticSummaryHtml(data, dateRange),
+    });
+  };
   const totalWaste = data.wastage.totalWasteKg || 1;
   const wasteStreams = [
     { label: "Loom Wastage", kg: data.wastage.loomWasteKg, share: totalWaste > 0 ? (data.wastage.loomWasteKg / totalWaste) * 100 : 0 },
@@ -66,9 +87,10 @@ export function ValvomaticSummaryPrintModal({
           <div className="flex items-center gap-2">
             <WhatsAppShareButton
               getHtml={() => generateValvomaticSummaryHtml(data, dateRange)}
-              fileName={`VLV-SUMMARY-${periodText}`}
+              fileName={baseRef}
               title={`Valvomatic Executive Summary (${periodText})`}
               message={`Valvomatic Production & Wastage Executive Summary (${periodText})`}
+              documentMeta={documentMeta}
             />
             <button
               onClick={() => exportValvomaticSummaryExcel(data, dateRange)}
@@ -78,7 +100,7 @@ export function ValvomaticSummaryPrintModal({
               Download Excel
             </button>
             <button
-              onClick={() => printValvomaticSummaryReport(data, dateRange)}
+              onClick={handlePrint}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-primary hover:bg-primary/90 text-white transition-colors shadow-xs"
             >
               <Printer className="h-3.5 w-3.5" />
