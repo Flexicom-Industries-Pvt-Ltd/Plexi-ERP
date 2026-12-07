@@ -5,6 +5,7 @@ import {
   calculateRawMaterialRow,
   computeRawMaterialTotals,
   RawMaterialEntryItem,
+  validateRawMaterialPercentages,
 } from "@/lib/lamination/lamination-raw-material-types";
 import { logEvent } from "@/lib/logging";
 import { emitProductionSync } from "@/lib/realtime/production-bus";
@@ -174,6 +175,18 @@ export async function POST(request: NextRequest) {
     );
 
     const totals = computeRawMaterialTotals(processedEntries, numManualTotal);
+    const pctValidation = validateRawMaterialPercentages(processedEntries);
+
+    if (!pctValidation.valid) {
+      return NextResponse.json(
+        {
+          error: pctValidation.error || "Total raw material percentage must equal 100%",
+          code: "INVALID_PERCENTAGE_SUM",
+          totalPercentage: pctValidation.totalPercentage,
+        },
+        { status: 400 }
+      );
+    }
 
     // Upsert transaction with atomic non-destructive entries in Neon DB
     const report = await db.$transaction(async (tx) => {
