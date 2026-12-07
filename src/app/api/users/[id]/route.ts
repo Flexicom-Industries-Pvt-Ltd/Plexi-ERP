@@ -3,6 +3,7 @@ import { requireApiAuth } from "@/lib/api-auth";
 import { apiSuccess, apiError } from "@/lib/api-response";
 import { UserService } from "@/services/user.service";
 import { invalidateAuthUserCache } from "@/lib/auth-user-cache";
+import { ApiError } from "@/lib/exceptions";
 import { Module } from "@/generated/prisma";
 import { z } from "zod";
 
@@ -69,16 +70,24 @@ export async function DELETE(
   request: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
-  const auth = await requireApiAuth({ module: Module.USERS, action: "canDelete" });
+  const auth = await requireApiAuth({
+    module: [Module.USERS, Module.SETTINGS],
+    action: "canDelete",
+  });
   if (!auth.ok) return auth.response;
 
   try {
     const { id } = await context.params;
-    const result = await UserService.deleteUser(id);
+    const result = await UserService.deleteUser(id, auth.user.id);
     invalidateAuthUserCache(id);
     return apiSuccess(result);
   } catch (error: any) {
-    const status = error.message?.includes("not found") ? 404 : 400;
+    const status =
+      error instanceof ApiError
+        ? error.statusCode
+        : error.message?.includes("not found")
+        ? 404
+        : 400;
     return apiError(error.message || "Failed to delete user", status);
   }
 }
