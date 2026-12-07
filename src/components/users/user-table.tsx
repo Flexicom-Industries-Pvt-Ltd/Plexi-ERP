@@ -5,16 +5,27 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
-import { ShieldCheck, Mail, Briefcase, Building, UserCog } from "lucide-react";
+import { ShieldCheck, Mail, Briefcase, Building, UserCog, Trash2 } from "lucide-react";
 
 type UserTableProps = {
   users: any[];
   isPending: boolean;
   onToggleStatus: (id: string, currentStatus: boolean) => Promise<void>;
   onEdit: (user: any) => void;
+  onDelete?: (user: any) => void;
+  currentUserId?: string | null;
+  canDelete?: boolean;
 };
 
-export function UserTable({ users, isPending, onToggleStatus, onEdit }: UserTableProps) {
+export function UserTable({
+  users,
+  isPending,
+  onToggleStatus,
+  onEdit,
+  onDelete,
+  currentUserId,
+  canDelete = true,
+}: UserTableProps) {
   const getInitials = (name: string) => {
     return name ? name.split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase() : 'US';
   };
@@ -44,7 +55,9 @@ export function UserTable({ users, isPending, onToggleStatus, onEdit }: UserTabl
               </TableCell>
             </TableRow>
           )}
-          {users.map((user) => (
+          {users.map((user) => {
+            const isSelf = Boolean(currentUserId && user.id === currentUserId);
+            return (
             <TableRow 
               key={user.id} 
               className="border-border/50 hover:bg-secondary/20 transition-colors group"
@@ -57,7 +70,14 @@ export function UserTable({ users, isPending, onToggleStatus, onEdit }: UserTabl
                     </AvatarFallback>
                   </Avatar>
                   <div className="flex flex-col">
-                    <span className="font-semibold text-foreground">{user.name || 'Unnamed User'}</span>
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-semibold text-foreground">{user.name || 'Unnamed User'}</span>
+                      {isSelf && (
+                        <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-primary/10 text-primary">
+                          You
+                        </span>
+                      )}
+                    </div>
                     <div className="flex items-center text-[11px] text-muted-foreground gap-1.5 mt-0.5">
                       <Mail className="w-3 h-3" />
                       <span>{user.email}</span>
@@ -107,18 +127,35 @@ export function UserTable({ users, isPending, onToggleStatus, onEdit }: UserTabl
                 </div>
               </TableCell>
               <TableCell className="text-right pr-6">
-                <Button 
-                  variant="ghost" 
-                  size="sm" 
-                  className="opacity-0 group-hover:opacity-100 transition-opacity hover:bg-primary/10 hover:text-primary rounded-lg"
-                  onClick={() => onEdit(user)}
-                >
-                  <UserCog className="w-4 h-4 mr-1.5" />
-                  Edit
-                </Button>
+                <div className="inline-flex items-center justify-end gap-1 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 transition-opacity">
+                  <Button 
+                    variant="ghost" 
+                    size="sm" 
+                    className="hover:bg-primary/10 hover:text-primary rounded-lg"
+                    onClick={() => onEdit(user)}
+                    disabled={isPending}
+                  >
+                    <UserCog className="w-4 h-4 mr-1.5" />
+                    Edit
+                  </Button>
+                  {canDelete && onDelete && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="text-destructive/80 hover:bg-destructive/10 hover:text-destructive rounded-lg disabled:opacity-40"
+                      onClick={() => onDelete(user)}
+                      disabled={isPending || isSelf}
+                      title={isSelf ? "You cannot delete your own account" : `Delete ${user.name || user.email || "user"}`}
+                      aria-label={`Delete ${user.name || user.email || "user"}`}
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </Button>
+                  )}
+                </div>
               </TableCell>
             </TableRow>
-          ))}
+            );
+          })}
         </TableBody>
       </Table>
     </div>

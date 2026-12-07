@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { createUser, updateUser, toggleUserStatus, updateProfile } from '../users';
+import { createUser, updateUser, toggleUserStatus, deleteUser, updateProfile } from '../users';
+import { requirePermission } from '@/lib/permissions';
 import { db } from '../../../test/prisma-mock';
 import { Module } from '@/generated/prisma';
 import bcrypt from 'bcryptjs';
@@ -87,6 +88,41 @@ describe('User Actions', () => {
       } else {
         throw new Error("Action failed");
       }
+    });
+  });
+
+  describe('deleteUser', () => {
+    it('should delete another user when authorized', async () => {
+      vi.mocked(db.user.findUnique).mockResolvedValue({
+        id: 'u-2',
+        email: 'target@example.com',
+        isActive: true,
+        role: { name: 'Operator' },
+      } as any);
+      vi.mocked(db.user.delete).mockResolvedValue({ id: 'u-2' } as any);
+
+      const result = await deleteUser({ id: 'u-2' });
+
+      expect(requirePermission).toHaveBeenCalledWith([Module.SETTINGS, Module.USERS], 'canDelete');
+      expect(db.user.delete).toHaveBeenCalledWith({ where: { id: 'u-2' } });
+      expect(result.success).toBe(true);
+    });
+
+    it('should return self-deletion error when attempting to delete own account', async () => {
+      vi.mocked(db.user.findUnique).mockResolvedValue({
+        id: 'u-1',
+        email: 'self@example.com',
+        isActive: true,
+        role: { name: 'Super Admin' },
+      } as any);
+
+      const result = await deleteUser({ id: 'u-1' });
+
+      expect(result.success).toBe(false);
+      if (!result.success) {
+        expect(result.error.message).toContain('cannot delete your own account');
+      }
+      expect(db.user.delete).not.toHaveBeenCalled();
     });
   });
 });
