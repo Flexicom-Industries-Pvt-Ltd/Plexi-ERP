@@ -3,6 +3,9 @@ import { withTransaction } from "@/lib/transaction";
 import { Module } from "@/generated/prisma";
 import bcrypt from "bcryptjs";
 import { parsePaginationParams, createPaginationMeta, PaginationMeta } from "@/lib/pagination";
+import { ApiError, NotFoundError } from "@/lib/exceptions";
+import { invalidateAuthUserCache } from "@/lib/auth-user-cache";
+import { isSuperAdminRole } from "@/lib/rbac-utils";
 
 export interface ListUsersQuery {
   search?: string | null;
@@ -220,6 +223,7 @@ export class UserService {
       }
     );
 
+    invalidateAuthUserCache(id);
     return result;
   }
 
@@ -228,12 +232,13 @@ export class UserService {
    */
   static async toggleStatus(id: string, isActive: boolean) {
     const oldUser = await db.user.findUnique({ where: { id } });
-    if (!oldUser) throw new Error("User not found.");
+    if (!oldUser) throw new NotFoundError("User not found.");
 
     const result = await withTransaction(
       {
         action: "TOGGLE_USER_STATUS",
         module: Module.USERS,
+        entityId: id,
         oldValues: { id, isActive: oldUser.isActive },
         newValues: { id, isActive },
       },
@@ -248,32 +253,94 @@ export class UserService {
       }
     );
 
+    invalidateAuthUserCache(id);
     return result;
   }
 
   /**
-   * Delete a user.
+   * Delete a user permanently if safety and referential-integrity checks pass.
    */
-  static async deleteUser(id: string) {
+  static async deleteUser(id: string, actorId?: string) {
     const user = await db.user.findUnique({
       where: { id },
       include: { role: true },
     });
 
-    if (!user) throw new Error("User not found.");
+    if (!user) {
+      throw new NotFoundError("User not found.");
+    }
 
-    const result = await withTransaction(
-      {
-        action: "DELETE_USER",
-        module: Module.USERS,
-        oldValues: { id, email: user.email, name: user.name },
-      },
-      async (tx) => {
-        await tx.user.delete({ where: { id } });
-        return { success: true, id };
+    if (actorId && actorId === id) {
+      throw new ApiError(
+        "You cannot delete your own account.",
+        400,
+        "SELF_DELETE_FORBIDDEN"
+      );
+    }
+
+    if (user.isActive && isSuperAdminRole(user.role?.name)) {
+      const otherActiveRoleUsers = await db.user.findMany({
+        where: {
+          id: { not: id },
+          isActive: true,
+          roleId: { not: null },
+        },
+        select: {
+          id: true,
+          role: { select: { name: true } },
+        },
+      });
+
+      const hasAnotherActiveSuperAdmin = (otherActiveRoleUsers || []).some((u) =>
+        isSuperAdminRole(u.role?.name)
+      );
+
+      if (!hasAnotherActiveSuperAdmin) {
+        throw new ApiError(
+          "Cannot delete the last active Super Admin account.",
+          400,
+          "LAST_SUPER_ADMIN"
+        );
       }
-    );
+    }
 
-    return result;
+    try {
+      const result = await withTransaction(
+        {
+          action: "DELETE_USER",
+          module: Module.USERS,
+          entityId: id,
+          oldValues: {
+            id,
+            email: user.email,
+            name: user.name,
+            employeeId: user.employeeId,
+            roleName: user.role?.name ?? null,
+          },
+        },
+        async (tx) => {
+          await tx.user.delete({ where: { id } });
+          return { success: true, id };
+        }
+      );
+
+      invalidateAuthUserCache(id);
+      return result;
+    } catch (error: any) {
+      const isForeignKeyViolation =
+        error?.code === "P2003" ||
+        (typeof error?.message === "string" &&
+          error.message.toLowerCase().includes("foreign key constraint"));
+
+      if (isForeignKeyViolation) {
+        throw new ApiError(
+          "Cannot permanently delete this user because they have existing ERP records (such as gate entries, inventory, or production logs). Deactivate their account instead to preserve audit history.",
+          409,
+          "USER_HAS_RECORDS"
+        );
+      }
+
+      throw error;
+    }
   }
 }

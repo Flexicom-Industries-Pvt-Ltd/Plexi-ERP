@@ -28,7 +28,7 @@ export const getAuthenticatedUserWithRole = cache(async () => {
  * If they do not have the permission, it instantly redirects them to an unauthorized page.
  */
 export async function requirePermission(
-  module: Module, 
+  module: Module | Module[], 
   action: "canRead" | "canCreate" | "canUpdate" | "canDelete"
 ) {
   const session = await auth();
@@ -53,9 +53,12 @@ export async function requirePermission(
     return true;
   }
 
+  const allowedModules = Array.isArray(module) ? module : [module];
   const permissions = (user.role.permissions as any[]) || [];
-  const modulePerms = permissions.find((p: any) => p.module === module || p.module === ("ALL" as any));
-  if (!modulePerms || !modulePerms[action]) {
+  const hasModulePerm = allowedModules.some((mod) =>
+    permissions.some((p: any) => (p.module === mod || p.module === ("ALL" as any)) && Boolean(p[action]))
+  );
+  if (!hasModulePerm) {
     redirect("/dashboard/unauthorized");
   }
 
