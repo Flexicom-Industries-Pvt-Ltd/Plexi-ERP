@@ -97,3 +97,97 @@ export function computeRawMaterialTotals(
     variancePercentage,
   };
 }
+
+export const LAMINATION_PERCENTAGE_TOLERANCE = 0.01;
+
+export interface RawMaterialPercentageValidation {
+  valid: boolean;
+  totalPercentage: number;
+  remainingPercentage: number;
+  error: string | null;
+}
+
+/**
+ * Validates that raw material recipe percentages are non-negative, <= 100%,
+ * and sum cleanly to 100% (within floating-point tolerance).
+ */
+export function validateRawMaterialPercentages(
+  entries: ReadonlyArray<Pick<RawMaterialEntryItem, "percentage">>
+): RawMaterialPercentageValidation {
+  if (!entries || entries.length === 0) {
+    return {
+      valid: false,
+      totalPercentage: 0,
+      remainingPercentage: 100,
+      error: "At least one raw material entry is required",
+    };
+  }
+
+  let sum = 0;
+  for (const entry of entries) {
+    const p = Number(entry.percentage);
+    if (!Number.isFinite(p) || p < 0 || p > 100) {
+      return {
+        valid: false,
+        totalPercentage: Number(sum.toFixed(2)),
+        remainingPercentage: Number((100 - sum).toFixed(2)),
+        error: "Each raw material percentage must be between 0% and 100%",
+      };
+    }
+    sum += p;
+  }
+
+  const totalPercentage = Number(sum.toFixed(2));
+  const remainingPercentage = Number((100 - totalPercentage).toFixed(2));
+  const isExact = Math.abs(totalPercentage - 100) <= LAMINATION_PERCENTAGE_TOLERANCE;
+
+  if (!isExact) {
+    return {
+      valid: false,
+      totalPercentage,
+      remainingPercentage,
+      error: `Total recipe percentage is ${totalPercentage.toFixed(1)}% (must equal 100%)`,
+    };
+  }
+
+  return {
+    valid: true,
+    totalPercentage: 100,
+    remainingPercentage: 0,
+    error: null,
+  };
+}
+
+/**
+ * Updates a single raw material row's percentage and recalculates manual target,
+ * optionally re-distributing machine quantity when Machine Total auto-distribution is active,
+ * and recalculates variance (Manual - Machine).
+ */
+export function recalculateEntryWithPercentage(
+  entry: RawMaterialEntryItem,
+  nextPercentage: number,
+  manualTotalKg: number,
+  machineTotalKg: number,
+  syncMachineFromTotal: boolean
+): RawMaterialEntryItem {
+  const safePct = Number.isFinite(nextPercentage)
+    ? Math.min(100, Math.max(0, Number(nextPercentage.toFixed(2))))
+    : 0;
+  const targetMachineKg = syncMachineFromTotal
+    ? Number(((machineTotalKg * safePct) / 100).toFixed(2))
+    : entry.machineKg;
+
+  const { manualKg, machineKg, diffKg } = calculateRawMaterialRow(
+    manualTotalKg,
+    targetMachineKg,
+    safePct
+  );
+
+  return {
+    ...entry,
+    percentage: safePct,
+    manualKg,
+    machineKg,
+    diffKg,
+  };
+}
