@@ -2,6 +2,8 @@ import { describe, it, expect } from "vitest";
 import {
   calculateRawMaterialRow,
   computeRawMaterialTotals,
+  validateRawMaterialPercentages,
+  recalculateEntryWithPercentage,
   RawMaterialEntryItem,
   LaminationRawMaterialReportData,
 } from "../lamination-raw-material-types";
@@ -117,5 +119,99 @@ describe("Lamination Raw Material Printable Report HTML", () => {
     expect(html).toContain("600.00");
     expect(html).toContain("590.00");
     expect(html).toContain("+10");
+  });
+
+  describe("Editable Percentage Validation & Sync", () => {
+    it("accepts recipes summing to exactly 100% and within floating-point tolerance", () => {
+      expect(
+        validateRawMaterialPercentages([
+          { percentage: 81 },
+          { percentage: 9 },
+          { percentage: 4 },
+          { percentage: 6 },
+        ])
+      ).toEqual({
+        valid: true,
+        totalPercentage: 100,
+        remainingPercentage: 0,
+        error: null,
+      });
+
+      expect(
+        validateRawMaterialPercentages([
+          { percentage: 33.33 },
+          { percentage: 33.33 },
+          { percentage: 33.34 },
+        ])
+      ).toEqual({
+        valid: true,
+        totalPercentage: 100,
+        remainingPercentage: 0,
+        error: null,
+      });
+
+      expect(
+        validateRawMaterialPercentages([
+          { percentage: 50.004 },
+          { percentage: 50 },
+        ]).valid
+      ).toBe(true);
+    });
+
+    it("rejects recipes below or above 100%, out-of-range values, and empty lists", () => {
+      const below = validateRawMaterialPercentages([
+        { percentage: 80 },
+        { percentage: 15 },
+      ]);
+      expect(below.valid).toBe(false);
+      expect(below.totalPercentage).toBe(95);
+      expect(below.remainingPercentage).toBe(5);
+      expect(below.error).toContain("95.0%");
+
+      const above = validateRawMaterialPercentages([
+        { percentage: 60 },
+        { percentage: 45 },
+      ]);
+      expect(above.valid).toBe(false);
+      expect(above.totalPercentage).toBe(105);
+      expect(above.remainingPercentage).toBe(-5);
+      expect(above.error).toContain("105.0%");
+
+      const negative = validateRawMaterialPercentages([
+        { percentage: -5 },
+        { percentage: 105 },
+      ]);
+      expect(negative.valid).toBe(false);
+      expect(negative.error).toContain("between 0% and 100%");
+
+      const empty = validateRawMaterialPercentages([]);
+      expect(empty.valid).toBe(false);
+      expect(empty.totalPercentage).toBe(0);
+      expect(empty.remainingPercentage).toBe(100);
+    });
+
+    it("recalculates manual and auto-distributed machine kg when percentage changes", () => {
+      const baseEntry: RawMaterialEntryItem = {
+        rawMaterialId: "m1",
+        materialName: "PP 1350",
+        percentage: 81,
+        manualKg: 810,
+        machineKg: 810,
+        diffKg: 0,
+        sequence: 1,
+      };
+
+      const synced = recalculateEntryWithPercentage(baseEntry, 75, 1000, 900, true);
+      expect(synced.percentage).toBe(75);
+      expect(synced.manualKg).toBe(750);
+      expect(synced.machineKg).toBe(675);
+      expect(synced.diffKg).toBe(75);
+
+      const manualOnly = recalculateEntryWithPercentage(baseEntry, 75, 1000, 900, false);
+      expect(manualOnly.percentage).toBe(75);
+      expect(manualOnly.manualKg).toBe(750);
+      expect(manualOnly.machineKg).toBe(810);
+      expect(manualOnly.diffKg).toBe(-60);
+    });
   });
 });

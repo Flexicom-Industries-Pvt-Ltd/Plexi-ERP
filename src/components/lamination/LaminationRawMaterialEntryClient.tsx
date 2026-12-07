@@ -12,6 +12,8 @@ import {
   Maximize2,
   Minimize2,
   Loader2,
+  AlertCircle,
+  RotateCcw,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -23,6 +25,8 @@ import {
   computeRawMaterialTotals,
   LaminationRawMaterialReportData,
   RawMaterialEntryItem,
+  recalculateEntryWithPercentage,
+  validateRawMaterialPercentages,
 } from "@/lib/lamination/lamination-raw-material-types";
 import {
   reconcileServerRawMaterialEntries,
@@ -55,8 +59,9 @@ export function LaminationRawMaterialEntryClient() {
   const [manualTotalInput, setManualTotalInput] = useState<string>("");
   const [machineTotalInput, setMachineTotalInput] = useState<string>("");
 
-  // Line items
+  // Line items & inline percentage drafts
   const [entries, setEntries] = useState<RawMaterialEntryItem[]>([]);
+  const [percentageDrafts, setPercentageDrafts] = useState<Record<string, string>>({});
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isPending, startTransition] = useTransition();
 
@@ -64,6 +69,8 @@ export function LaminationRawMaterialEntryClient() {
   const lastSavedPayloadRef = useRef<string>("");
   const hasUnsavedLocalEditsRef = useRef<boolean>(false);
   const activeFocusedCellRef = useRef<FocusedRawMaterialCell | null>(null);
+  const isMachineAutoDistributedRef = useRef<boolean>(false);
+  const masterPercentagesRef = useRef<Record<string, number>>({});
 
   const latestDataRef = useRef({
     date,
@@ -125,6 +132,15 @@ export function LaminationRawMaterialEntryClient() {
       const data = await res.json();
 
       if (data.success) {
+        if (Array.isArray(data.masterMaterials)) {
+          const masterMap: Record<string, number> = {};
+          data.masterMaterials.forEach((m: { id?: string; name?: string; percentage?: number }) => {
+            if (m.id) masterMap[`rm-${m.id}`] = Number(m.percentage) || 0;
+            if (m.name) masterMap[m.name.trim().toLowerCase()] = Number(m.percentage) || 0;
+          });
+          masterPercentagesRef.current = masterMap;
+        }
+
         if (data.exists && data.report) {
           const rep = data.report;
           const numManual = Number(rep.manualTotalKg) || 0;
@@ -134,6 +150,8 @@ export function LaminationRawMaterialEntryClient() {
             setRemarks(rep.remarks || "");
             setManualTotalInput(String(rep.manualTotalKg || 0));
             setMachineTotalInput(String(rep.machineTotalKg || 0));
+            setPercentageDrafts({});
+            isMachineAutoDistributedRef.current = false;
           }
 
           const incomingEntries = rep.entries || [];
@@ -171,6 +189,8 @@ export function LaminationRawMaterialEntryClient() {
           }));
 
           setEntries(initialEntries);
+          setPercentageDrafts({});
+          isMachineAutoDistributedRef.current = false;
           setManualTotalInput("");
           setMachineTotalInput("");
           setOperatorName("");
@@ -237,6 +257,11 @@ export function LaminationRawMaterialEntryClient() {
         return "skipped";
       }
 
+      const pctCheck = validateRawMaterialPercentages(current.entries);
+      if (!pctCheck.valid) {
+        return "skipped";
+      }
+
       const numManual = parseFloat(current.manualTotalInput) || 0;
       const payloadString = serializeRawMaterialPayload(
         {
@@ -299,12 +324,21 @@ export function LaminationRawMaterialEntryClient() {
   const isAutoSaving = autoSave.isAutoSaving;
   const lastAutoSavedAt = autoSave.lastAutoSavedAt;
 
-  // Trigger debounced auto-save after state updates commit
-  const triggerAutoSave = useCallback(() => {
-    hasUnsavedLocalEditsRef.current = true;
-    markLocalEditRef.current?.();
-    autoSave.markDirtyAndSchedule();
-  }, [autoSave.markDirtyAndSchedule]);
+  // Trigger debounced auto-save only when recipe percentages total 100%
+  const triggerAutoSave = useCallback(
+    (entriesToCheck?: RawMaterialEntryItem[]) => {
+      hasUnsavedLocalEditsRef.current = true;
+      markLocalEditRef.current?.();
+      const targetEntries = entriesToCheck ?? latestDataRef.current.entries;
+      const pctCheck = validateRawMaterialPercentages(targetEntries);
+      if (!pctCheck.valid) {
+        autoSave.cancel();
+        return;
+      }
+      autoSave.markDirtyAndSchedule();
+    },
+    [autoSave.cancel, autoSave.markDirtyAndSchedule]
+  );
 
   // Handle Manual Total Input Change
   const handleManualTotalChange = (valStr: string) => {
@@ -328,8 +362,85 @@ export function LaminationRawMaterialEntryClient() {
     triggerAutoSave();
   };
 
-  // Handle Machine Total Input Change (auto-distributes to rows)
+  // Handle Editable Percentage Change in Manual Input (syncs live to Machine Input as well)
+  const handlePercentageChange = (index: number, valStr: string) => {
+    const target = entries[index];
+    if (!target) return;
+
+    const rowKey = getRawMaterialRowKey(target, index);
+    setPercentageDrafts((prev) => ({ ...prev, [rowKey]: valStr }));
+
+    const numManualTotal = parseFloat(manualTotalInput) || 0;
+    const numMachineTotal = parseFloat(machineTotalInput) || 0;
+    const rawParsed = valStr.trim() === "" ? 0 : parseFloat(valStr);
+    const nextPct = Number.isFinite(rawParsed) ? rawParsed : 0;
+
+    const nextEntries = entries.map((entry, i) =>
+      i === index
+        ? recalculateEntryWithPercentage(
+            entry,
+            nextPct,
+            numManualTotal,
+            numMachineTotal,
+            isMachineAutoDistributedRef.current
+          )
+        : entry
+    );
+
+    if (isMachineAutoDistributedRef.current) {
+      const sumMachine = nextEntries.reduce((sum, item) => sum + (Number(item.machineKg) || 0), 0);
+      setMachineTotalInput(String(Number(sumMachine.toFixed(2))));
+    }
+
+    setEntries(nextEntries);
+    triggerAutoSave(nextEntries);
+  };
+
+  const handlePercentageBlur = (index: number) => {
+    const target = entries[index];
+    if (target) {
+      const rowKey = getRawMaterialRowKey(target, index);
+      setPercentageDrafts((prev) => {
+        if (!(rowKey in prev)) return prev;
+        const copy = { ...prev };
+        delete copy[rowKey];
+        return copy;
+      });
+    }
+    clearFocusedCell();
+  };
+
+  // Restore Data Centre master percentages in 1 click
+  const handleResetMasterPercentages = () => {
+    const numManualTotal = parseFloat(manualTotalInput) || 0;
+    const numMachineTotal = parseFloat(machineTotalInput) || 0;
+    const nextEntries = entries.map((entry) => {
+      const masterPct =
+        (entry.rawMaterialId ? masterPercentagesRef.current[`rm-${entry.rawMaterialId}`] : undefined) ??
+        masterPercentagesRef.current[entry.materialName.trim().toLowerCase()];
+      if (masterPct === undefined) return entry;
+      return recalculateEntryWithPercentage(
+        entry,
+        masterPct,
+        numManualTotal,
+        numMachineTotal,
+        isMachineAutoDistributedRef.current
+      );
+    });
+
+    if (isMachineAutoDistributedRef.current) {
+      const sumMachine = nextEntries.reduce((sum, item) => sum + (Number(item.machineKg) || 0), 0);
+      setMachineTotalInput(String(Number(sumMachine.toFixed(2))));
+    }
+
+    setPercentageDrafts({});
+    setEntries(nextEntries);
+    triggerAutoSave(nextEntries);
+  };
+
+  // Handle Machine Total Input Change (auto-distributes to rows using current percentages)
   const handleMachineTotalChange = (valStr: string) => {
+    isMachineAutoDistributedRef.current = true;
     setMachineTotalInput(valStr);
     const numMachineTotal = parseFloat(valStr) || 0;
     const numManualTotal = parseFloat(manualTotalInput) || 0;
@@ -357,6 +468,7 @@ export function LaminationRawMaterialEntryClient() {
 
   // Handle Individual Machine Row Value Edit
   const handleMachineRowChange = (index: number, valStr: string) => {
+    isMachineAutoDistributedRef.current = false;
     const machineVal = parseFloat(valStr) || 0;
     const numManualTotal = parseFloat(manualTotalInput) || 0;
 
@@ -395,14 +507,46 @@ export function LaminationRawMaterialEntryClient() {
     triggerAutoSave();
   };
 
-  // Computed totals
+  // Computed totals & 100% validation gate
   const numManual = parseFloat(manualTotalInput) || 0;
   const totals = useMemo(() => {
     return computeRawMaterialTotals(entries, numManual);
   }, [entries, numManual]);
 
-  // Submit final report
+  const pctValidation = useMemo(() => {
+    return validateRawMaterialPercentages(entries);
+  }, [entries]);
+
+  const canProceedWithRecipe = entries.length > 0 && pctValidation.valid;
+
+  const hasMasterPctDifference = useMemo(() => {
+    return entries.some((entry) => {
+      const masterPct =
+        (entry.rawMaterialId ? masterPercentagesRef.current[`rm-${entry.rawMaterialId}`] : undefined) ??
+        masterPercentagesRef.current[entry.materialName.trim().toLowerCase()];
+      return masterPct !== undefined && Math.abs((Number(entry.percentage) || 0) - masterPct) > 0.01;
+    });
+  }, [entries]);
+
+  // Prevent browser close / reload if unsaved edits violate 100% recipe gate
+  useEffect(() => {
+    const handleInvalidExit = (e: BeforeUnloadEvent) => {
+      if (hasUnsavedLocalEditsRef.current && entries.length > 0 && !pctValidation.valid) {
+        e.preventDefault();
+        e.returnValue = "";
+      }
+    };
+    window.addEventListener("beforeunload", handleInvalidExit);
+    return () => window.removeEventListener("beforeunload", handleInvalidExit);
+  }, [entries.length, pctValidation.valid]);
+
+  // Submit final report (hard-blocked unless recipe percentages equal 100%)
   const handleSave = (targetStatus: "SUBMITTED" = "SUBMITTED") => {
+    if (!pctValidation.valid) {
+      toast.error(pctValidation.error || "Total recipe percentage must equal 100% before submitting.");
+      return;
+    }
+
     const finalStatus = targetStatus;
     autoSave.cancel();
     startTransition(async () => {
@@ -518,15 +662,26 @@ export function LaminationRawMaterialEntryClient() {
           <AutoSaveStatusPill
             autoSaving={isAutoSaving}
             lastAutoSavedAt={lastAutoSavedAt}
-            saveError={autoSave.autoSaveError}
-            onRetry={() => void autoSave.flush()}
+            saveError={
+              entries.length > 0 && !pctValidation.valid
+                ? `Total ${pctValidation.totalPercentage.toFixed(1)}% (need 100%)`
+                : autoSave.autoSaveError
+            }
+            onRetry={() => {
+              if (!pctValidation.valid) {
+                toast.error(pctValidation.error || "Total recipe percentage must equal 100%");
+                return;
+              }
+              void autoSave.flush();
+            }}
           />
 
           <Button
             variant="outline"
             size="sm"
             onClick={() => exportRawMaterialReportExcel(currentReportData)}
-            disabled={entries.length === 0}
+            disabled={!canProceedWithRecipe}
+            title={!canProceedWithRecipe ? "Total recipe percentage must equal 100%" : "Export to Excel"}
             className="h-9 text-xs border-slate-200 hover:bg-slate-50"
           >
             <FileSpreadsheet className="h-4 w-4 mr-1.5 text-emerald-600" />
@@ -537,7 +692,8 @@ export function LaminationRawMaterialEntryClient() {
             variant="outline"
             size="sm"
             onClick={() => setIsPrintModalOpen(true)}
-            disabled={entries.length === 0}
+            disabled={!canProceedWithRecipe}
+            title={!canProceedWithRecipe ? "Total recipe percentage must equal 100%" : "Print Report"}
             className="h-9 text-xs border-slate-200 hover:bg-slate-50"
           >
             <Printer className="h-4 w-4 mr-1.5 text-sky-600" />
@@ -547,8 +703,9 @@ export function LaminationRawMaterialEntryClient() {
           <Button
             size="sm"
             onClick={() => handleSave("SUBMITTED")}
-            disabled={isPending || isLoading || entries.length === 0}
-            className="h-9 text-xs bg-sky-600 hover:bg-sky-700 text-white shadow-xs"
+            disabled={isPending || isLoading || !canProceedWithRecipe}
+            title={!canProceedWithRecipe ? "Total recipe percentage must equal 100%" : "Submit Report"}
+            className="h-9 text-xs bg-sky-600 hover:bg-sky-700 text-white shadow-xs disabled:opacity-50"
           >
             {isPending ? (
               <Loader2 className="h-4 w-4 mr-1.5 animate-spin" />
@@ -573,6 +730,10 @@ export function LaminationRawMaterialEntryClient() {
               type="date"
               value={date}
               onChange={(e) => {
+                if (hasUnsavedLocalEditsRef.current && entries.length > 0 && !pctValidation.valid) {
+                  toast.error("Total recipe percentage must equal 100% before changing date.");
+                  return;
+                }
                 void autoSave.flush({ keepalive: true });
                 setDate(e.target.value);
               }}
@@ -585,6 +746,10 @@ export function LaminationRawMaterialEntryClient() {
             <UniversalShiftSelector
               value={shiftName}
               onChange={(val) => {
+                if (hasUnsavedLocalEditsRef.current && entries.length > 0 && !pctValidation.valid) {
+                  toast.error("Total recipe percentage must equal 100% before changing shift.");
+                  return;
+                }
                 void autoSave.flush({ keepalive: true });
                 setShiftName(val);
               }}
@@ -663,6 +828,22 @@ export function LaminationRawMaterialEntryClient() {
           </div>
 
           <div className="flex items-center gap-3 text-xs text-slate-500">
+            {entries.length > 0 && (
+              <span
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border ${
+                  pctValidation.valid
+                    ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                    : "bg-rose-50 text-rose-700 border-rose-200"
+                }`}
+              >
+                {!pctValidation.valid && <AlertCircle className="h-3 w-3 shrink-0" />}
+                <span>
+                  Recipe: {pctValidation.totalPercentage.toFixed(1)}%
+                  {!pctValidation.valid &&
+                    ` (${pctValidation.remainingPercentage > 0 ? `+${pctValidation.remainingPercentage.toFixed(1)}% left` : `${pctValidation.remainingPercentage.toFixed(1)}% over`})`}
+                </span>
+              </span>
+            )}
             <span>Net Variance: <strong className={totals.diffTotalKg >= 0 ? "text-emerald-600" : "text-amber-600"}>{netDiffSign} kg</strong></span>
           </div>
         </div>
@@ -706,45 +887,77 @@ export function LaminationRawMaterialEntryClient() {
               </p>
             </div>
 
-            {/* Rows for Manual */}
+            {/* Rows for Manual (Editable Percentage) */}
             <div className="p-2 space-y-1.5 flex-1">
               {entries.length === 0 ? (
                 <p className="text-xs text-slate-400 text-center py-6">
                   No materials configured in Data Centre.
                 </p>
               ) : (
-                entries.map((entry, idx) => (
-                  <div
-                    key={idx}
-                    className="flex items-center justify-between p-2 rounded bg-slate-50/80 border border-slate-100 text-xs"
-                  >
-                    <div className="min-w-0 pr-2">
-                      <p className="font-semibold text-slate-900 truncate">
-                        {entry.materialName}
-                      </p>
-                      <span className="text-[10px] font-mono text-sky-700 font-bold">
-                        {Number(entry.percentage).toFixed(1)}%
-                      </span>
+                entries.map((entry, idx) => {
+                  const rowKey = getRawMaterialRowKey(entry, idx);
+                  const draftVal =
+                    percentageDrafts[rowKey] ?? String(Number(entry.percentage ?? 0));
+                  return (
+                    <div
+                      key={rowKey}
+                      className="flex items-center justify-between p-2 rounded bg-slate-50/80 border border-slate-100 text-xs gap-2"
+                    >
+                      <div className="min-w-0 flex-1 flex items-center justify-between gap-2">
+                        <p className="font-semibold text-slate-900 truncate">
+                          {entry.materialName}
+                        </p>
+                        <div className="relative w-[72px] shrink-0">
+                          <Input
+                            type="number"
+                            step="0.1"
+                            min="0"
+                            max="100"
+                            aria-label={`${entry.materialName} percentage`}
+                            value={draftVal}
+                            onChange={(e) => handlePercentageChange(idx, e.target.value)}
+                            onFocus={() => setFocusedCell(rowKey, "percentage")}
+                            onBlur={() => handlePercentageBlur(idx)}
+                            className="h-7 text-right font-mono font-semibold text-sky-800 text-xs bg-white border-slate-200 focus-visible:ring-sky-500 px-1.5 pr-4.5 rounded"
+                          />
+                          <span className="absolute right-1.5 top-1.5 text-[10px] font-mono text-slate-400 pointer-events-none">
+                            %
+                          </span>
+                        </div>
+                      </div>
+                      <div className="text-right min-w-[74px] shrink-0">
+                        <span className="font-bold text-slate-900 text-sm">
+                          {Number(entry.manualKg).toLocaleString(undefined, {
+                            minimumFractionDigits: 2,
+                            maximumFractionDigits: 2,
+                          })}
+                        </span>
+                        <span className="text-[10px] text-slate-500 ml-1">kg</span>
+                      </div>
                     </div>
-                    <div className="text-right">
-                      <span className="font-bold text-slate-900 text-sm">
-                        {Number(entry.manualKg).toLocaleString(undefined, {
-                          minimumFractionDigits: 2,
-                          maximumFractionDigits: 2,
-                        })}
-                      </span>
-                      <span className="text-[10px] text-slate-500 ml-1">kg</span>
-                    </div>
-                  </div>
-                ))
+                  );
+                })
               )}
             </div>
 
             {/* Footer Total for Manual */}
-            <div className="p-3 bg-slate-50 border-t border-slate-200 flex items-center justify-between text-xs">
-              <span className="font-bold text-slate-700 uppercase tracking-wide">
-                Total Manual Target:
-              </span>
+            <div className="p-3 bg-slate-50 border-t border-slate-200 flex items-center justify-between text-xs gap-2">
+              <div className="flex items-center gap-2">
+                <span className="font-bold text-slate-700 uppercase tracking-wide">
+                  Total Manual Target:
+                </span>
+                {hasMasterPctDifference && (
+                  <button
+                    type="button"
+                    onClick={handleResetMasterPercentages}
+                    className="inline-flex items-center gap-1 text-[10px] font-medium text-slate-500 hover:text-slate-900 px-1.5 py-0.5 rounded border border-slate-200 bg-white cursor-pointer"
+                    title="Reset percentages to Data Centre defaults"
+                  >
+                    <RotateCcw className="h-2.5 w-2.5" />
+                    <span>Reset %</span>
+                  </button>
+                )}
+              </div>
               <div className="text-right">
                 <span className="font-extrabold text-sky-800 text-sm">
                   {totals.manualTotalKg.toLocaleString(undefined, {
@@ -753,8 +966,13 @@ export function LaminationRawMaterialEntryClient() {
                   })}
                 </span>
                 <span className="text-[11px] font-medium text-slate-500 ml-1">kg</span>
-                <div className="text-[10px] text-slate-500">
-                  Recipe: {totals.totalPercentage}%
+                <div
+                  className={`text-[10px] font-semibold ${
+                    pctValidation.valid ? "text-emerald-700" : "text-rose-600"
+                  }`}
+                >
+                  Recipe: {pctValidation.totalPercentage.toFixed(1)}%
+                  {!pctValidation.valid && " (must equal 100%)"}
                 </div>
               </div>
             </div>
@@ -814,7 +1032,7 @@ export function LaminationRawMaterialEntryClient() {
                         {entry.materialName}
                       </p>
                       <span className="text-[10px] text-purple-700 font-mono">
-                        Ref: {entry.percentage}%
+                        Ref: {Number(entry.percentage || 0).toFixed(1).replace(/\.0$/, "")}%
                       </span>
                     </div>
                     <div className="w-28 relative">
@@ -1119,18 +1337,32 @@ export function LaminationRawMaterialEntryClient() {
 
                 return (
                   <Card key={idx} className="border-slate-200 shadow-2xs overflow-hidden">
-                    <div className="bg-slate-50/80 px-3.5 py-2 border-b border-slate-100 flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <span className="w-5 h-5 rounded-md bg-purple-100 text-purple-700 text-[10px] font-bold flex items-center justify-center">
+                    <div className="bg-slate-50/80 px-3.5 py-2 border-b border-slate-100 flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="w-5 h-5 rounded-md bg-purple-100 text-purple-700 text-[10px] font-bold flex items-center justify-center shrink-0">
                           {idx + 1}
                         </span>
-                        <h4 className="font-bold text-xs text-slate-900">
+                        <h4 className="font-bold text-xs text-slate-900 truncate">
                           {entry.materialName}
                         </h4>
                       </div>
-                      <Badge variant="outline" className="text-[10px] font-mono text-purple-700 border-purple-200 bg-purple-50/50">
-                        Recipe: {entry.percentage}%
-                      </Badge>
+                      <div className="relative w-[68px] shrink-0">
+                        <Input
+                          type="number"
+                          step="0.1"
+                          min="0"
+                          max="100"
+                          value={
+                            percentageDrafts[getRawMaterialRowKey(entry, idx)] ??
+                            String(Number(entry.percentage ?? 0))
+                          }
+                          onChange={(e) => handlePercentageChange(idx, e.target.value)}
+                          onFocus={() => setFocusedCell(getRawMaterialRowKey(entry, idx), "percentage")}
+                          onBlur={() => handlePercentageBlur(idx)}
+                          className="h-6 text-right font-mono font-semibold text-purple-700 text-[11px] bg-white border-purple-200 px-1.5 pr-4 rounded"
+                        />
+                        <span className="absolute right-1.5 top-1 text-[10px] font-mono text-slate-400 pointer-events-none">%</span>
+                      </div>
                     </div>
 
                     <CardContent className="p-3 space-y-2.5">
@@ -1191,28 +1423,51 @@ export function LaminationRawMaterialEntryClient() {
         {/* Tab 2: Manual Recipe Breakdown */}
         {mobileTab === "manual" && (
           <div className="space-y-2.5">
-            <div className="bg-sky-50 border border-sky-200 rounded-xl p-3 flex items-center justify-between text-xs">
+            <div className={`border rounded-xl p-3 flex items-center justify-between text-xs ${
+              pctValidation.valid ? "bg-sky-50 border-sky-200" : "bg-rose-50 border-rose-200"
+            }`}>
               <div>
                 <span className="text-[10px] uppercase font-bold text-sky-700 block">Batch Recipe Total</span>
                 <span className="text-sm font-extrabold text-sky-950">{totals.manualTotalKg.toFixed(2)} kg</span>
               </div>
-              <Badge variant="outline" className="bg-sky-100 text-sky-800 border-sky-300 font-bold">
-                Formula: {totals.totalPercentage}%
+              <Badge
+                variant="outline"
+                className={`font-bold ${
+                  pctValidation.valid
+                    ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                    : "bg-rose-100 text-rose-700 border-rose-300"
+                }`}
+              >
+                Formula: {pctValidation.totalPercentage.toFixed(1)}%
               </Badge>
             </div>
 
-            {entries.map((entry, idx) => (
-              <div key={idx} className="bg-white p-3 rounded-xl border border-slate-200 flex items-center justify-between text-xs">
-                <div>
-                  <h4 className="font-semibold text-slate-900">{entry.materialName}</h4>
-                  <span className="text-[10px] text-sky-700 font-bold">{entry.percentage}% of recipe</span>
+            {entries.map((entry, idx) => {
+              const rowKey = getRawMaterialRowKey(entry, idx);
+              return (
+                <div key={rowKey} className="bg-white p-3 rounded-xl border border-slate-200 flex items-center justify-between text-xs gap-2">
+                  <h4 className="font-semibold text-slate-900 truncate flex-1">{entry.materialName}</h4>
+                  <div className="relative w-[70px] shrink-0">
+                    <Input
+                      type="number"
+                      step="0.1"
+                      min="0"
+                      max="100"
+                      value={percentageDrafts[rowKey] ?? String(Number(entry.percentage ?? 0))}
+                      onChange={(e) => handlePercentageChange(idx, e.target.value)}
+                      onFocus={() => setFocusedCell(rowKey, "percentage")}
+                      onBlur={() => handlePercentageBlur(idx)}
+                      className="h-7 text-right font-mono font-semibold text-sky-800 text-xs bg-slate-50 border-slate-200 px-1.5 pr-4 rounded"
+                    />
+                    <span className="absolute right-1.5 top-1.5 text-[10px] font-mono text-slate-400 pointer-events-none">%</span>
+                  </div>
+                  <div className="text-right min-w-[66px]">
+                    <span className="text-sm font-bold text-slate-900">{Number(entry.manualKg).toFixed(2)}</span>
+                    <span className="text-[10px] text-slate-500 ml-1">kg</span>
+                  </div>
                 </div>
-                <div className="text-right">
-                  <span className="text-sm font-bold text-slate-900">{Number(entry.manualKg).toFixed(2)}</span>
-                  <span className="text-[10px] text-slate-500 ml-1">kg</span>
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
 
@@ -1290,10 +1545,16 @@ export function LaminationRawMaterialEntryClient() {
 
         {/* Mobile Action Controls */}
         <div className="pt-2 space-y-2">
+          {!pctValidation.valid && entries.length > 0 && (
+            <div className="px-3 py-2 rounded-xl border border-rose-200 bg-rose-50 text-rose-700 text-xs font-medium flex items-center gap-2">
+              <AlertCircle className="h-4 w-4 shrink-0" />
+              <span>Total recipe must equal 100% (currently {pctValidation.totalPercentage.toFixed(1)}%).</span>
+            </div>
+          )}
           <Button
             onClick={() => handleSave("SUBMITTED")}
-            disabled={isPending || isLoading || entries.length === 0}
-            className="w-full h-11 text-xs font-bold bg-sky-600 hover:bg-sky-700 text-white shadow-xs rounded-xl flex items-center justify-center gap-2"
+            disabled={isPending || isLoading || !canProceedWithRecipe}
+            className="w-full h-11 text-xs font-bold bg-sky-600 hover:bg-sky-700 text-white shadow-xs rounded-xl flex items-center justify-center gap-2 disabled:opacity-50"
           >
             {isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
             Submit Lamination RM Report
@@ -1302,7 +1563,7 @@ export function LaminationRawMaterialEntryClient() {
           <Button
             variant="outline"
             onClick={() => setIsPrintModalOpen(true)}
-            disabled={entries.length === 0}
+            disabled={!canProceedWithRecipe}
             className="w-full h-10 text-xs font-semibold border-slate-200 rounded-xl text-sky-700"
           >
             <Printer className="h-4 w-4 mr-1.5" />
