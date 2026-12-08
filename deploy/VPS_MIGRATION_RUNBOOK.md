@@ -6,40 +6,30 @@ Target hardware: **Hostinger KVM 2** (2 vCPU, 8 GB RAM, 100 GB NVMe SSD, Ubuntu 
 
 ## 1. Provision & Harden the VPS (One-Time)
 
+Clone the repository or run `deploy/setup-vps.sh` on Ubuntu 24.04:
+
 ```bash
-# 1. Create 6 GB swapfile (prevents OOM under spikes on 8 GB RAM)
-sudo fallocate -l 6G /swapfile
-sudo chmod 600 /swapfile
-sudo mkswap /swapfile
-sudo swapon /swapfile
-echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
+sudo mkdir -p /opt/plexi-erp
+sudo chown -R "$USER":"$USER" /opt/plexi-erp
+cd /opt/plexi-erp
+git clone https://github.com/Flexicom-Industries-Pvt-Ltd/Plexi-ERP.git repo
 
-# 2. Firewall: allow ONLY SSH (22), HTTP (80), HTTPS (443)
-sudo ufw default deny incoming
-sudo ufw default allow outgoing
-sudo ufw allow 22/tcp
-sudo ufw allow 80/tcp
-sudo ufw allow 443/tcp
-sudo ufw --force enable
-
-# 3. Install Docker, Compose plugin, Nginx, Certbot, Fail2ban
-sudo apt-get update && sudo apt-get install -y ca-certificates curl gnupg nginx certbot python3-certbot-nginx fail2ban postgresql-client
-curl -fsSL https://get.docker.com | sudo sh
-sudo usermod -aG docker "$USER"
+sudo bash /opt/plexi-erp/repo/deploy/setup-vps.sh
 ```
+
+`setup-vps.sh` idempotently sets up:
+- **6 GB swapfile** (`vm.swappiness=10`)
+- **UFW firewall** allowing only `22`, `80`, `443`
+- **Fail2ban** + unattended OS security updates
+- **Docker Engine + Compose v2**, **Nginx**, **Certbot**, **`postgresql-client`**
+- `/opt/plexi-erp/{uploads,backups}` with `chown 1001:1001` on `uploads`
 
 ---
 
-## 2. Prepare `/opt/plexi-erp`
+## 2. Copy Compose, Deploy Scripts & `.env`
 
 ```bash
-sudo mkdir -p /opt/plexi-erp/uploads/tape-plant /opt/plexi-erp/uploads/gate-documents /opt/plexi-erp/backups
-sudo chown -R "$USER":"$USER" /opt/plexi-erp
-# App container runs as UID 1001 (`nextjs`) — grant write access to uploads volume
-sudo chown -R 1001:1001 /opt/plexi-erp/uploads
-
 cd /opt/plexi-erp
-git clone https://github.com/Flexicom-Industries-Pvt-Ltd/Plexi-ERP.git repo
 cp repo/docker-compose.yml /opt/plexi-erp/
 cp -r repo/deploy /opt/plexi-erp/
 cp deploy/env.vps.example /opt/plexi-erp/.env
@@ -47,7 +37,7 @@ chmod 600 /opt/plexi-erp/.env
 chmod +x /opt/plexi-erp/deploy/*.sh
 ```
 
-Edit `/opt/plexi-erp/.env` with strong secrets (`openssl rand -base64 32` / `openssl rand -hex 32`).
+Edit `/opt/plexi-erp/.env` with strong secrets (`openssl rand -base64 32` for `AUTH_SECRET`, `openssl rand -hex 32` for `CRON_SECRET`).
 
 ---
 
@@ -66,42 +56,48 @@ sudo certbot --nginx -d erp.yourdomain.com
 
 ---
 
-## 4. Migrate Data From Neon → VPS Postgres
+## 4. Migrate Data From Neon → VPS Postgres (1 Command)
 
 ```bash
 cd /opt/plexi-erp
-# 1. Start PostgreSQL container first
-docker compose up -d postgres
-
-# 2. Dump from Neon (use DIRECT non-pooler Neon URL)
-pg_dump "$NEON_DIRECT_URL" -Fc -f /opt/plexi-erp/backups/neon_cutover.dump
-
-# 3. Restore into VPS Postgres and run pending Prisma migrations
-./deploy/restore-db.sh /opt/plexi-erp/backups/neon_cutover.dump
-docker compose --profile migrate run --rm migration
-
-# 4. Boot the application
-docker compose up -d app
-curl -fsS http://127.0.0.1:3000/api/health/ready
+NEON_DIRECT_URL="postgresql://user:pass@ep-xxx.aws.neon.tech/neondb?sslmode=require" \
+  ./deploy/migrate-from-neon.sh
 ```
+
+This starts `postgres`, runs `pg_dump -Fc` from Neon, restores into VPS Postgres, executes `prisma migrate deploy`, boots `app`, checks `/api/health/ready`, and prints row counts.
 
 ---
 
 ## 5. Enable Host Crons, Backups & CI/CD
 
-1. Install host cron jobs from `deploy/crontab.example` (`crontab -e`, matching `CRON_SECRET`).
+1. Install host cron jobs from `deploy/crontab.example` (`crontab -e`). `deploy/run-cron.sh` reads `CRON_SECRET` automatically from `/opt/plexi-erp/.env`.
 2. Add GitHub Repository Secrets for `.github/workflows/deploy-vps.yml`:
    - `VPS_HOST` (VPS public IP)
    - `VPS_USER` (deploy user)
    - `VPS_SSH_KEY` (private SSH key)
    - `VPS_PORT` (optional, default `22`)
    - `VPS_APP_DIR` (default `/opt/plexi-erp`)
-3. Trigger **Deploy to Hostinger VPS** manually from GitHub Actions (`workflow_dispatch`) to verify staging/VPS anytime during UAT. On final cutover day, switch its trigger from `workflow_dispatch` to `push: branches: [main]`.
+3. Trigger **Deploy to Hostinger VPS** manually from GitHub Actions (`workflow_dispatch`) during UAT. On final cutover day, switch its trigger from `workflow_dispatch` to `push: branches: [main]`.
+4. To roll back to any prior 7-char commit tag:
+   ```bash
+   /opt/plexi-erp/deploy/rollback.sh <git-sha-tag>
+   ```
 
 ---
 
-## 6. Recommended Telemetry & Monitoring on KVM 2
+## 6. Telemetry, Uptime & Container Monitoring (~120 MB RAM)
 
-- **Container & Host Metrics:** Install **Beszel** or **Netdata** (~50–100 MB RAM) to watch CPU, RAM, Swap, Disk I/O, and Postgres container health.
-- **Uptime & SSL Probe:** Point **Uptime Kuma** (or BetterStack) to `https://erp.yourdomain.com/api/health/ready` every 60s.
-- **Built-in App Telemetry:** `/dashboard/settings/logs` and `/api/telemetry` remain active with `NEON_STORAGE_QUOTA_MB=50000`.
+Start the optional monitoring stack (`Beszel` + `Uptime Kuma`), bound strictly to `127.0.0.1`:
+
+```bash
+cd /opt/plexi-erp/deploy
+docker compose -f docker-compose.monitoring.yml up -d
+```
+
+Access both dashboards securely via SSH tunnel (no public ports exposed):
+```bash
+ssh -L 8090:127.0.0.1:8090 -L 3001:127.0.0.1:3001 user@your-vps-ip
+```
+- **Beszel** (`http://127.0.0.1:8090`): Host CPU, RAM, Swap, Disk I/O, Docker container & Postgres resource alerts.
+- **Uptime Kuma** (`http://127.0.0.1:3001`): External/internal `/api/health/ready` pings + SSL certificate expiry alerts.
+- **Built-in App Telemetry**: `/dashboard/settings/logs` and `/api/telemetry` remain active (`NEON_STORAGE_QUOTA_MB=50000`).
