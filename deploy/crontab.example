@@ -1,16 +1,18 @@
 # Host crontab entries for Plexi-ERP on VPS (replaces vercel.json crons)
 # Install with: crontab -e
-# Ensure CRON_SECRET matches /opt/plexi-erp/.env
+# Reads CRON_SECRET automatically from /opt/plexi-erp/.env via run-cron.sh
 
 SHELL=/bin/bash
 PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin
-CRON_SECRET=replace_with_your_cron_secret
-
-# Prune expired production & gate photos (> 3 days) daily at 02:00 IST (20:30 UTC if VPS is UTC)
-30 20 * * * curl -fsS -H "Authorization: Bearer ${CRON_SECRET}" http://127.0.0.1:3000/api/cron/prune-photos >> /var/log/plexi-cron.log 2>&1
-
-# Prune expired audit/system logs daily at 03:00 IST (21:30 UTC if VPS is UTC)
-30 21 * * * curl -fsS -H "Authorization: Bearer ${CRON_SECRET}" http://127.0.0.1:3000/api/cron/prune-logs >> /var/log/plexi-cron.log 2>&1
 
 # Nightly PostgreSQL backup at 01:30 IST (20:00 UTC if VPS is UTC)
 0 20 * * * /opt/plexi-erp/deploy/backup-db.sh >> /var/log/plexi-backup.log 2>&1
+
+# Prune expired production & gate photos (> 3 days) daily at 02:00 IST (20:30 UTC)
+30 20 * * * /opt/plexi-erp/deploy/run-cron.sh prune-photos >> /var/log/plexi-cron.log 2>&1
+
+# Prune expired audit/system logs daily at 03:00 IST (21:30 UTC)
+30 21 * * * /opt/plexi-erp/deploy/run-cron.sh prune-logs >> /var/log/plexi-cron.log 2>&1
+
+# Optional: daily shift digest at 20:30 IST (15:00 UTC)
+# 0 15 * * * /opt/plexi-erp/deploy/run-cron.sh shift-digest >> /var/log/plexi-cron.log 2>&1
