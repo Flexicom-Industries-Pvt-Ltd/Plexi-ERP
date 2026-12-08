@@ -57,7 +57,8 @@ export async function parseDocumentApiResponse<T>(
  */
 export async function issueControlledDocumentRecord(
   descriptor: IssueDocumentDescriptor,
-  channel: DocumentChannel = "PRINT"
+  channel: DocumentChannel = "PRINT",
+  documentHtml?: string | null
 ): Promise<IssuedDocumentResult> {
   const cleanBase = sanitizeBaseRef(descriptor.baseRef);
 
@@ -69,6 +70,7 @@ export async function issueControlledDocumentRecord(
         ...descriptor,
         baseRef: cleanBase,
         channel,
+        ...(documentHtml ? { documentHtml } : {}),
       }),
     });
 
@@ -193,7 +195,12 @@ export async function issueAndPrintDocument(options: {
   iframeId?: string;
   onIssued?: (issued: IssuedDocumentResult) => void;
 }): Promise<IssuedDocumentResult> {
-  const issued = await issueControlledDocumentRecord(options.descriptor, "PRINT");
+  const rawHtml = options.generateHtml();
+  const issued = await issueControlledDocumentRecord(
+    options.descriptor,
+    "PRINT",
+    rawHtml
+  );
   if (issued.isFallback) {
     toast.warning("Printed locally (Document Control sync skipped while offline).");
   }
@@ -208,7 +215,6 @@ export async function issueAndPrintDocument(options: {
     origin: typeof window !== "undefined" ? window.location.origin : "",
   };
 
-  const rawHtml = options.generateHtml();
   const stampedHtml = stampControlledPrintHtml(rawHtml, stampMeta);
   options.onIssued?.(issued);
   printHtmlViaIframe(stampedHtml, options.iframeId);

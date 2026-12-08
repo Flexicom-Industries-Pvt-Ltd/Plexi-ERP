@@ -44,7 +44,12 @@ export function WhatsAppShareButton({
       let resolvedGetHtml = getHtml;
 
       if (documentMeta) {
-        const issued = await issueControlledDocumentRecord(documentMeta, "WHATSAPP_PDF");
+        const rawHtml = getHtml();
+        const issued = await issueControlledDocumentRecord(
+          documentMeta,
+          "WHATSAPP_PDF",
+          rawHtml
+        );
         resolvedFileName = issued.docRef;
         if (resolvedMessage && issued.baseRef && resolvedMessage.includes(issued.baseRef)) {
           resolvedMessage = resolvedMessage.replace(issued.baseRef, issued.docRef);
@@ -63,7 +68,7 @@ export function WhatsAppShareButton({
           issuedByName: issued.issuedByName,
           origin: typeof window !== "undefined" ? window.location.origin : "",
         };
-        resolvedGetHtml = () => stampControlledPrintHtml(getHtml(), stampMeta);
+        resolvedGetHtml = () => stampControlledPrintHtml(rawHtml, stampMeta);
         onIssued?.(issued.docRef);
       }
 

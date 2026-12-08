@@ -133,4 +133,158 @@ describe("DocumentControlService", () => {
       })
     ).rejects.toThrow("already been retracted");
   });
+
+  it("compresses documentHtml into documentHtmlGz on issue and omits it from public select", async () => {
+    vi.mocked(db.issuedDocument.aggregate).mockResolvedValue({
+      _max: { revision: 0 },
+    } as any);
+
+    let capturedCreateArgs: any = null;
+    vi.mocked(db.issuedDocument.create).mockImplementation(async (args: any) => {
+      capturedCreateArgs = args;
+      const { documentHtmlGz: _omitted, ...rest } = args.data;
+      return {
+        id: "doc-4",
+        issuedAt: new Date("2026-12-08T10:00:00Z"),
+        retractedById: null,
+        retractedByName: null,
+        retractedAt: null,
+        retractReason: null,
+        ...rest,
+      };
+    });
+
+    const rawHtml = "<!doctype html><html><body><h1>Lamination Shift Report</h1><p>Roll #101</p></body></html>";
+    const result = await DocumentControlService.issueDocument({
+      baseRef: "LAM-PR-20261208-DAY",
+      sourceModule: "LAMINATION",
+      docType: "DAILY_PRODUCTION",
+      title: "Daily Lamination Production Report",
+      documentHtml: rawHtml,
+    });
+
+    const { gunzipSync } = await import("zlib");
+    expect(capturedCreateArgs.data.documentHtmlGz).toBeInstanceOf(Uint8Array);
+    expect(gunzipSync(capturedCreateArgs.data.documentHtmlGz).toString("utf8")).toBe(rawHtml);
+    expect(capturedCreateArgs.select).toBeDefined();
+    expect(capturedCreateArgs.select.documentHtmlGz).toBeUndefined();
+    expect((result as any).documentHtmlGz).toBeUndefined();
+  });
+
+  it("decompresses stored HTML and stamps active and retracted copies in getPrintableDocumentByRef", async () => {
+    const { gzipSync } = await import("zlib");
+    const rawHtml = "<!doctype html><html><head><title>Dispatch Challan</title></head><body><div>Actual Challan Body</div></body></html>";
+    const gz = gzipSync(Buffer.from(rawHtml, "utf8"));
+
+    vi.mocked(db.issuedDocument.findUnique).mockResolvedValueOnce({
+      id: "doc-5",
+      docRef: "DSP-DC-20261208-001-R01",
+      baseRef: "DSP-DC-20261208-001",
+      revision: 1,
+      sourceModule: "DISPATCH",
+      docType: "DISPATCH_CHALLAN",
+      title: "Dispatch Challan #001",
+      channel: "PRINT",
+      status: "ISSUED",
+      businessDate: "2026-12-08",
+      shiftName: null,
+      machineNo: null,
+      referenceTag: "TRUCK-MH12",
+      summarySnapshot: { totalQty: 500 },
+      issuedById: "user-1",
+      issuedByName: "Dispatch Clerk",
+      issuedAt: new Date("2026-12-08T09:00:00Z"),
+      retractedById: null,
+      retractedByName: null,
+      retractedAt: null,
+      retractReason: null,
+      documentHtmlGz: gz,
+    } as any);
+
+    const activeCopy = await DocumentControlService.getPrintableDocumentByRef(
+      "DSP-DC-20261208-001-R01",
+      { origin: "https://erp.example.com", actorId: "user-2" }
+    );
+
+    expect(activeCopy).not.toBeNull();
+    expect(activeCopy!.isFallbackVerification).toBe(false);
+    expect(activeCopy!.status).toBe("ISSUED");
+    expect(activeCopy!.html).toContain("Actual Challan Body");
+    expect(activeCopy!.html).toContain("CONTROLLED REPRINT");
+    expect(activeCopy!.html).not.toContain("RETRACTED COPY");
+
+    vi.mocked(db.issuedDocument.findUnique).mockResolvedValueOnce({
+      id: "doc-5",
+      docRef: "DSP-DC-20261208-001-R01",
+      baseRef: "DSP-DC-20261208-001",
+      revision: 1,
+      sourceModule: "DISPATCH",
+      docType: "DISPATCH_CHALLAN",
+      title: "Dispatch Challan #001",
+      channel: "PRINT",
+      status: "RETRACTED",
+      businessDate: "2026-12-08",
+      shiftName: null,
+      machineNo: null,
+      referenceTag: "TRUCK-MH12",
+      summarySnapshot: { totalQty: 500 },
+      issuedById: "user-1",
+      issuedByName: "Dispatch Clerk",
+      issuedAt: new Date("2026-12-08T09:00:00Z"),
+      retractedById: "user-9",
+      retractedByName: "QA Manager",
+      retractedAt: new Date("2026-12-08T11:30:00Z"),
+      retractReason: "Wrong customer weighment entered",
+      documentHtmlGz: gz,
+    } as any);
+
+    const retractedCopy = await DocumentControlService.getPrintableDocumentByRef(
+      "DSP-DC-20261208-001-R01",
+      { origin: "https://erp.example.com", actorId: "user-2" }
+    );
+
+    expect(retractedCopy).not.toBeNull();
+    expect(retractedCopy!.isFallbackVerification).toBe(false);
+    expect(retractedCopy!.status).toBe("RETRACTED");
+    expect(retractedCopy!.html).toContain("Actual Challan Body");
+    expect(retractedCopy!.html).toContain("RETRACTED COPY");
+    expect(retractedCopy!.html).toContain("Wrong customer weighment entered");
+  });
+
+  it("falls back to controlled verification HTML for legacy records without documentHtmlGz", async () => {
+    vi.mocked(db.issuedDocument.findUnique).mockResolvedValueOnce({
+      id: "doc-legacy",
+      docRef: "LAM-PR-20261201-R01",
+      baseRef: "LAM-PR-20261201",
+      revision: 1,
+      sourceModule: "LAMINATION",
+      docType: "DAILY_PRODUCTION",
+      title: "Legacy Lamination Report",
+      channel: "PRINT",
+      status: "ISSUED",
+      businessDate: "2026-12-01",
+      shiftName: "Day",
+      machineNo: "L-1",
+      referenceTag: null,
+      summarySnapshot: { outputKg: 1200 },
+      issuedById: "user-1",
+      issuedByName: "Operator A",
+      issuedAt: new Date("2026-12-01T08:00:00Z"),
+      retractedById: null,
+      retractedByName: null,
+      retractedAt: null,
+      retractReason: null,
+      documentHtmlGz: null,
+    } as any);
+
+    const legacyCopy = await DocumentControlService.getPrintableDocumentByRef(
+      "LAM-PR-20261201-R01",
+      { origin: "https://erp.example.com" }
+    );
+
+    expect(legacyCopy).not.toBeNull();
+    expect(legacyCopy!.isFallbackVerification).toBe(true);
+    expect(legacyCopy!.html).toContain("LAM-PR-20261201-R01");
+    expect(legacyCopy!.html).toContain("Verification");
+  });
 });
