@@ -10,8 +10,9 @@ import {
 } from "@/lib/document-control/document-registry";
 import { stampControlledPrintHtml } from "@/lib/document-control/html-stamp";
 import { generateControlledVerificationHtml } from "@/lib/document-control/controlled-slip";
+import { reconstructLegacyDocumentHtml } from "@/lib/document-control/legacy-reconstruct";
 
-const MAX_DOCUMENT_HTML_BYTES = 1_500_000;
+const MAX_DOCUMENT_HTML_BYTES = 3_500_000;
 
 const ISSUED_DOCUMENT_PUBLIC_SELECT = {
   id: true,
@@ -423,9 +424,25 @@ export class DocumentControlService {
 
     let html: string;
     let isFallbackVerification = false;
+    let rawHtml = doc.documentHtmlGz
+      ? gunzipSync(Buffer.from(doc.documentHtmlGz)).toString("utf8")
+      : null;
 
-    if (doc.documentHtmlGz) {
-      const rawHtml = gunzipSync(Buffer.from(doc.documentHtmlGz)).toString("utf8");
+    if (!rawHtml) {
+      rawHtml = await reconstructLegacyDocumentHtml(doc);
+      if (rawHtml && Buffer.byteLength(rawHtml, "utf8") <= MAX_DOCUMENT_HTML_BYTES) {
+        const gz = gzipSync(Buffer.from(rawHtml, "utf8"));
+        const compressed = new Uint8Array(gz.buffer.slice(gz.byteOffset, gz.byteOffset + gz.byteLength));
+        await db.issuedDocument
+          .updateMany({
+            where: { id: doc.id, documentHtmlGz: null },
+            data: { documentHtmlGz: compressed },
+          })
+          .catch(() => undefined);
+      }
+    }
+
+    if (rawHtml) {
       html = stampControlledPrintHtml(rawHtml, {
         docRef: doc.docRef,
         baseRef: doc.baseRef,
