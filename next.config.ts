@@ -48,6 +48,7 @@ const withPWA = withPWAInit({
 
 const nextConfig: NextConfig = {
   /* config options here */
+  ...(process.env.STANDALONE_BUILD === "true" ? { output: "standalone" as const } : {}),
   serverExternalPackages: ['ws'],
   turbopack: {},
   experimental: {
