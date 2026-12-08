@@ -2,11 +2,43 @@ import { db } from "@/lib/db";
 import { Module, Prisma } from "@/generated/prisma";
 import { withTransaction } from "@/lib/transaction";
 import { logEvent } from "@/lib/logging";
+import { gunzipSync, gzipSync } from "zlib";
 import {
   formatRevisionedDocRef,
   sanitizeBaseRef,
   sanitizeSummarySnapshot,
 } from "@/lib/document-control/document-registry";
+import { stampControlledPrintHtml } from "@/lib/document-control/html-stamp";
+import { generateControlledVerificationHtml } from "@/lib/document-control/controlled-slip";
+
+const MAX_DOCUMENT_HTML_BYTES = 1_500_000;
+
+const ISSUED_DOCUMENT_PUBLIC_SELECT = {
+  id: true,
+  docRef: true,
+  baseRef: true,
+  revision: true,
+  sourceModule: true,
+  docType: true,
+  title: true,
+  channel: true,
+  status: true,
+  businessDate: true,
+  shiftName: true,
+  machineNo: true,
+  referenceTag: true,
+  sourceEntityId: true,
+  sourceUrl: true,
+  summarySnapshot: true,
+  issuedById: true,
+  issuedByName: true,
+  issuedByIp: true,
+  issuedAt: true,
+  retractedById: true,
+  retractedByName: true,
+  retractedAt: true,
+  retractReason: true,
+} satisfies Prisma.IssuedDocumentSelect;
 
 export interface IssueDocumentInput {
   baseRef: string;
@@ -21,6 +53,7 @@ export interface IssueDocumentInput {
   sourceEntityId?: string | null;
   sourceUrl?: string | null;
   summarySnapshot?: Record<string, unknown> | null;
+  documentHtml?: string | null;
   issuedById?: string | null;
   issuedByName?: string | null;
   issuedByIp?: string | null;
@@ -60,6 +93,15 @@ export class DocumentControlService {
     const channel = input.channel === "WHATSAPP_PDF" ? "WHATSAPP_PDF" : "PRINT";
     const boundedSnapshot = sanitizeSummarySnapshot(input.summarySnapshot);
 
+    let compressedHtml: Uint8Array<ArrayBuffer> | null = null;
+    if (typeof input.documentHtml === "string" && input.documentHtml.trim().length > 0) {
+      const rawBuf = Buffer.from(input.documentHtml, "utf8");
+      if (rawBuf.byteLength <= MAX_DOCUMENT_HTML_BYTES) {
+        const gz = gzipSync(rawBuf);
+        compressedHtml = new Uint8Array(gz.buffer.slice(gz.byteOffset, gz.byteOffset + gz.byteLength));
+      }
+    }
+
     const created = await withTransaction(
       {
         action: "ISSUE_DOCUMENT",
@@ -98,10 +140,12 @@ export class DocumentControlService {
             sourceEntityId: input.sourceEntityId?.trim() || null,
             sourceUrl: input.sourceUrl?.trim().slice(0, 300) || null,
             summarySnapshot: boundedSnapshot ?? Prisma.JsonNull,
+            ...(compressedHtml ? { documentHtmlGz: compressedHtml } : {}),
             issuedById: input.issuedById || context.userId || null,
             issuedByName: input.issuedByName?.trim() || null,
             issuedByIp: input.issuedByIp || context.ipAddress || null,
           },
+          select: ISSUED_DOCUMENT_PUBLIC_SELECT,
         });
       }
     );
@@ -205,6 +249,7 @@ export class DocumentControlService {
         orderBy: [{ issuedAt: "desc" }],
         skip,
         take: limit,
+        select: ISSUED_DOCUMENT_PUBLIC_SELECT,
       }),
       db.issuedDocument.count({ where }),
       db.issuedDocument.count({ where: { status: "ISSUED" } }),
@@ -254,12 +299,14 @@ export class DocumentControlService {
 
     let doc = await db.issuedDocument.findUnique({
       where: { docRef: cleanRef },
+      select: ISSUED_DOCUMENT_PUBLIC_SELECT,
     });
 
     if (!doc) {
       doc = await db.issuedDocument.findFirst({
         where: { baseRef: cleanRef },
         orderBy: { revision: "desc" },
+        select: ISSUED_DOCUMENT_PUBLIC_SELECT,
       });
     }
 
@@ -327,6 +374,7 @@ export class DocumentControlService {
             retractedAt: new Date(),
             retractReason: reason.slice(0, 500),
           },
+          select: ISSUED_DOCUMENT_PUBLIC_SELECT,
         });
       }
     );
@@ -346,5 +394,95 @@ export class DocumentControlService {
     });
 
     return updated;
+  }
+
+  /**
+   * Builds the full printable HTML for a controlled document reprint (both active ISSUED
+   * and voided RETRACTED copies). Re-stamps the live status + RETRACTED watermark onto
+   * the stored document HTML snapshot, or falls back to the verification slip for legacy rows.
+   */
+  static async getPrintableDocumentByRef(
+    rawRef: string,
+    options: { origin?: string; actorId?: string | null } = {}
+  ) {
+    const cleanRef = rawRef.trim().toUpperCase();
+    if (!cleanRef) return null;
+
+    let doc = await db.issuedDocument.findUnique({
+      where: { docRef: cleanRef },
+    });
+
+    if (!doc) {
+      doc = await db.issuedDocument.findFirst({
+        where: { baseRef: cleanRef },
+        orderBy: { revision: "desc" },
+      });
+    }
+
+    if (!doc) return null;
+
+    let html: string;
+    let isFallbackVerification = false;
+
+    if (doc.documentHtmlGz) {
+      const rawHtml = gunzipSync(Buffer.from(doc.documentHtmlGz)).toString("utf8");
+      html = stampControlledPrintHtml(rawHtml, {
+        docRef: doc.docRef,
+        baseRef: doc.baseRef,
+        revision: doc.revision,
+        status: doc.status,
+        issuedAt: doc.issuedAt,
+        issuedByName: doc.issuedByName,
+        retractedAt: doc.retractedAt,
+        retractedByName: doc.retractedByName,
+        retractReason: doc.retractReason,
+        isReprint: true,
+        origin: options.origin,
+      });
+    } else {
+      isFallbackVerification = true;
+      html = generateControlledVerificationHtml({
+        docRef: doc.docRef,
+        baseRef: doc.baseRef,
+        revision: doc.revision,
+        sourceModule: doc.sourceModule,
+        docType: doc.docType,
+        title: doc.title,
+        channel: doc.channel,
+        status: doc.status,
+        businessDate: doc.businessDate,
+        shiftName: doc.shiftName,
+        machineNo: doc.machineNo,
+        referenceTag: doc.referenceTag,
+        summarySnapshot:
+          doc.summarySnapshot && typeof doc.summarySnapshot === "object"
+            ? (doc.summarySnapshot as Record<string, unknown>)
+            : null,
+        issuedByName: doc.issuedByName,
+        issuedAt: doc.issuedAt,
+        retractedByName: doc.retractedByName,
+        retractedAt: doc.retractedAt,
+        retractReason: doc.retractReason,
+      });
+    }
+
+    void logEvent({
+      userId: options.actorId ?? undefined,
+      module: "DOCUMENT_CONTROL",
+      severity: "INFO",
+      action: "DOCUMENT_REPRINTED",
+      payload: {
+        docRef: doc.docRef,
+        status: doc.status,
+        usedStoredSnapshot: !isFallbackVerification,
+      },
+    });
+
+    return {
+      docRef: doc.docRef,
+      status: doc.status,
+      isFallbackVerification,
+      html,
+    };
   }
 }

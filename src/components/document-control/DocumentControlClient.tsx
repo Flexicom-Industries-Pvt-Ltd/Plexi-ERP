@@ -30,7 +30,6 @@ import {
   getDocumentTypeLabel,
   getSourceModuleLabel,
 } from "@/lib/document-control/document-registry";
-import { generateControlledVerificationHtml } from "@/lib/document-control/controlled-slip";
 import {
   parseDocumentApiResponse,
   printHtmlViaIframe,
@@ -138,6 +137,7 @@ export function DocumentControlClient({
   const [revisions, setRevisions] = useState<DocumentRevisionItem[]>([]);
   const [loadingDetail, setLoadingDetail] = useState<boolean>(false);
   const [copiedRef, setCopiedRef] = useState<string | null>(null);
+  const [printingDocRef, setPrintingDocRef] = useState<string | null>(null);
 
   // Retract Modal State
   const [retractTarget, setRetractTarget] = useState<IssuedDocumentRecord | null>(null);
@@ -354,29 +354,36 @@ export function DocumentControlClient({
     }
   };
 
-  const handlePrintVerificationCopy = (doc: IssuedDocumentRecord, e?: React.MouseEvent) => {
+  const handlePrintCopy = async (doc: IssuedDocumentRecord, e?: React.MouseEvent) => {
     e?.stopPropagation();
-    const html = generateControlledVerificationHtml({
-      docRef: doc.docRef,
-      baseRef: doc.baseRef,
-      revision: doc.revision,
-      sourceModule: doc.sourceModule,
-      docType: doc.docType,
-      title: doc.title,
-      channel: doc.channel,
-      status: doc.status,
-      businessDate: doc.businessDate,
-      shiftName: doc.shiftName,
-      machineNo: doc.machineNo,
-      referenceTag: doc.referenceTag,
-      summarySnapshot: doc.summarySnapshot,
-      issuedByName: doc.issuedByName,
-      issuedAt: doc.issuedAt,
-      retractedByName: doc.retractedByName,
-      retractedAt: doc.retractedAt,
-      retractReason: doc.retractReason,
-    });
-    printHtmlViaIframe(html, "plexi-doc-control-verify-iframe");
+    if (printingDocRef) return;
+
+    setPrintingDocRef(doc.docRef);
+    try {
+      const res = await fetch(
+        `/api/documents/${encodeURIComponent(doc.docRef)}/print`,
+        {
+          method: "GET",
+          credentials: "include",
+        }
+      );
+      const payload = await parseDocumentApiResponse<{
+        docRef: string;
+        status: "ISSUED" | "RETRACTED";
+        isFallbackVerification: boolean;
+        html: string;
+      }>(res, "Failed to load printable document");
+
+      if (payload.isFallbackVerification) {
+        toast.info("Printing controlled verification sheet (legacy record without stored document snapshot).");
+      }
+
+      printHtmlViaIframe(payload.html, "plexi-doc-control-reprint-iframe");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to print document copy");
+    } finally {
+      setPrintingDocRef(null);
+    }
   };
 
   const handleConfirmRetract = async (e: React.FormEvent) => {
@@ -853,11 +860,12 @@ export function DocumentControlClient({
                           <div className="inline-flex items-center justify-end gap-1.5">
                             <button
                               type="button"
-                              onClick={(e) => handlePrintVerificationCopy(doc, e)}
-                              className="px-2 py-1 text-[11px] font-medium rounded border border-slate-200 hover:bg-slate-100 text-slate-700 cursor-pointer"
-                              title="Print Controlled Copy / Verification Sheet"
+                              onClick={(e) => handlePrintCopy(doc, e)}
+                              disabled={printingDocRef === doc.docRef}
+                              className="px-2 py-1 text-[11px] font-medium rounded border border-slate-200 hover:bg-slate-100 text-slate-700 cursor-pointer disabled:opacity-50"
+                              title="Print Controlled Copy"
                             >
-                              Print Copy
+                              {printingDocRef === doc.docRef ? "Printing..." : "Print Copy"}
                             </button>
 
                             {canRetract && !isRetracted && (
@@ -916,19 +924,29 @@ export function DocumentControlClient({
                     </div>
                     <div className="flex items-center justify-between pt-1 text-[11px] text-slate-500">
                       <span>{doc.issuedByName || "ERP User"} &bull; {formatTimestamp(doc.issuedAt)}</span>
-                      {canRetract && !isRetracted && (
+                      <div className="flex items-center gap-1.5">
                         <button
                           type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setRetractTarget(doc);
-                            setRetractReason("");
-                          }}
-                          className="px-2 py-0.5 rounded bg-[#FDEBEC] text-[#9F2F2D] font-semibold"
+                          onClick={(e) => handlePrintCopy(doc, e)}
+                          disabled={printingDocRef === doc.docRef}
+                          className="px-2 py-0.5 rounded border border-slate-200 bg-white text-slate-700 font-medium disabled:opacity-50"
                         >
-                          Retract
+                          {printingDocRef === doc.docRef ? "Printing..." : "Print Copy"}
                         </button>
-                      )}
+                        {canRetract && !isRetracted && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setRetractTarget(doc);
+                              setRetractReason("");
+                            }}
+                            className="px-2 py-0.5 rounded bg-[#FDEBEC] text-[#9F2F2D] font-semibold"
+                          >
+                            Retract
+                          </button>
+                        )}
+                      </div>
                     </div>
                   </div>
                 );
@@ -1168,11 +1186,12 @@ export function DocumentControlClient({
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => handlePrintVerificationCopy(selectedDoc)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md border border-slate-200 bg-white hover:bg-slate-100 text-slate-800 cursor-pointer"
+                  onClick={() => handlePrintCopy(selectedDoc)}
+                  disabled={printingDocRef === selectedDoc.docRef}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md border border-slate-200 bg-white hover:bg-slate-100 text-slate-800 cursor-pointer disabled:opacity-50"
                 >
                   <Printer className="h-3.5 w-3.5" />
-                  <span>Print Verification Copy</span>
+                  <span>{printingDocRef === selectedDoc.docRef ? "Printing..." : "Print Copy"}</span>
                 </button>
 
                 {selectedDoc.sourceUrl && (

@@ -3018,6 +3018,7 @@ model IssuedDocument {
   sourceEntityId  String?
   sourceUrl       String?
   summarySnapshot Json?
+  documentHtmlGz  Bytes?
   issuedById      String?
   issuedByName    String?
   issuedByIp      String?
