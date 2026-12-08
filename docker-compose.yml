@@ -1,21 +1,23 @@
-version: '3.8'
-
 services:
   app:
     build:
       context: .
       dockerfile: Dockerfile
-    image: plexi-erp:latest
+      target: runner
+    image: ${PLEXI_IMAGE:-plexi-erp:latest}
     container_name: plexi-erp-app
-    restart: always
+    restart: unless-stopped
     ports:
       - "127.0.0.1:3000:3000"
+    env_file:
+      - .env
     environment:
       - NODE_ENV=production
-      - DATABASE_URL=postgresql://${POSTGRES_USER:-plexi_user}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-plexi_erp}?schema=public
-      - NEXTAUTH_URL=${NEXTAUTH_URL:-http://localhost:3000}
-      - AUTH_SECRET=${AUTH_SECRET}
       - DB_ADAPTER=pg
+      - AUTH_TRUST_HOST=true
+      - DATABASE_URL=postgresql://${POSTGRES_USER:-plexi_user}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-plexi_erp}?schema=public
+    volumes:
+      - ./uploads:/app/public/uploads
     depends_on:
       postgres:
         condition: service_healthy
@@ -24,13 +26,24 @@ services:
       interval: 15s
       timeout: 5s
       retries: 3
-      start_period: 20s
+      start_period: 25s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "20m"
+        max-file: "5"
 
   migration:
     build:
       context: .
       dockerfile: Dockerfile
+      target: migrator
+    image: ${PLEXI_MIGRATOR_IMAGE:-plexi-erp-migrator:latest}
     container_name: plexi-erp-migration
+    profiles:
+      - migrate
+    env_file:
+      - .env
     environment:
       - DATABASE_URL=postgresql://${POSTGRES_USER:-plexi_user}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-plexi_erp}?schema=public
     command: ["npx", "prisma", "migrate", "deploy"]
@@ -42,11 +55,23 @@ services:
   postgres:
     image: postgres:16-alpine
     container_name: plexi-erp-postgres
-    restart: always
+    restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-plexi_user}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB:-plexi_erp}
+    command:
+      - "postgres"
+      - "-c"
+      - "shared_buffers=1GB"
+      - "-c"
+      - "effective_cache_size=3GB"
+      - "-c"
+      - "work_mem=16MB"
+      - "-c"
+      - "maintenance_work_mem=256MB"
+      - "-c"
+      - "max_connections=100"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -54,6 +79,11 @@ services:
       interval: 5s
       timeout: 5s
       retries: 5
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "20m"
+        max-file: "5"
 
 volumes:
   postgres_data:
