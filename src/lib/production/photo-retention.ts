@@ -1,6 +1,8 @@
 import { db } from "@/lib/db";
 import { Prisma } from "@/generated/prisma";
 import { format } from "date-fns";
+import path from "path";
+import { readdir, stat, unlink } from "fs/promises";
 import { scheduleRetentionBackground } from "@/lib/retention/schedule-background";
 
 let lastPruneTimestamp = 0;
@@ -97,10 +99,33 @@ export async function pruneExpiredEvidencePhotos(retentionDays: number = 3) {
       loomReadingResult.count +
       rollCuttingResult.count;
 
+    // On persistent VPS storage, also unlink expired files from public/uploads/tape-plant
+    let deletedFilesCount = 0;
+    try {
+      const uploadDir = path.join(process.cwd(), "public", "uploads", "tape-plant");
+      const files = await readdir(uploadDir);
+      const cutoffMs = cutoffDate.getTime();
+      for (const file of files) {
+        try {
+          const fullPath = path.join(uploadDir, file);
+          const fileStat = await stat(fullPath);
+          if (fileStat.isFile() && fileStat.mtimeMs < cutoffMs) {
+            await unlink(fullPath);
+            deletedFilesCount++;
+          }
+        } catch {
+          // Ignore individual unlink failures
+        }
+      }
+    } catch {
+      // Directory does not exist on serverless/test environments
+    }
+
     return {
       success: true,
       cutoffDate: cutoffDate.toISOString(),
       totalPruned,
+      deletedFilesCount,
       details: {
         tapePlantTemperature: tempResult.count,
         tapePlantDriveParameters: driveResult.count,
