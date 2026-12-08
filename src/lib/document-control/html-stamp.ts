@@ -61,6 +61,16 @@ export function stampControlledPrintHtml(
   let stamped = html;
   const escapedDocRef = escapeHtml(meta.docRef);
 
+  const originUrl = (meta.origin || (typeof window !== "undefined" ? window.location.origin : "")).replace(/\/+$/, "");
+
+  // Qualify logo asset path against active origin so images load cleanly on reprint across server & origins
+  if (originUrl) {
+    stamped = stamped.replace(
+      /(src=["'])(?:https?:\/\/[^/"']+)?(\/logo\.png["'])/gi,
+      `$1${escapeHtml(originUrl)}$2`
+    );
+  }
+
   // Replace un-revisioned baseRef tokens with exact issued docRef (unless already suffixed by -Rxx)
   if (meta.baseRef && meta.baseRef !== meta.docRef) {
     const baseRegex = new RegExp(`${escapeRegex(meta.baseRef)}(?!-R\\d+)`, "g");
@@ -71,7 +81,6 @@ export function stampControlledPrintHtml(
   const issuedTs = formatStampTimestamp(meta.issuedAt);
   const issuerLabel = escapeHtml(meta.issuedByName || "ERP User");
   const revLabel = `R${String(meta.revision || 1).padStart(2, "0")}`;
-  const originUrl = (meta.origin || (typeof window !== "undefined" ? window.location.origin : "")).replace(/\/+$/, "");
   const verifyPath = `/dashboard/documents?ref=${encodeURIComponent(meta.docRef)}`;
   const verifyDisplay = originUrl ? `${originUrl}${verifyPath}` : verifyPath;
 

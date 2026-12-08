@@ -18,7 +18,7 @@ const IssueDocumentSchema = z.object({
   sourceEntityId: z.string().max(100).nullable().optional(),
   sourceUrl: z.string().max(300).nullable().optional(),
   summarySnapshot: z.record(z.string(), z.unknown()).nullable().optional(),
-  documentHtml: z.string().max(1_500_000).nullable().optional(),
+  documentHtml: z.string().max(3_500_000).nullable().optional(),
 });
 
 function resolveAllowedSourceModules(sourceModule: string): Module[] {
