@@ -287,4 +287,82 @@ describe("DocumentControlService", () => {
     expect(legacyCopy!.html).toContain("LAM-PR-20261201-R01");
     expect(legacyCopy!.html).toContain("Verification");
   });
+
+  it("reconstructs actual Gate Transport Slip HTML for legacy rows with null documentHtmlGz (active & retracted)", async () => {
+    const sampleGateEntry = {
+      id: "gate-1",
+      entryNumber: "GE-20261208-001",
+      truckNumber: "JK02AB1234",
+      driverName: "Ramesh Kumar",
+      driverContact: "9876543210",
+      driverLicenseNumber: "JK02-9988",
+      transporter: "Fast Logistics",
+      supplierCustomer: "ABC Polymers",
+      purpose: "INWARD",
+      status: "GATE_OUT",
+      arrivalTime: new Date("2026-12-08T04:00:00Z"),
+      exitTime: new Date("2026-12-08T06:00:00Z"),
+      parkingLocation: "Bay 2",
+      expectedMaterial: "PP Granules",
+      expectedQuantity: 1000,
+      createdBy: "user-1",
+      user: { name: "Gate Guard", email: "gate@example.com" },
+      stockDetails: [],
+      documents: [],
+      statusLogs: [
+        {
+          id: "log-1",
+          status: "ARRIVED",
+          timestamp: new Date("2026-12-08T04:00:00Z"),
+          remarks: "Arrived at factory gate",
+          user: { name: "Gate Guard" },
+        },
+      ],
+      createdAt: new Date("2026-12-08T04:00:00Z"),
+      updatedAt: new Date("2026-12-08T06:00:00Z"),
+    };
+
+    vi.mocked(db.gateEntry.findUnique).mockResolvedValue(sampleGateEntry as any);
+    vi.mocked(db.issuedDocument.updateMany).mockResolvedValue({ count: 1 } as any);
+
+    vi.mocked(db.issuedDocument.findUnique).mockResolvedValueOnce({
+      id: "doc-gate-retracted",
+      docRef: "GATE-GE-20261208-001-R01",
+      baseRef: "GATE-GE-20261208-001",
+      revision: 1,
+      sourceModule: "SECURITY_GATE",
+      docType: "GATE_TRANSPORT_SLIP",
+      title: "Transport Slip / Gate Pass #GE-20261208-001",
+      channel: "PRINT",
+      status: "RETRACTED",
+      businessDate: "2026-12-08",
+      shiftName: null,
+      machineNo: null,
+      referenceTag: "GE-20261208-001",
+      sourceEntityId: "gate-1",
+      summarySnapshot: null,
+      issuedById: "user-1",
+      issuedByName: "Gate Guard",
+      issuedAt: new Date("2026-12-08T05:00:00Z"),
+      retractedById: "user-2",
+      retractedByName: "Supervisor",
+      retractedAt: new Date("2026-12-08T05:30:00Z"),
+      retractReason: "Wrong weight updated",
+      documentHtmlGz: null,
+    } as any);
+
+    const retractedGate = await DocumentControlService.getPrintableDocumentByRef(
+      "GATE-GE-20261208-001-R01",
+      { origin: "https://erp.example.com", actorId: "user-3" }
+    );
+
+    expect(retractedGate).not.toBeNull();
+    expect(retractedGate!.isFallbackVerification).toBe(false);
+    expect(retractedGate!.html).toContain("Vehicle & Movement Overview");
+    expect(retractedGate!.html).toContain("JK02AB1234");
+    expect(retractedGate!.html).toContain("RETRACTED COPY");
+    expect(retractedGate!.html).toContain("Wrong weight updated");
+    expect(retractedGate!.html).toContain("https://erp.example.com/logo.png");
+    expect(vi.mocked(db.issuedDocument.updateMany)).toHaveBeenCalledTimes(1);
+  });
 });
