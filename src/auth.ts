@@ -7,6 +7,7 @@ import { getCachedAuthUser } from "@/lib/auth-user-cache";
 import { headers } from "next/headers";
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
+  trustHost: true,
   adapter: PrismaAdapter(db),
   session: { strategy: "jwt" },
   providers: [
