@@ -1,4 +1,5 @@
 import { NextRequest } from "next/server";
+import { randomUUID } from "crypto";
 import { db } from "@/lib/db";
 import { requireApiAuth } from "@/lib/api-auth";
 import { Module } from "@/generated/prisma";
@@ -170,5 +171,52 @@ export async function POST(request: NextRequest) {
     return apiSuccess({ message: `Synced ${synced} biometric device(s).`, count: synced });
   } catch (err: any) {
     return apiError(err.message || "Failed to sync devices", 500);
+  }
+}
+
+/**
+ * Removes a stale or decommissioned biometric terminal record (punches remain preserved via SetNull).
+ */
+export async function DELETE(request: NextRequest) {
+  const startedAt = Date.now();
+  const correlationId = request.headers.get("x-correlation-id") || randomUUID();
+  const auth = await requireApiAuth({
+    module: [Module.HR, Module.SETTINGS, Module.DATA_CENTRE],
+    action: "canDelete",
+  });
+  if (!auth.ok) return auth.response;
+
+  const id = new URL(request.url).searchParams.get("id")?.trim();
+  if (!id) {
+    return apiError("Device id is required", 400);
+  }
+
+  try {
+    const existing = await db.biometricDevice.findUnique({ where: { id } });
+    if (!existing) {
+      return apiError("Biometric device not found", 404);
+    }
+
+    await db.biometricDevice.delete({ where: { id } });
+    await db.auditLog.create({
+      data: {
+        correlationId,
+        userId: auth.user?.id || null,
+        action: "DELETE_BIOMETRIC_DEVICE",
+        module: Module.HR,
+        entityId: id,
+        oldValues: {
+          serialNumber: existing.serialNumber,
+          name: existing.name,
+        },
+        ipAddress: request.headers.get("x-forwarded-for") || "web-ui",
+        userAgent: request.headers.get("user-agent") || "hr-devices",
+        durationMs: Date.now() - startedAt,
+      },
+    });
+
+    return apiSuccess({ message: `Removed device ${existing.name}.`, id });
+  } catch (err: any) {
+    return apiError(err.message || "Failed to delete biometric device", 500);
   }
 }

@@ -190,11 +190,16 @@ try {
     param([string]$Action, [object]$BodyObj)
     $twUrl = "$localTwUrl/$Action"
     $jsonBody = $BodyObj | ConvertTo-Json -Depth 6 -Compress
-    $headers = @{
-      "Content-Type" = "application/json; charset=utf-8"
-      "X-Api-Key"    = $twApiKey
+    $httpRes = Invoke-RawHttpRequest -Url $twUrl -Method "POST" -JsonBody $jsonBody
+    $text = if ($httpRes.Bytes.Length -gt 0) { [System.Text.Encoding]::UTF8.GetString($httpRes.Bytes).Trim() } else { "" }
+    if ($text) {
+      try {
+        return ($text | ConvertFrom-Json)
+      } catch {
+        return [PSCustomObject]@{ Success = ($httpRes.StatusCode -ge 200 -and $httpRes.StatusCode -lt 300); Message = $text; Data = $null }
+      }
     }
-    return Invoke-RestMethod -Uri $twUrl -Method Post -Headers $headers -Body ([System.Text.Encoding]::UTF8.GetBytes($jsonBody)) -TimeoutSec 15
+    return [PSCustomObject]@{ Success = $false; Message = "HTTP $($httpRes.StatusCode) empty response from TimeWatchAPI/$Action"; Data = $null }
   }
 
   function ConvertTo-DataUrlFromBytes {
