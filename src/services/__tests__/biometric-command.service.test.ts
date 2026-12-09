@@ -187,4 +187,23 @@ describe("BiometricCommandService & API Webhooks", () => {
       process.env.TIMEWATCH_WEBHOOK_SECRET = prev;
     }
   });
+
+  it("claimPendingCommands returns empty without opening transaction and /pending returns 200 JSON without session", async () => {
+    const prev = process.env.TIMEWATCH_WEBHOOK_SECRET;
+    process.env.TIMEWATCH_WEBHOOK_SECRET = "secret-xyz";
+    try {
+      vi.mocked(db.biometricCommand.count).mockResolvedValueOnce(0);
+      const res = await getPending(
+        new NextRequest("http://localhost:3000/api/hr/biometric-commands/pending", {
+          headers: { "x-webhook-secret": "secret-xyz" },
+        })
+      );
+      expect(res.status).toBe(200);
+      const json = await res.json();
+      expect(json.data ?? json).toEqual({ commands: [], count: 0 });
+      expect(vi.mocked(db.$transaction)).not.toHaveBeenCalled();
+    } finally {
+      process.env.TIMEWATCH_WEBHOOK_SECRET = prev;
+    }
+  });
 });

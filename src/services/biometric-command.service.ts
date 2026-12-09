@@ -1,4 +1,5 @@
 import { db } from "@/lib/db";
+import { randomUUID } from "crypto";
 import { Module, Prisma } from "@/generated/prisma";
 import { withTransaction } from "@/lib/transaction";
 import { logEvent } from "@/lib/logging";
@@ -302,67 +303,59 @@ export class BiometricCommandService {
 
   /**
    * Atomically claims pending (or stale stuck >10m) commands for the ANKUR sync worker.
+   * Runs directly via `db.$transaction` (no NextAuth session required for webhook auth).
    */
   static async claimPendingCommands(limit = 20) {
     const staleThreshold = new Date(Date.now() - 10 * 60 * 1000);
+    const whereClause: Prisma.BiometricCommandWhereInput = {
+      OR: [
+        { status: "PENDING" },
+        {
+          status: "PROCESSING",
+          updatedAt: { lt: staleThreshold },
+          attempts: { lt: 3 },
+        },
+      ],
+    };
 
-    return withTransaction(
-      {
-        action: "CLAIM_BIOMETRIC_COMMANDS",
-        module: Module.HR,
-      },
-      async (tx) => {
-        const candidates = await tx.biometricCommand.findMany({
-          where: {
-            OR: [
-              { status: "PENDING" },
-              {
-                status: "PROCESSING",
-                updatedAt: { lt: staleThreshold },
-                attempts: { lt: 3 },
-              },
-            ],
+    const previewCount = await db.biometricCommand.count({ where: whereClause });
+    if (previewCount === 0) return [];
+
+    return db.$transaction(async (tx) => {
+      const candidates = await tx.biometricCommand.findMany({
+        where: whereClause,
+        orderBy: { createdAt: "asc" },
+        take: Math.min(Math.max(1, limit), 50),
+      });
+
+      if (candidates.length === 0) return [];
+
+      const claimed = [];
+      for (const cmd of candidates) {
+        const updated = await tx.biometricCommand.update({
+          where: { id: cmd.id },
+          data: {
+            status: "PROCESSING",
+            attempts: { increment: 1 },
           },
-          orderBy: { createdAt: "asc" },
-          take: Math.min(Math.max(1, limit), 50),
         });
-
-        if (candidates.length === 0) return [];
-
-        const claimed = [];
-        for (const cmd of candidates) {
-          const updated = await tx.biometricCommand.update({
-            where: { id: cmd.id },
-            data: {
-              status: "PROCESSING",
-              attempts: { increment: 1 },
-            },
-          });
-          claimed.push(updated);
-        }
-
-        return claimed;
+        claimed.push(updated);
       }
-    );
+
+      return claimed;
+    });
   }
 
   /**
    * Records command execution results from ANKUR and updates local BiometricTerminalUser mirror.
+   * Runs directly via `db.$transaction` (no NextAuth session required for webhook auth).
    */
   static async completeCommand(rawAck: z.infer<typeof AckBiometricCommandSchema>) {
     const ack = AckBiometricCommandSchema.parse(rawAck);
+    const startedAt = Date.now();
+    const correlationId = randomUUID();
 
-    const updated = await withTransaction(
-      {
-        action: `COMPLETE_BIOMETRIC_COMMAND_${ack.status}`,
-        module: Module.HR,
-        entityId: ack.id,
-        newValues: {
-          status: ack.status,
-          responseMessage: ack.responseMessage || null,
-        },
-      },
-      async (tx) => {
+    const updated = await db.$transaction(async (tx) => {
         const existing = await tx.biometricCommand.findUnique({
           where: { id: ack.id },
         });
@@ -500,6 +493,24 @@ export class BiometricCommandService {
               },
             });
           }
+        }
+
+        if (typeof (tx as any).auditLog?.create === "function") {
+          await (tx as any).auditLog.create({
+            data: {
+              correlationId,
+              action: `COMPLETE_BIOMETRIC_COMMAND_${ack.status}`,
+              module: Module.HR,
+              entityId: ack.id,
+              newValues: {
+                status: ack.status,
+                responseMessage: ack.responseMessage || null,
+              },
+              ipAddress: "ankur-sync-worker",
+              userAgent: "ankur-sync-worker",
+              durationMs: Date.now() - startedAt,
+            },
+          });
         }
 
         return cmd;
