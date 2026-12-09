@@ -23,7 +23,11 @@ import {
   CheckCircle2,
   History,
   MessageSquare,
+  Camera,
+  ShieldCheck,
 } from "lucide-react";
+import { DocumentQrScannerModal } from "@/components/document-control/DocumentQrScannerModal";
+import { buildDocumentVerifyPath } from "@/lib/document-control/qr-helper";
 import {
   DOCUMENT_SOURCE_MODULES,
   DOCUMENT_TYPES,
@@ -60,6 +64,8 @@ export interface IssuedDocumentRecord {
   retractedByName: string | null;
   retractedAt: string | null;
   retractReason: string | null;
+  authCode?: string | null;
+  verifySig?: string | null;
 }
 
 export interface DocumentRevisionItem {
@@ -73,6 +79,8 @@ export interface DocumentRevisionItem {
   retractedByName: string | null;
   retractedAt: string | null;
   retractReason: string | null;
+  authCode?: string | null;
+  verifySig?: string | null;
 }
 
 export interface DocumentListPayload {
@@ -143,6 +151,13 @@ export function DocumentControlClient({
   const [retractTarget, setRetractTarget] = useState<IssuedDocumentRecord | null>(null);
   const [retractReason, setRetractReason] = useState<string>("");
   const [retracting, setRetracting] = useState<boolean>(false);
+
+  // QR Scanner Modal State
+  const [scannerOpen, setScannerOpen] = useState<boolean>(false);
+  const [scannedSigCheck, setScannedSigCheck] = useState<{
+    docRef: string;
+    providedSig: string;
+  } | null>(null);
 
   const searchInputRef = useRef<HTMLInputElement>(null);
 
@@ -445,6 +460,18 @@ export function DocumentControlClient({
     data.pagination.page * data.pagination.limit
   );
 
+  const handleQrDetected = (parsed: { docRef: string; sig?: string }) => {
+    setScannerOpen(false);
+    setScannedSigCheck(
+      parsed.sig ? { docRef: parsed.docRef, providedSig: parsed.sig } : null
+    );
+    setSearchInput(parsed.docRef);
+    setDebouncedQuery(parsed.docRef);
+    setPage(1);
+    void openDocumentDetail(parsed.docRef);
+    toast.success(`Scanned ${parsed.docRef}`);
+  };
+
   return (
     <div className="space-y-5 text-[#111111]">
       {/* Page Header */}
@@ -453,15 +480,26 @@ export function DocumentControlClient({
           Document Control
         </h1>
 
-        <button
-          type="button"
-          onClick={() => void fetchDocuments(page)}
-          disabled={loading}
-          className="inline-flex items-center gap-1.5 self-start sm:self-auto px-3 py-1.5 text-xs font-medium rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 transition-colors cursor-pointer disabled:opacity-50"
-        >
-          <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
-          <span>Refresh</span>
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setScannerOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md bg-slate-900 hover:bg-slate-800 text-white transition-colors cursor-pointer"
+          >
+            <Camera className="h-3.5 w-3.5" />
+            <span>Scan QR</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void fetchDocuments(page)}
+            disabled={loading}
+            className="inline-flex items-center gap-1.5 self-start sm:self-auto px-3 py-1.5 text-xs font-medium rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 transition-colors cursor-pointer disabled:opacity-50"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+            <span>Refresh</span>
+          </button>
+        </div>
       </div>
 
       {/* Minimalist Flat KPI Strip */}
@@ -1034,6 +1072,33 @@ export function DocumentControlClient({
 
             {/* Drawer Body */}
             <div className="flex-1 overflow-y-auto p-5 space-y-5 text-xs">
+              {/* Scanned QR Signature Verification Banner */}
+              {scannedSigCheck &&
+                scannedSigCheck.docRef === selectedDoc.docRef &&
+                selectedDoc.verifySig && (
+                  <div
+                    className={`p-3 rounded-lg border flex items-center gap-2 text-xs ${
+                      scannedSigCheck.providedSig.toLowerCase() ===
+                      selectedDoc.verifySig.toLowerCase()
+                        ? "border-emerald-200 bg-emerald-50 text-emerald-900"
+                        : "border-rose-200 bg-rose-50 text-rose-900"
+                    }`}
+                  >
+                    <ShieldCheck className="h-4 w-4 shrink-0" />
+                    <div>
+                      <div className="font-bold text-[11px] uppercase tracking-wide">
+                        {scannedSigCheck.providedSig.toLowerCase() ===
+                        selectedDoc.verifySig.toLowerCase()
+                          ? "QR Cryptographic Signature Verified"
+                          : "QR Signature Mismatch"}
+                      </div>
+                      <div className="text-[11px] opacity-90">
+                        {selectedDoc.authCode ? `Auth Code: ${selectedDoc.authCode}` : "Matched server record"}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
               {/* Verification Status Banner */}
               {selectedDoc.status === "RETRACTED" ? (
                 <div className="p-3.5 rounded-lg border border-red-200 bg-[#FDEBEC] text-[#9F2F2D] space-y-1">
@@ -1183,7 +1248,7 @@ export function DocumentControlClient({
 
             {/* Drawer Footer Actions */}
             <div className="px-5 py-3.5 border-t border-slate-200 bg-slate-50/60 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={() => handlePrintCopy(selectedDoc)}
@@ -1193,6 +1258,15 @@ export function DocumentControlClient({
                   <Printer className="h-3.5 w-3.5" />
                   <span>{printingDocRef === selectedDoc.docRef ? "Printing..." : "Print Copy"}</span>
                 </button>
+
+                <Link
+                  href={buildDocumentVerifyPath(selectedDoc.docRef, selectedDoc.verifySig)}
+                  target="_blank"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md border border-slate-200 bg-white hover:bg-slate-100 text-slate-800"
+                >
+                  <ShieldCheck className="h-3.5 w-3.5 text-emerald-700" />
+                  <span>Certificate</span>
+                </Link>
 
                 {selectedDoc.sourceUrl && (
                   <Link
@@ -1310,6 +1384,11 @@ export function DocumentControlClient({
           </form>
         </div>
       )}
+      <DocumentQrScannerModal
+        open={scannerOpen}
+        onClose={() => setScannerOpen(false)}
+        onDetected={handleQrDetected}
+      />
     </div>
   );
 }

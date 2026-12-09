@@ -6,6 +6,13 @@ import {
 } from "../document-registry";
 import { stampControlledPrintHtml } from "../html-stamp";
 import { parseDocumentApiResponse } from "../client-issue";
+import {
+  computeDocumentAuthCode,
+  computeDocumentContentHash,
+  computeDocumentVerifySig,
+  verifyDocumentSignature,
+} from "../document-signing";
+import { generateQrSvgDataUri, parseScannedQrPayload } from "../qr-helper";
 
 describe("document-registry helpers", () => {
   it("normalizes baseRef cleanly and strips prior revision suffixes", () => {
@@ -39,11 +46,15 @@ describe("stampControlledPrintHtml", () => {
       revision: 2,
       status: "ISSUED",
       issuedByName: "Debsmit",
+      authCode: "CHK-1234ABCD",
+      verifySig: "abcdef0123456789",
       origin: "https://erp.example.com",
     });
 
     expect(stamped).toContain("Doc Ref: CVX-20261205-DAYSHIFT-M1-R02");
-    expect(stamped).toContain("https://erp.example.com/dashboard/documents?ref=CVX-20261205-DAYSHIFT-M1-R02");
+    expect(stamped).toContain("https://erp.example.com/verify/CVX-20261205-DAYSHIFT-M1-R02?s=abcdef0123456789");
+    expect(stamped).toContain("data:image/svg+xml;base64,");
+    expect(stamped).toContain("CHK-1234ABCD");
     expect(stamped).not.toContain("RETRACTED COPY");
   });
 
@@ -93,5 +104,58 @@ describe("parseDocumentApiResponse", () => {
     await expect(parseDocumentApiResponse(res, "Fallback")).rejects.toThrow(
       "Forbidden: Insufficient permissions"
     );
+  });
+});
+
+describe("document cryptographic signing & QR helpers", () => {
+  it("computes deterministic content hash, auth code, HMAC signature, and constant-time verification", () => {
+    const hash = computeDocumentContentHash({
+      baseRef: "TPS-20261209-A",
+      sourceModule: "TAPE_PLANT",
+      docType: "TAPE_PLANT_REPORT",
+      title: "Tape Plant Shift Report",
+      summarySnapshot: { totalKg: 420.5 },
+    });
+    expect(hash).toMatch(/^[a-f0-9]{64}$/);
+
+    const authCode = computeDocumentAuthCode("TPS-20261209-A-R01", hash);
+    expect(authCode).toMatch(/^CHK-[A-F0-9]{8}$/);
+
+    const meta = {
+      docRef: "TPS-20261209-A-R01",
+      baseRef: "TPS-20261209-A",
+      revision: 1,
+      sourceModule: "TAPE_PLANT",
+      docType: "TAPE_PLANT_REPORT",
+      contentHash: hash,
+    };
+    const sig = computeDocumentVerifySig(meta);
+    expect(sig).toMatch(/^[a-f0-9]{16}$/);
+    expect(verifyDocumentSignature(meta, sig)).toBe(true);
+    expect(verifyDocumentSignature(meta, "0000000000000000")).toBe(false);
+    expect(verifyDocumentSignature(meta, "bad")).toBe(false);
+  });
+
+  it("generates base64 SVG QR URIs and parses /verify, /dashboard/documents, and raw Doc Ref scans", () => {
+    const svgUri = generateQrSvgDataUri("https://plexi-erp-two.vercel.app/verify/TPS-20261209-A-R01?s=0123456789abcdef");
+    expect(svgUri.startsWith("data:image/svg+xml;base64,")).toBe(true);
+
+    expect(
+      parseScannedQrPayload("https://plexi-erp-two.vercel.app/verify/TPS-20261209-A-R01?s=0123456789abcdef")
+    ).toEqual({
+      docRef: "TPS-20261209-A-R01",
+      sig: "0123456789abcdef",
+    });
+
+    expect(
+      parseScannedQrPayload("https://plexi-erp-two.vercel.app/dashboard/documents?ref=GATE-102-R02")
+    ).toEqual({
+      docRef: "GATE-102-R02",
+      sig: undefined,
+    });
+
+    expect(parseScannedQrPayload("tps-20261209-r01")).toEqual({
+      docRef: "TPS-20261209-R01",
+    });
   });
 });

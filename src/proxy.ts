@@ -16,6 +16,9 @@ export default auth((req) => {
 
   const isPublicRoute =
     req.nextUrl.pathname === "/" ||
+    req.nextUrl.pathname === "/verify" ||
+    req.nextUrl.pathname.startsWith("/verify/") ||
+    req.nextUrl.pathname.startsWith("/api/public/") ||
     req.nextUrl.pathname.startsWith("/api/auth") ||
     req.nextUrl.pathname.startsWith("/api/health") ||
     req.nextUrl.pathname.startsWith("/api/cron") ||
