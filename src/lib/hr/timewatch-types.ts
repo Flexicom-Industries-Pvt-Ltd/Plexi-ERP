@@ -45,10 +45,37 @@ export interface TimeWatchUserRecord {
   TimeZoneID?: number;
   AccesstimeFrom?: string;
   AccessTimeTo?: string;
+  AccesstimeTo?: string;
   UpdatedOn?: string;
   Card?: string;
   FaceTemplate?: string;
 }
+
+export interface TimeWatchCommandRecord {
+  CommandID?: string | number;
+  Command?: string;
+  TransferToDevice?: string;
+  Executed?: string | boolean;
+  CreatedOn?: string;
+  ExecutedOn?: string;
+  Status?: string;
+  [key: string]: unknown;
+}
+
+export interface TimeWatchApiResponse<T = unknown> {
+  Success: boolean;
+  Message: string;
+  Data: T | null;
+}
+
+export type BiometricCommandType =
+  | "ADD_USER"
+  | "DELETE_USER"
+  | "GET_USER_DETAILS"
+  | "GET_USER_IMAGE"
+  | "SYNC_TIME"
+  | "PULL_LOGS"
+  | "GET_COMMANDS";
 
 export interface NormalizedPunch {
   employeeCode: string;
