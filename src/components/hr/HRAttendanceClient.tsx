@@ -121,11 +121,12 @@ export function HRAttendanceClient() {
 
       const res = await fetch(url.toString());
       const json = await res.json();
-      if (json.success) {
-        setRecords(json.data.records || []);
-        setKpis(json.data.kpis || { totalStaff: 0, presentCount: 0, lateCount: 0, absentCount: 0, halfDayCount: 0, attendancePct: 0 });
-        if (json.data.shifts?.length > 0) {
-          setShifts(json.data.shifts);
+      if (res.ok && !json?.error) {
+        const d = json?.data ?? json;
+        setRecords(d.records || []);
+        setKpis(d.kpis || { totalStaff: 0, presentCount: 0, lateCount: 0, absentCount: 0, halfDayCount: 0, attendancePct: 0 });
+        if (d.shifts?.length > 0) {
+          setShifts(d.shifts);
         }
       }
     } catch (err: any) {
@@ -143,8 +144,9 @@ export function HRAttendanceClient() {
       url.searchParams.set("date", selectedDate);
       const res = await fetch(url.toString());
       const json = await res.json();
-      if (json.success) {
-        setPunches(json.data.punches || []);
+      if (res.ok && !json?.error) {
+        const d = json?.data ?? json;
+        setPunches(d.punches || []);
       }
     } catch {}
   }, [selectedDate]);
@@ -154,8 +156,9 @@ export function HRAttendanceClient() {
     try {
       const res = await fetch("/api/hr/devices");
       const json = await res.json();
-      if (json.success) {
-        setDevices(json.data.devices || []);
+      if (res.ok && !json?.error) {
+        const d = json?.data ?? json;
+        setDevices(d.devices || []);
       }
     } catch {}
   }, []);
@@ -167,8 +170,9 @@ export function HRAttendanceClient() {
       url.searchParams.set("date", selectedDate);
       const res = await fetch(url.toString());
       const json = await res.json();
-      if (json.success) {
-        setHeadcounts(json.data.headcounts || []);
+      if (res.ok && !json?.error) {
+        const d = json?.data ?? json;
+        setHeadcounts(d.headcounts || []);
       }
     } catch {}
   }, [selectedDate]);

@@ -352,7 +352,9 @@ FROM dbo.tbl_fkdevice_status WITH (NOLOCK)
   try {
     $pendingResp = Invoke-ErpWebhook -Path "/api/hr/biometric-commands/pending?limit=20" -Method "Get"
     $pendingList = @()
-    if ($pendingResp -and $pendingResp.PSObject.Properties["data"] -and $pendingResp.data -and $pendingResp.data.PSObject.Properties["commands"]) {
+    if ($pendingResp -and $pendingResp.PSObject.Properties["commands"] -and $pendingResp.commands) {
+      $pendingList = @($pendingResp.commands)
+    } elseif ($pendingResp -and $pendingResp.PSObject.Properties["data"] -and $pendingResp.data -and $pendingResp.data.PSObject.Properties["commands"]) {
       $pendingList = @($pendingResp.data.commands)
     }
 
