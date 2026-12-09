@@ -8,7 +8,6 @@ import {
   AlertTriangle,
   ArrowRight,
   CheckCircle2,
-  ClipboardList,
   Factory,
   FileCheck2,
   PackageSearch,
@@ -16,11 +15,8 @@ import {
   Recycle,
   RefreshCw,
   ScrollText,
-  ShieldCheck,
   Truck,
   UserCheck,
-  Wifi,
-  WifiOff,
 } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -263,61 +259,6 @@ export function CommandCenterClient({
         : data.recentLogs.filter((item) => item.kind === feedFilter);
     return filtered.slice(0, 5);
   }, [data.recentLogs, feedFilter]);
-
-  const quickLinks = useMemo(() => {
-    const links: Array<{
-      label: string;
-      href: string;
-      icon: React.ComponentType<{ className?: string }>;
-      show: boolean;
-    }> = [
-      {
-        label: "Gate Entry",
-        href: "/dashboard/gate/new",
-        icon: ShieldCheck,
-        show: data.visibleSections.gate,
-      },
-      {
-        label: "Gate Receipts",
-        href: "/dashboard/inventory/gate-receipts",
-        icon: ClipboardList,
-        show: data.visibleSections.inventory,
-      },
-      {
-        label: "Roll Trace",
-        href: "/dashboard/production/roll-trace",
-        icon: Activity,
-        show: data.visibleSections.production,
-      },
-      {
-        label: "Tape Plant",
-        href: "/dashboard/production/tape-plant?tab=post-production",
-        icon: Factory,
-        show: Boolean(
-          data.production?.stages.some((s) => s.key === "tape-plant")
-        ),
-      },
-      {
-        label: "HR & Biometrics",
-        href: "/dashboard/hr",
-        icon: UserCheck,
-        show: data.visibleSections.hr,
-      },
-      {
-        label: "Document Control",
-        href: "/dashboard/documents",
-        icon: FileCheck2,
-        show: data.visibleSections.documents,
-      },
-      {
-        label: "System Logs",
-        href: "/dashboard/settings/logs",
-        icon: ScrollText,
-        show: data.visibleSections.audit,
-      },
-    ];
-    return links.filter((l) => l.show);
-  }, [data]);
 
   const hasFeedTabs = data.visibleSections.documents && data.visibleSections.audit;
 
@@ -645,6 +586,11 @@ export function CommandCenterClient({
                 <h2 className="text-xs sm:text-sm font-semibold text-foreground truncate">
                   Recent Docs &amp; Audit
                 </h2>
+                {data.visibleSections.documents && data.documents && (
+                  <span className="hidden sm:inline-flex rounded-full bg-sky-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-sky-700 tabular-nums shrink-0">
+                    {data.documents.issuedToday} today
+                  </span>
+                )}
               </div>
 
               {hasFeedTabs && (
@@ -684,56 +630,6 @@ export function CommandCenterClient({
               )}
             </div>
           </Card>
-        </div>
-      </div>
-
-      {/* BAND 4: Quick Launch Dock + Compact Telemetry Pill */}
-      <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/60 bg-card/85 px-3 py-1.5 shadow-xs">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground mr-1 hidden sm:inline">
-            Quick Jump:
-          </span>
-          {quickLinks.map((q) => (
-            <Link
-              key={q.href}
-              href={q.href}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-border/60 bg-background/70 px-2.5 py-1 text-xs font-medium text-foreground transition-colors hover:border-primary/40 hover:bg-primary/5"
-            >
-              <q.icon className="h-3.5 w-3.5 text-primary" />
-              <span>{q.label}</span>
-            </Link>
-          ))}
-        </div>
-
-        <div className="hidden lg:flex items-center gap-3 text-[11px] text-muted-foreground">
-          {data.visibleSections.documents && data.documents && (
-            <Link
-              href="/dashboard/documents"
-              className="inline-flex items-center gap-1 hover:text-foreground transition-colors"
-            >
-              <FileCheck2 className="h-3.5 w-3.5 text-sky-600" />
-              <span className="tabular-nums">
-                {data.documents.issuedToday} docs ({data.documents.printCount}P /{" "}
-                {data.documents.whatsappCount}PDF)
-              </span>
-            </Link>
-          )}
-          {data.visibleSections.hr && data.hr && (
-            <Link
-              href="/dashboard/hr?tab=devices"
-              className="inline-flex items-center gap-1 hover:text-foreground transition-colors"
-            >
-              {data.hr.devicesOnline === data.hr.devicesTotal &&
-              data.hr.devicesTotal > 0 ? (
-                <Wifi className="h-3.5 w-3.5 text-emerald-600" />
-              ) : (
-                <WifiOff className="h-3.5 w-3.5 text-amber-600" />
-              )}
-              <span className="tabular-nums">
-                ANKUR {data.hr.devicesOnline}/{data.hr.devicesTotal}
-              </span>
-            </Link>
-          )}
         </div>
       </div>
 
