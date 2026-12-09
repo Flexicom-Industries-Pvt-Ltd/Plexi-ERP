@@ -1,0 +1,16 @@
+{
+  "sqlConnectionString": "Server=ANKUR\\SQLEXPRESS;Database=iDMS_TW;User ID=sa;Password=CHANGE_ME_SQL_PASSWORD;TrustServerCertificate=True;",
+  "erpBaseUrl": "https://your-erp-domain.com",
+  "webhookSecret": "CHANGE_ME_MATCHING_TIMEWATCH_WEBHOOK_SECRET_OR_API_KEY",
+  "batchSize": 200,
+  "initialLookbackHours": 48,
+  "deviceHeartbeatMinutes": 5,
+  "istOffset": "+05:30",
+  "deviceNameMap": {
+    "C2638898031F3429": "Device 1 - Gate",
+    "C26388980325172F": "Device 2 - Main Shed",
+    "C263889803291A29": "Device 3 - Loom",
+    "C2636C7803311A22": "Device 4 - Plant",
+    "C2636C78031C0528": "Device 5 - Packaging"
+  }
+}
