@@ -1,3 +1,8 @@
+import {
+  buildDocumentVerifyUrl,
+  generateQrSvgDataUri,
+} from "@/lib/document-control/qr-helper";
+
 export interface ControlledPrintStampMeta {
   docRef: string;
   baseRef?: string;
@@ -9,6 +14,9 @@ export interface ControlledPrintStampMeta {
   retractedByName?: string | null;
   retractReason?: string | null;
   isReprint?: boolean;
+  isOfflineDraft?: boolean;
+  authCode?: string | null;
+  verifySig?: string | null;
   origin?: string;
 }
 
@@ -78,11 +86,21 @@ export function stampControlledPrintHtml(
   }
 
   const isRetracted = meta.status === "RETRACTED";
+  const isOfflineDraft = Boolean(meta.isOfflineDraft);
   const issuedTs = formatStampTimestamp(meta.issuedAt);
   const issuerLabel = escapeHtml(meta.issuedByName || "ERP User");
   const revLabel = `R${String(meta.revision || 1).padStart(2, "0")}`;
-  const verifyPath = `/dashboard/documents?ref=${encodeURIComponent(meta.docRef)}`;
-  const verifyDisplay = originUrl ? `${originUrl}${verifyPath}` : verifyPath;
+  const verifyDisplay = buildDocumentVerifyUrl({
+    docRef: meta.docRef,
+    verifySig: meta.verifySig,
+    origin: originUrl,
+  });
+  const qrPayload = isOfflineDraft
+    ? meta.docRef
+    : originUrl
+    ? verifyDisplay
+    : `https://plexi-erp-two.vercel.app${verifyDisplay}`;
+  const qrDataUri = generateQrSvgDataUri(qrPayload);
 
   const extraStyles = `
 <style id="plexi-doc-control-styles">
@@ -162,12 +180,41 @@ export function stampControlledPrintHtml(
 
   const footerStripHtml = `
 <div class="plexi-doc-control-footer">
-  <div>
-    <span class="plexi-doc-control-badge">${isRetracted ? "RETRACTED" : meta.isReprint ? "CONTROLLED REPRINT" : "ISSUED"}</span>
-    <span style="margin-left:6px;">Doc Ref: <span class="plexi-doc-control-ref">${escapedDocRef}</span> (${escapeHtml(revLabel)})</span>
-  </div>
-  <div>
-    Issued: <strong>${escapeHtml(issuedTs)}</strong> by <strong>${issuerLabel}</strong> • Verify: <span style="font-family:monospace;">${escapeHtml(verifyDisplay)}</span>
+  <div style="display:flex;align-items:center;gap:10px;min-width:0;flex:1;">
+    ${
+      qrDataUri
+        ? `<img src="${qrDataUri}" alt="Verify ${escapedDocRef}" width="58" height="58" style="width:58px;height:58px;border:1px solid #cbd5e1;border-radius:4px;background:#ffffff;flex-shrink:0;" />`
+        : ""
+    }
+    <div style="min-width:0;">
+      <div>
+        <span class="plexi-doc-control-badge">${
+          isRetracted
+            ? "RETRACTED"
+            : isOfflineDraft
+            ? "OFFLINE DRAFT"
+            : meta.isReprint
+            ? "CONTROLLED REPRINT"
+            : "VERIFIED ISSUE"
+        }</span>
+        <span style="margin-left:6px;">Doc Ref: <span class="plexi-doc-control-ref">${escapedDocRef}</span> (${escapeHtml(revLabel)})</span>
+        ${
+          meta.authCode
+            ? `<span style="margin-left:8px;">Auth: <span class="plexi-doc-control-ref">${escapeHtml(meta.authCode)}</span></span>`
+            : ""
+        }
+      </div>
+      <div style="margin-top:3px;">
+        Issued: <strong>${escapeHtml(issuedTs)}</strong> by <strong>${issuerLabel}</strong>
+      </div>
+      <div style="margin-top:2px;font-size:7.2pt;color:#64748b;word-break:break-all;">
+        ${
+          isOfflineDraft
+            ? "Offline provisional printout — not yet registered in central server."
+            : `Scan QR or verify: <span style="font-family:monospace;">${escapeHtml(qrPayload)}</span>`
+        }
+      </div>
+    </div>
   </div>
 </div>`;
 

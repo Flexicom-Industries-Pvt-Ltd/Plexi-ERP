@@ -1,0 +1,2 @@
+ALTER TABLE "IssuedDocument" ADD COLUMN IF NOT EXISTS "contentHash" TEXT;
+ALTER TABLE "IssuedDocument" ADD COLUMN IF NOT EXISTS "authCode" TEXT;
