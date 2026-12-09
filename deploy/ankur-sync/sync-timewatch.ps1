@@ -508,9 +508,13 @@ ORDER BY update_time ASC, io_time ASC
 "@
 
   $totalPushed = 0
-  $maxBatches = 25
+  $totalSkippedOld = 0
+  $httpBatchesSent = 0
+  $maxHttpBatches = 25
+  $maxSqlPages = 2000
+  $minValidIoDt = (Get-Date).AddDays(-30)
 
-  for ($b = 1; $b -le $maxBatches; $b++) {
+  for ($page = 1; $page -le $maxSqlPages -and $httpBatchesSent -lt $maxHttpBatches; $page++) {
     $punchTable = Invoke-SqlQuery -Connection $sqlConn -Query $punchSql -Params @{
       batchLimit = $batchSize
       cursorDt   = $lastUpdateDt
@@ -523,15 +527,21 @@ ORDER BY update_time ASC, io_time ASC
     $empMap = Get-EmployeeNameMap
     $punchPayloads = New-Object System.Collections.ArrayList
     $highestUpdateDt = $lastUpdateDt
+    $pageSkippedOld = 0
 
     foreach ($row in $punchTable.Rows) {
+      $updDt = [DateTime]$row["update_time"]
+      if ($updDt -gt $highestUpdateDt) {
+        $highestUpdateDt = $updDt
+      }
+
       $userId = ([string]$row["user_id"]).Trim()
       if (-not $userId) { continue }
 
       $ioDt = [DateTime]$row["io_time"]
-      $updDt = [DateTime]$row["update_time"]
-      if ($updDt -gt $highestUpdateDt) {
-        $highestUpdateDt = $updDt
+      if ($ioDt -lt $minValidIoDt) {
+        $pageSkippedOld++
+        continue
       }
 
       $devSerial = ([string]$row["device_id"]).Trim()
@@ -559,12 +569,17 @@ ORDER BY update_time ASC, io_time ASC
       [void]$punchPayloads.Add([PSCustomObject]$obj)
     }
 
+    if ($highestUpdateDt -le $lastUpdateDt) {
+      $highestUpdateDt = $lastUpdateDt.AddMilliseconds(1)
+    }
+
+    $totalSkippedOld += $pageSkippedOld
+
     if ($punchPayloads.Count -gt 0) {
+      $httpBatchesSent++
       $resp = Invoke-ErpWebhook -Path "/api/hr/webhook/punch" -PayloadObject $punchPayloads
       $totalPushed += $punchPayloads.Count
 
-      # Subtract 1ms only if multiple rows could share exact millisecond? No: cursor advances ONLY after 200 OK
-      # If an exact-ms tie hits the batch boundary, server 45s dedup keeps idempotency safe if re-read.
       $lastUpdateDt = $highestUpdateDt
       $cursorState.lastUpdateTime = $lastUpdateDt.ToString("yyyy-MM-ddTHH:mm:ss.fff")
       $cursorState.lastBatchCount = $punchPayloads.Count
@@ -572,12 +587,25 @@ ORDER BY update_time ASC, io_time ASC
         ($cursorState | ConvertTo-Json -Depth 4) | Set-Content -Path $CursorPath -Encoding UTF8
       }
       $srvInfo = if ($DryRun) { "dry-run skipped HTTP" } elseif ($resp -and $resp.PSObject.Properties["count"]) { "ERP recorded: $($resp.count)" } else { "HTTP 200 OK" }
-      Write-SyncLog "INFO" "Batch $b pushed $($punchPayloads.Count) punch(es) ($srvInfo). Cursor -> $($cursorState.lastUpdateTime)"
+      Write-SyncLog "INFO" "Batch $httpBatchesSent pushed $($punchPayloads.Count) punch(es) ($srvInfo). Cursor -> $($cursorState.lastUpdateTime)"
+    } else {
+      $lastUpdateDt = $highestUpdateDt
+      $cursorState.lastUpdateTime = $lastUpdateDt.ToString("yyyy-MM-ddTHH:mm:ss.fff")
+      if (-not $DryRun -and ($page % 25 -eq 0 -or $punchTable.Rows.Count -lt $batchSize)) {
+        ($cursorState | ConvertTo-Json -Depth 4) | Set-Content -Path $CursorPath -Encoding UTF8
+      }
     }
 
     if ($punchTable.Rows.Count -lt $batchSize) {
       break
     }
+  }
+
+  if ($totalSkippedOld -gt 0) {
+    if (-not $DryRun) {
+      ($cursorState | ConvertTo-Json -Depth 4) | Set-Content -Path $CursorPath -Encoding UTF8
+    }
+    Write-SyncLog "INFO" "Fast-skipped $totalSkippedOld historical row(s) older than 30 days. Cursor -> $($cursorState.lastUpdateTime)"
   }
 
   if ($shouldSyncUsers -and $devicePayloads.Count -gt 0) {
