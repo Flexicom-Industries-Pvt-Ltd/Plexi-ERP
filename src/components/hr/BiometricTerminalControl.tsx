@@ -120,8 +120,14 @@ export function BiometricTerminalControl({
         ]);
         const uJson = await uRes.json();
         const cJson = await cRes.json();
-        if (uJson.success) setUsers(uJson.data?.users || []);
-        if (cJson.success) setCommands(cJson.data?.commands || []);
+        if (uRes.ok) {
+          const payload = uJson?.data ?? uJson;
+          setUsers(payload?.users || []);
+        }
+        if (cRes.ok) {
+          const payload = cJson?.data ?? cJson;
+          setCommands(payload?.commands || []);
+        }
       } catch {
         if (!silent) toast.error("Failed to load biometric users and command queue");
       } finally {
@@ -154,11 +160,12 @@ export function BiometricTerminalControl({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
-      const json = await res.json();
-      if (!res.ok || !json.success) {
+      const json = await res.json().catch(() => null);
+      if (!res.ok || json?.success === false || json?.error) {
         throw new Error(json?.error?.message || json?.error || "Command request failed");
       }
-      toast.success(json.data?.message || successMsg);
+      const data = json?.data ?? json;
+      toast.success(data?.message || successMsg);
       await loadData(true);
       return true;
     } catch (err: unknown) {
