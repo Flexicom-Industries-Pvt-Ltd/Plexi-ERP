@@ -148,7 +148,11 @@ export function BiometricTerminalControl({
               );
               const imgUrl = (cmd.resultPayload as { imageDataUrl?: unknown } | null)
                 ?.imageDataUrl;
-              if (cmd.commandType === "GET_USER_IMAGE" && typeof imgUrl === "string" && imgUrl) {
+              if (
+                cmd.commandType === "GET_USER_IMAGE" &&
+                typeof imgUrl === "string" &&
+                imgUrl.startsWith("data:image/")
+              ) {
                 setPreviewPhoto({
                   userId: photoMeta?.userId || cmd.targetUserId || "",
                   name: photoMeta?.name || cmd.targetUserId || "Terminal User",
@@ -651,7 +655,7 @@ export function BiometricTerminalControl({
                             <button
                               type="button"
                               onClick={() => {
-                                if (u.photoDataUrl) {
+                                if (u.photoDataUrl && u.photoDataUrl.startsWith("data:image/")) {
                                   setPreviewPhoto({
                                     userId: u.userId,
                                     name: u.name,

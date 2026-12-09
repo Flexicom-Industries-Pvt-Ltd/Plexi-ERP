@@ -200,14 +200,17 @@ try {
   function ConvertTo-DataUrlFromBytes {
     param([byte[]]$Bytes, [string]$ContentType = "")
     if ($null -eq $Bytes -or $Bytes.Length -lt 4) { return $null }
-    $mime = $ContentType
-    if (-not $mime -or $mime -notlike "image/*") {
-      if ($Bytes[0] -eq 0xFF -and $Bytes[1] -eq 0xD8) { $mime = "image/jpeg" }
-      elseif ($Bytes[0] -eq 0x89 -and $Bytes[1] -eq 0x50 -and $Bytes[2] -eq 0x4E -and $Bytes[3] -eq 0x47) { $mime = "image/png" }
-      elseif ($Bytes[0] -eq 0x42 -and $Bytes[1] -eq 0x4D) { $mime = "image/bmp" }
-      elseif ($Bytes[0] -eq 0x47 -and $Bytes[1] -eq 0x49 -and $Bytes[2] -eq 0x46) { $mime = "image/gif" }
-    } else {
-      $mime = ($mime -split ";")[0].Trim()
+    $mime = $null
+    if ($ContentType -and $ContentType -like "image/*") {
+      $mime = ($ContentType -split ";")[0].Trim()
+    } elseif ($Bytes[0] -eq 0xFF -and $Bytes[1] -eq 0xD8) {
+      $mime = "image/jpeg"
+    } elseif ($Bytes[0] -eq 0x89 -and $Bytes[1] -eq 0x50 -and $Bytes[2] -eq 0x4E -and $Bytes[3] -eq 0x47) {
+      $mime = "image/png"
+    } elseif ($Bytes[0] -eq 0x42 -and $Bytes[1] -eq 0x4D) {
+      $mime = "image/bmp"
+    } elseif ($Bytes[0] -eq 0x47 -and $Bytes[1] -eq 0x49 -and $Bytes[2] -eq 0x46) {
+      $mime = "image/gif"
     }
     if (-not $mime) { return $null }
     return "data:$mime;base64," + [Convert]::ToBase64String($Bytes)
@@ -363,22 +366,37 @@ try {
 
   function Invoke-LocalTimeWatchImage {
     param([string]$DeviceId, [string]$UserId)
-    $jsonBody = ([PSCustomObject]@{ DeviceID = $DeviceId; UserID = $UserId } | ConvertTo-Json -Compress)
-    $postUrl = "$localTwUrl/GetUserImage"
-    $postRes = Invoke-RawHttpRequest -Url $postUrl -Method "POST" -JsonBody $jsonBody
-
-    if ($postRes.StatusCode -ge 200 -and $postRes.StatusCode -lt 300) {
-      return Resolve-ImagePayloadFromHttp -HttpRes $postRes
+    $candidateDevices = New-Object System.Collections.ArrayList
+    if ($DeviceId) { [void]$candidateDevices.Add($DeviceId) }
+    foreach ($dp in $devicePayloads) {
+      $s = [string]$dp.SerialNumber
+      if ($s -and -not $candidateDevices.Contains($s)) {
+        [void]$candidateDevices.Add($s)
+      }
     }
 
-    # Retry GET with Content-Type: application/json if endpoint rejects POST (404/405/415/400)
-    if ($postRes.StatusCode -in @(400, 404, 405, 415)) {
-      $getUrl = "$localTwUrl/GetUserImage?DeviceID=$([uri]::EscapeDataString($DeviceId))&UserID=$([uri]::EscapeDataString($UserId))"
-      $getRes = Invoke-RawHttpRequest -Url $getUrl -Method "GET"
-      return Resolve-ImagePayloadFromHttp -HttpRes $getRes
-    }
+    $lastResult = [PSCustomObject]@{ Success = $false; Message = "No Image Found"; Data = $null }
+    foreach ($targetSerial in $candidateDevices) {
+      $jsonBody = ([PSCustomObject]@{ DeviceID = $targetSerial; UserID = $UserId } | ConvertTo-Json -Compress)
+      $postRes = Invoke-RawHttpRequest -Url "$localTwUrl/GetUserImage" -Method "POST" -JsonBody $jsonBody
+      $parsedPost = Resolve-ImagePayloadFromHttp -HttpRes $postRes
+      if ($parsedPost.Success) {
+        return $parsedPost
+      }
+      $lastResult = $parsedPost
 
-    return Resolve-ImagePayloadFromHttp -HttpRes $postRes
+      # Also try GET query string with Content-Type: application/json in case TimeWatchAPI binds query params
+      if ($postRes.StatusCode -in @(200, 400, 404, 405, 415)) {
+        $getUrl = "$localTwUrl/GetUserImage?DeviceID=$([uri]::EscapeDataString($targetSerial))&UserID=$([uri]::EscapeDataString($UserId))"
+        $getRes = Invoke-RawHttpRequest -Url $getUrl -Method "GET"
+        $parsedGet = Resolve-ImagePayloadFromHttp -HttpRes $getRes
+        if ($parsedGet.Success) {
+          return $parsedGet
+        }
+        $lastResult = $parsedGet
+      }
+    }
+    return $lastResult
   }
 
   # 1. Read live device statuses (5 tiny rows) and build device label map
