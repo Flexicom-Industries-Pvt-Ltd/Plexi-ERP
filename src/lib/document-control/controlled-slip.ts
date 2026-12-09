@@ -23,6 +23,8 @@ export interface ControlledSlipData {
   retractedByName?: string | null;
   retractedAt?: string | Date | null;
   retractReason?: string | null;
+  authCode?: string | null;
+  verifySig?: string | null;
 }
 
 function escapeHtml(value: unknown): string {
@@ -210,6 +212,8 @@ export function generateControlledVerificationHtml(doc: ControlledSlipData): str
     retractedByName: doc.retractedByName,
     retractReason: doc.retractReason,
     isReprint: doc.status === "ISSUED",
+    authCode: doc.authCode,
+    verifySig: doc.verifySig,
     origin,
   });
 }
