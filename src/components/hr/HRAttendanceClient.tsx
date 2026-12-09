@@ -13,6 +13,10 @@ import {
   Calendar,
   RefreshCw,
   FileSpreadsheet,
+  Pencil,
+  Trash2,
+  ShieldCheck,
+  X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -49,6 +53,9 @@ interface AttendanceRecord {
   overtimeHours: number;
   status: "PRESENT" | "ABSENT" | "HALF_DAY" | "LATE" | "ON_DUTY" | "WEEKLY_OFF";
   isLate: boolean;
+  isRegularized?: boolean;
+  regularizedBy?: string;
+  regularizeNote?: string;
 }
 
 interface PunchRecord {
@@ -85,14 +92,29 @@ interface HeadcountRecord {
 
 export function HRAttendanceClient() {
   const [activeTab, setActiveTab] = useState<"register" | "punches" | "devices" | "headcount" | "terminal">("register");
-  const [selectedDate, setSelectedDate] = useState<string>(() => new Date().toISOString().split("T")[0]);
+  const [selectedDate, setSelectedDate] = useState<string>(() =>
+    new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date())
+  );
   const [selectedDept, setSelectedDept] = useState<string>("ALL");
   const [selectedShift, setSelectedShift] = useState<string>("ALL");
   const [searchQuery, setSearchQuery] = useState<string>("");
 
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isImportModalOpen, setIsImportModalOpen] = useState<boolean>(false);
+  const [isReprocessing, setIsReprocessing] = useState<boolean>(false);
   const [lastRefreshedAt, setLastRefreshedAt] = useState<Date>(new Date());
+
+  // Regularization modal state
+  const [regOpen, setRegOpen] = useState<boolean>(false);
+  const [regSaving, setRegSaving] = useState<boolean>(false);
+  const [regCode, setRegCode] = useState<string>("");
+  const [regName, setRegName] = useState<string>("");
+  const [regDept, setRegDept] = useState<string>("GENERAL");
+  const [regShift, setRegShift] = useState<string>("DAY");
+  const [regIn, setRegIn] = useState<string>("08:00");
+  const [regOut, setRegOut] = useState<string>("20:00");
+  const [regStatus, setRegStatus] = useState<AttendanceRecord["status"]>("PRESENT");
+  const [regNote, setRegNote] = useState<string>("");
 
   // Data states
   const [records, setRecords] = useState<AttendanceRecord[]>([]);
@@ -203,6 +225,108 @@ export function HRAttendanceClient() {
 
   const handleDownloadTemplate = () => {
     window.location.href = "/api/hr/template";
+  };
+
+  const toIstHhMm = (iso?: string) => {
+    if (!iso) return "";
+    const dt = new Date(iso);
+    if (isNaN(dt.getTime())) return "";
+    return new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Asia/Kolkata",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    }).format(dt);
+  };
+
+  const openRegularizeModal = (rec?: AttendanceRecord) => {
+    setRegCode(rec?.employeeCode || "");
+    setRegName(rec?.employeeName || "");
+    setRegDept(rec?.department || "GENERAL");
+    setRegShift(rec?.shiftName || shifts[0]?.name || "DAY");
+    setRegIn(toIstHhMm(rec?.firstIn) || "08:00");
+    setRegOut(toIstHhMm(rec?.lastOut) || "20:00");
+    setRegStatus(rec?.status || "ON_DUTY");
+    setRegNote(rec?.regularizeNote || "");
+    setRegOpen(true);
+  };
+
+  const handleReprocessDay = async () => {
+    setIsReprocessing(true);
+    try {
+      const res = await fetch("/api/hr/attendance", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ date: selectedDate }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || json?.error) {
+        throw new Error(json?.error?.message || json?.error || "Failed to reprocess");
+      }
+      toast.success(json?.data?.message || `Reprocessed ${selectedDate}`);
+      await Promise.all([fetchAttendance(true), fetchHeadcounts()]);
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to reprocess date");
+    } finally {
+      setIsReprocessing(false);
+    }
+  };
+
+  const handleRegularizeSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!regCode.trim() || !regNote.trim()) {
+      toast.error("Employee ID and reason are required.");
+      return;
+    }
+    setRegSaving(true);
+    try {
+      const clearTimes = regStatus === "ABSENT" || regStatus === "WEEKLY_OFF";
+      const res = await fetch("/api/hr/attendance", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          date: selectedDate,
+          employeeCode: regCode.trim(),
+          ...(regName.trim() ? { employeeName: regName.trim() } : {}),
+          department: regDept.trim() || "GENERAL",
+          shiftName: regShift.trim() || "DAY",
+          firstInTime: clearTimes || !regIn ? null : regIn,
+          lastOutTime: clearTimes || !regOut ? null : regOut,
+          status: regStatus,
+          note: regNote.trim(),
+        }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || json?.error) {
+        throw new Error(json?.error?.message || json?.error || "Regularization failed");
+      }
+      toast.success(`Saved regularization for ${regCode.trim()}`);
+      setRegOpen(false);
+      await Promise.all([fetchAttendance(true), fetchHeadcounts()]);
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to save regularization");
+    } finally {
+      setRegSaving(false);
+    }
+  };
+
+  const handleDeleteDevice = async (dev: DeviceRecord) => {
+    if (!window.confirm(`Remove stale biometric device "${dev.name}" (${dev.serialNumber})? Historical punches will be preserved.`)) {
+      return;
+    }
+    try {
+      const res = await fetch(`/api/hr/devices?id=${encodeURIComponent(dev.id)}`, {
+        method: "DELETE",
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || json?.error) {
+        throw new Error(json?.error?.message || json?.error || "Delete failed");
+      }
+      toast.success(`Removed ${dev.name}`);
+      await fetchDevices();
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to remove device");
+    }
   };
 
   return (
@@ -325,7 +449,26 @@ export function HRAttendanceClient() {
           </div>
 
           {/* Action Buttons */}
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => openRegularizeModal()}
+              className="gap-1.5 text-xs font-medium"
+            >
+              <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
+              Regularize / On-Duty
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => void handleReprocessDay()}
+              disabled={isReprocessing}
+              className="gap-1.5 text-xs font-medium"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 text-slate-500 ${isReprocessing ? "animate-spin" : ""}`} />
+              {isReprocessing ? "Reprocessing..." : "Reprocess Day"}
+            </Button>
             <Button
               variant="outline"
               size="sm"
@@ -458,6 +601,7 @@ export function HRAttendanceClient() {
                     <th className="px-4 py-3">Work Hours</th>
                     <th className="px-4 py-3">OT (Hrs)</th>
                     <th className="px-4 py-3">Status</th>
+                    <th className="px-4 py-3 text-right">Action</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-slate-700">
@@ -474,36 +618,68 @@ export function HRAttendanceClient() {
                       </td>
                       <td className="px-4 py-3 font-medium text-slate-800">{r.shiftName}</td>
                       <td className="px-4 py-3 font-mono font-medium text-slate-900">
-                        {r.firstIn ? new Date(r.firstIn).toLocaleTimeString("en-IN") : "—"}
+                        {r.firstIn ? new Date(r.firstIn).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata" }) : "—"}
                       </td>
                       <td className="px-4 py-3 font-mono font-medium text-slate-900">
-                        {r.lastOut ? new Date(r.lastOut).toLocaleTimeString("en-IN") : "—"}
+                        {r.lastOut ? new Date(r.lastOut).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata" }) : "—"}
                       </td>
                       <td className="px-4 py-3 font-bold text-slate-900">{r.workHours.toFixed(1)} hrs</td>
                       <td className="px-4 py-3 text-slate-500 font-medium">
                         {r.overtimeHours > 0 ? `+${r.overtimeHours.toFixed(1)}` : "—"}
                       </td>
                       <td className="px-4 py-3">
-                        {r.status === "PRESENT" && (
-                          <Badge className="bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border-emerald-200">
-                            Present
-                          </Badge>
-                        )}
-                        {r.status === "LATE" && (
-                          <Badge className="bg-amber-50 text-amber-700 hover:bg-amber-100 border-amber-200">
-                            Late ({r.workHours.toFixed(1)}h)
-                          </Badge>
-                        )}
-                        {r.status === "HALF_DAY" && (
-                          <Badge className="bg-blue-50 text-blue-700 hover:bg-blue-100 border-blue-200">
-                            Half Day
-                          </Badge>
-                        )}
-                        {r.status === "ABSENT" && (
-                          <Badge className="bg-rose-50 text-rose-700 hover:bg-rose-100 border-rose-200">
-                            Absent
-                          </Badge>
-                        )}
+                        <div className="flex flex-wrap items-center gap-1">
+                          {r.status === "PRESENT" && (
+                            <Badge className="bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border-emerald-200">
+                              Present
+                            </Badge>
+                          )}
+                          {r.status === "LATE" && (
+                            <Badge className="bg-amber-50 text-amber-700 hover:bg-amber-100 border-amber-200">
+                              Late ({r.workHours.toFixed(1)}h)
+                            </Badge>
+                          )}
+                          {r.status === "HALF_DAY" && (
+                            <Badge className="bg-blue-50 text-blue-700 hover:bg-blue-100 border-blue-200">
+                              Half Day
+                            </Badge>
+                          )}
+                          {r.status === "ABSENT" && (
+                            <Badge className="bg-rose-50 text-rose-700 hover:bg-rose-100 border-rose-200">
+                              Absent
+                            </Badge>
+                          )}
+                          {r.status === "ON_DUTY" && (
+                            <Badge className="bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border-indigo-200">
+                              On Duty
+                            </Badge>
+                          )}
+                          {r.status === "WEEKLY_OFF" && (
+                            <Badge className="bg-slate-100 text-slate-700 hover:bg-slate-200 border-slate-300">
+                              Weekly Off
+                            </Badge>
+                          )}
+                          {r.isRegularized && (
+                            <Badge
+                              variant="outline"
+                              title={r.regularizeNote || "Manually regularized"}
+                              className="text-[10px] text-emerald-700 border-emerald-300"
+                            >
+                              Regularized
+                            </Badge>
+                          )}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <button
+                          type="button"
+                          onClick={() => openRegularizeModal(r)}
+                          className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded border border-slate-200 hover:bg-slate-100 text-slate-700 cursor-pointer"
+                          title="Regularize / Correct Attendance"
+                        >
+                          <Pencil className="h-3 w-3" />
+                          Edit
+                        </button>
                       </td>
                     </tr>
                   ))}
@@ -583,9 +759,19 @@ export function HRAttendanceClient() {
                   <h4 className="font-bold text-slate-900">{d.name}</h4>
                   <p className="text-xs text-slate-500 font-mono">Serial: {d.serialNumber}</p>
                 </div>
-                <Badge className={d.status === "ONLINE" ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-slate-100 text-slate-600"}>
-                  {d.status === "ONLINE" ? "● Online" : "○ Offline"}
-                </Badge>
+                <div className="flex items-center gap-1.5">
+                  <Badge className={d.status === "ONLINE" ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-slate-100 text-slate-600"}>
+                    {d.status === "ONLINE" ? "● Online" : "○ Offline"}
+                  </Badge>
+                  <button
+                    type="button"
+                    onClick={() => void handleDeleteDevice(d)}
+                    className="p-1 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                    title="Remove stale device"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
               </div>
 
               <div className="grid grid-cols-2 gap-2 text-xs pt-2 border-t border-slate-100">
@@ -668,6 +854,139 @@ export function HRAttendanceClient() {
 
       {/* TAB 5: TERMINAL USERS & HARDWARE COMMANDS */}
       {activeTab === "terminal" && <BiometricTerminalControl devices={devices} />}
+
+      {/* Manual Regularization Modal */}
+      {regOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4">
+          <div className="bg-white rounded-xl border border-slate-200 shadow-xl w-full max-w-md overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
+              <h4 className="text-sm font-bold text-slate-900">
+                Regularize Attendance — {selectedDate}
+              </h4>
+              <button
+                type="button"
+                onClick={() => setRegOpen(false)}
+                className="text-slate-400 hover:text-slate-700"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <form onSubmit={handleRegularizeSubmit} className="p-5 space-y-3 text-xs">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Employee ID *</label>
+                  <Input
+                    value={regCode}
+                    onChange={(e) => setRegCode(e.target.value)}
+                    placeholder="e.g. 900 or OP-01"
+                    required
+                    className="h-8 text-xs font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Name</label>
+                  <Input
+                    value={regName}
+                    onChange={(e) => setRegName(e.target.value)}
+                    placeholder="Employee Name"
+                    className="h-8 text-xs"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Department</label>
+                  <Input
+                    value={regDept}
+                    onChange={(e) => setRegDept(e.target.value)}
+                    className="h-8 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Shift</label>
+                  <select
+                    value={regShift}
+                    onChange={(e) => setRegShift(e.target.value)}
+                    className="w-full h-8 px-2.5 border border-slate-200 rounded-md text-xs bg-white"
+                  >
+                    <option value="DAY">DAY</option>
+                    <option value="NIGHT">NIGHT</option>
+                    {shifts
+                      .filter((s) => s.name !== "DAY" && s.name !== "NIGHT")
+                      .map((s) => (
+                        <option key={s.id} value={s.name}>
+                          {s.name}
+                        </option>
+                      ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-3">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Status *</label>
+                  <select
+                    value={regStatus}
+                    onChange={(e) => setRegStatus(e.target.value as AttendanceRecord["status"])}
+                    className="w-full h-8 px-2 border border-slate-200 rounded-md text-xs bg-white"
+                  >
+                    <option value="PRESENT">Present</option>
+                    <option value="ON_DUTY">On Duty</option>
+                    <option value="LATE">Late</option>
+                    <option value="HALF_DAY">Half Day</option>
+                    <option value="WEEKLY_OFF">Weekly Off</option>
+                    <option value="ABSENT">Absent</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">In (IST)</label>
+                  <Input
+                    type="time"
+                    value={regIn}
+                    onChange={(e) => setRegIn(e.target.value)}
+                    className="h-8 text-xs font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Out (IST)</label>
+                  <Input
+                    type="time"
+                    value={regOut}
+                    onChange={(e) => setRegOut(e.target.value)}
+                    className="h-8 text-xs font-mono"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Reason / Remark *</label>
+                <Input
+                  value={regNote}
+                  onChange={(e) => setRegNote(e.target.value)}
+                  placeholder="e.g. Missed evening punch / Field visit on duty"
+                  required
+                  className="h-8 text-xs"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+                <Button type="button" variant="outline" size="sm" onClick={() => setRegOpen(false)}>
+                  Cancel
+                </Button>
+                <Button
+                  type="submit"
+                  size="sm"
+                  disabled={regSaving}
+                  className="bg-slate-900 hover:bg-slate-800 text-white"
+                >
+                  {regSaving ? "Saving..." : "Save Regularization"}
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Import Modal */}
       <AttendanceImportModal
