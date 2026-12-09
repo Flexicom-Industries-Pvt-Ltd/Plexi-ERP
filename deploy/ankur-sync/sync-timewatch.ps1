@@ -8,6 +8,7 @@
 param(
   [string]$ConfigPath = "",
   [int]$BackfillHours = 0,
+  [int]$WatchSeconds = 0,
   [switch]$ForceDevices,
   [switch]$ForceUsers,
   [switch]$DryRun
@@ -117,7 +118,7 @@ try {
     $cursorState | Add-Member -NotePropertyName "lastUserSyncUtc" -NotePropertyValue $null
   }
 
-  $lastUpdateDt = [DateTime]::Parse([string]$cursorState.lastUpdateTime)
+  $script:lastUpdateDt = [DateTime]::Parse([string]$cursorState.lastUpdateTime)
 
   $sqlConn = New-Object System.Data.SqlClient.SqlConnection($sqlConnStr)
   $sqlConn.Open()
@@ -196,27 +197,188 @@ try {
     return Invoke-RestMethod -Uri $twUrl -Method Post -Headers $headers -Body ([System.Text.Encoding]::UTF8.GetBytes($jsonBody)) -TimeoutSec 15
   }
 
-  function Invoke-LocalTimeWatchImage {
-    param([string]$DeviceId, [string]$UserId)
-    $twUrl = "$localTwUrl/GetUserImage?DeviceID=$([uri]::EscapeDataString($DeviceId))&UserID=$([uri]::EscapeDataString($UserId))"
-    $wc = New-Object System.Net.WebClient
+  function ConvertTo-DataUrlFromBytes {
+    param([byte[]]$Bytes, [string]$ContentType = "")
+    if ($null -eq $Bytes -or $Bytes.Length -lt 4) { return $null }
+    $mime = $ContentType
+    if (-not $mime -or $mime -notlike "image/*") {
+      if ($Bytes[0] -eq 0xFF -and $Bytes[1] -eq 0xD8) { $mime = "image/jpeg" }
+      elseif ($Bytes[0] -eq 0x89 -and $Bytes[1] -eq 0x50 -and $Bytes[2] -eq 0x4E -and $Bytes[3] -eq 0x47) { $mime = "image/png" }
+      elseif ($Bytes[0] -eq 0x42 -and $Bytes[1] -eq 0x4D) { $mime = "image/bmp" }
+      elseif ($Bytes[0] -eq 0x47 -and $Bytes[1] -eq 0x49 -and $Bytes[2] -eq 0x46) { $mime = "image/gif" }
+    } else {
+      $mime = ($mime -split ";")[0].Trim()
+    }
+    if (-not $mime) { return $null }
+    return "data:$mime;base64," + [Convert]::ToBase64String($Bytes)
+  }
+
+  function ConvertTo-DataUrlFromBase64 {
+    param([string]$RawStr)
+    if (-not $RawStr) { return $null }
+    $trimmed = $RawStr.Trim()
+    if ($trimmed -like "data:image/*") { return $trimmed }
     try {
-      $wc.Headers.Add("X-Api-Key", $twApiKey)
-      $bytes = $wc.DownloadData($twUrl)
-      $ctype = $wc.ResponseHeaders["Content-Type"]
-      if ($ctype -and $ctype -like "image/*" -and $bytes.Length -gt 0) {
-        $b64 = [Convert]::ToBase64String($bytes)
-        return [PSCustomObject]@{
-          Success = $true
-          Message = "User image retrieved."
-          Data    = [PSCustomObject]@{ imageDataUrl = "data:$ctype;base64,$b64" }
+      $decoded = [Convert]::FromBase64String($trimmed)
+      $url = ConvertTo-DataUrlFromBytes -Bytes $decoded
+      if ($url) { return $url }
+      return "data:image/jpeg;base64,$trimmed"
+    } catch {
+      return $null
+    }
+  }
+
+  function Invoke-RawHttpRequest {
+    param(
+      [string]$Url,
+      [string]$Method = "GET",
+      [string]$JsonBody = $null
+    )
+    $req = [System.Net.HttpWebRequest]::Create($Url)
+    $req.Method = $Method
+    $req.Timeout = 15000
+    $req.ReadWriteTimeout = 15000
+    $req.Headers.Add("X-Api-Key", $twApiKey)
+    $req.Accept = "image/*, application/json, */*"
+    # Always send Content-Type: application/json so ASP.NET Web API 2 never rejects with 415 Unsupported Media Type
+    $req.ContentType = "application/json; charset=utf-8"
+
+    if ($Method -eq "POST") {
+      $bodyBytes = [System.Text.Encoding]::UTF8.GetBytes($(if ($JsonBody) { $JsonBody } else { "{}" }))
+      $req.ContentLength = $bodyBytes.Length
+      $reqStream = $req.GetRequestStream()
+      try { $reqStream.Write($bodyBytes, 0, $bodyBytes.Length) } finally { $reqStream.Dispose() }
+    }
+
+    $resp = $null
+    $statusCode = 0
+    $respContentType = ""
+    $respBytes = New-Object byte[] 0
+    try {
+      $resp = [System.Net.HttpWebResponse]$req.GetResponse()
+      $statusCode = [int]$resp.StatusCode
+      $respContentType = [string]$resp.ContentType
+    } catch [System.Net.WebException] {
+      if ($null -eq $_.Exception.Response) { throw }
+      $resp = [System.Net.HttpWebResponse]$_.Exception.Response
+      $statusCode = [int]$resp.StatusCode
+      $respContentType = [string]$resp.ContentType
+    }
+
+    if ($null -ne $resp) {
+      try {
+        $stream = $resp.GetResponseStream()
+        if ($null -ne $stream) {
+          $ms = New-Object System.IO.MemoryStream
+          try {
+            $stream.CopyTo($ms)
+            $respBytes = $ms.ToArray()
+          } finally {
+            $ms.Dispose()
+            $stream.Dispose()
+          }
+        }
+      } finally {
+        $resp.Dispose()
+      }
+    }
+
+    return [PSCustomObject]@{
+      StatusCode  = $statusCode
+      ContentType = $respContentType
+      Bytes       = $respBytes
+    }
+  }
+
+  function Resolve-ImagePayloadFromHttp {
+    param([object]$HttpRes)
+    $bytes = [byte[]]$HttpRes.Bytes
+    $ctype = [string]$HttpRes.ContentType
+
+    $directDataUrl = ConvertTo-DataUrlFromBytes -Bytes $bytes -ContentType $ctype
+    if ($directDataUrl) {
+      return [PSCustomObject]@{
+        Success = $true
+        Message = "User image retrieved."
+        Data    = [PSCustomObject]@{ imageDataUrl = $directDataUrl }
+      }
+    }
+
+    $text = if ($bytes.Length -gt 0) { [System.Text.Encoding]::UTF8.GetString($bytes).Trim() } else { "" }
+    if (-not $text) {
+      return [PSCustomObject]@{
+        Success = $false
+        Message = "HTTP $($HttpRes.StatusCode) with empty image response."
+        Data    = $null
+      }
+    }
+
+    # Try JSON response shapes: { Success, Message, Data } or plain base64 string
+    try {
+      $parsed = $text | ConvertFrom-Json
+      if ($parsed -is [string]) {
+        $url = ConvertTo-DataUrlFromBase64 -RawStr $parsed
+        if ($url) {
+          return [PSCustomObject]@{ Success = $true; Message = "User image retrieved."; Data = [PSCustomObject]@{ imageDataUrl = $url } }
         }
       }
-      $text = [System.Text.Encoding]::UTF8.GetString($bytes)
-      return ($text | ConvertFrom-Json)
-    } finally {
-      $wc.Dispose()
+      if ($null -ne $parsed) {
+        $isOk = ($parsed.PSObject.Properties["Success"] -and $parsed.Success)
+        $msg = if ($parsed.PSObject.Properties["Message"] -and $parsed.Message) { [string]$parsed.Message } else { "HTTP $($HttpRes.StatusCode)" }
+        $dataVal = if ($parsed.PSObject.Properties["Data"]) { $parsed.Data } else { $null }
+
+        $b64Candidate = $null
+        if ($dataVal -is [string]) {
+          $b64Candidate = $dataVal
+        } elseif ($null -ne $dataVal) {
+          foreach ($k in @("imageDataUrl", "Image", "Base64", "Photo", "photoData", "ImageData", "UserImage")) {
+            if ($dataVal.PSObject.Properties[$k] -and $dataVal.$k) {
+              $b64Candidate = [string]$dataVal.$k
+              break
+            }
+          }
+        }
+        if ($b64Candidate) {
+          $url = ConvertTo-DataUrlFromBase64 -RawStr $b64Candidate
+          if ($url) {
+            return [PSCustomObject]@{ Success = $true; Message = $(if ($msg) { $msg } else { "User image retrieved." }); Data = [PSCustomObject]@{ imageDataUrl = $url } }
+          }
+        }
+
+        return [PSCustomObject]@{ Success = [bool]$isOk; Message = $msg; Data = $dataVal }
+      }
+    } catch {
+      $rawB64Url = ConvertTo-DataUrlFromBase64 -RawStr $text
+      if ($rawB64Url) {
+        return [PSCustomObject]@{ Success = $true; Message = "User image retrieved."; Data = [PSCustomObject]@{ imageDataUrl = $rawB64Url } }
+      }
     }
+
+    return [PSCustomObject]@{
+      Success = $false
+      Message = "HTTP $($HttpRes.StatusCode): $($text.Substring(0, [Math]::Min(250, $text.Length)))"
+      Data    = $null
+    }
+  }
+
+  function Invoke-LocalTimeWatchImage {
+    param([string]$DeviceId, [string]$UserId)
+    $jsonBody = ([PSCustomObject]@{ DeviceID = $DeviceId; UserID = $UserId } | ConvertTo-Json -Compress)
+    $postUrl = "$localTwUrl/GetUserImage"
+    $postRes = Invoke-RawHttpRequest -Url $postUrl -Method "POST" -JsonBody $jsonBody
+
+    if ($postRes.StatusCode -ge 200 -and $postRes.StatusCode -lt 300) {
+      return Resolve-ImagePayloadFromHttp -HttpRes $postRes
+    }
+
+    # Retry GET with Content-Type: application/json if endpoint rejects POST (404/405/415/400)
+    if ($postRes.StatusCode -in @(400, 404, 405, 415)) {
+      $getUrl = "$localTwUrl/GetUserImage?DeviceID=$([uri]::EscapeDataString($DeviceId))&UserID=$([uri]::EscapeDataString($UserId))"
+      $getRes = Invoke-RawHttpRequest -Url $getUrl -Method "GET"
+      return Resolve-ImagePayloadFromHttp -HttpRes $getRes
+    }
+
+    return Resolve-ImagePayloadFromHttp -HttpRes $postRes
   }
 
   # 1. Read live device statuses (5 tiny rows) and build device label map
@@ -353,134 +515,141 @@ FROM dbo.tbl_fkdevice_status WITH (NOLOCK)
     return $map
   }
 
-  # 1b. Process pending ERP -> Device commands (ADD_USER, DELETE_USER, SYNC_TIME, PULL_LOGS, GET_USER_DETAILS, GET_USER_IMAGE, GET_COMMANDS)
-  try {
-    $pendingResp = Invoke-ErpWebhook -Path "/api/hr/biometric-commands/pending?limit=20" -Method "Get"
-    $pendingList = @()
-    if ($pendingResp -and $pendingResp.PSObject.Properties["commands"] -and $pendingResp.commands) {
-      $pendingList = @($pendingResp.commands)
-    } elseif ($pendingResp -and $pendingResp.PSObject.Properties["data"] -and $pendingResp.data -and $pendingResp.data.PSObject.Properties["commands"]) {
-      $pendingList = @($pendingResp.data.commands)
-    }
+  # 1b. Command worker helper (returns count of executed commands)
+  function Invoke-PendingCommandCycle {
+    $executedCount = 0
+    try {
+      $pendingResp = Invoke-ErpWebhook -Path "/api/hr/biometric-commands/pending?limit=20" -Method "Get"
+      $pendingList = @()
+      if ($pendingResp -and $pendingResp.PSObject.Properties["commands"] -and $pendingResp.commands) {
+        $pendingList = @($pendingResp.commands)
+      } elseif ($pendingResp -and $pendingResp.PSObject.Properties["data"] -and $pendingResp.data -and $pendingResp.data.PSObject.Properties["commands"]) {
+        $pendingList = @($pendingResp.data.commands)
+      }
 
-    foreach ($cmd in $pendingList) {
-      $cmdId = [string]$cmd.id
-      $cmdType = [string]$cmd.commandType
-      $cmdPayload = $cmd.payload
-      $ackStatus = "FAILED"
-      $ackMessage = ""
-      $ackResult = $null
-
-      try {
-        switch ($cmdType) {
-          "ADD_USER" {
-            $res = Invoke-LocalTimeWatchPost -Action "AddUser" -BodyObj $cmdPayload
-            $ackStatus = if ($res.Success) { "COMPLETED" } else { "FAILED" }
-            $ackMessage = [string]($res.Message)
-            $ackResult = $res
-          }
-          "DELETE_USER" {
-            $res = Invoke-LocalTimeWatchPost -Action "DeleteUser" -BodyObj $cmdPayload
-            $ackStatus = if ($res.Success) { "COMPLETED" } else { "FAILED" }
-            $ackMessage = [string]($res.Message)
-            $ackResult = $res
-          }
-          "SYNC_TIME" {
-            $res = Invoke-LocalTimeWatchPost -Action "SyncTime" -BodyObj $cmdPayload
-            $ackStatus = if ($res.Success) { "COMPLETED" } else { "FAILED" }
-            $ackMessage = [string]($res.Message)
-            $ackResult = $res
-          }
-          "PULL_LOGS" {
-            $res = Invoke-LocalTimeWatchPost -Action "PullLogs" -BodyObj $cmdPayload
-            $ackStatus = if ($res.Success) { "COMPLETED" } else { "FAILED" }
-            $ackMessage = [string]($res.Message)
-            $ackResult = $res
-            if ($res.Success -and $cmdPayload.PSObject.Properties["FromDate"] -and $cmdPayload.FromDate) {
-              try {
-                $pullFromDt = [DateTime]::Parse([string]$cmdPayload.FromDate).AddMinutes(-5)
-                if ($pullFromDt -lt $lastUpdateDt) {
-                  $lastUpdateDt = $pullFromDt
-                }
-              } catch { }
-            }
-          }
-          "GET_USER_DETAILS" {
-            $res = Invoke-LocalTimeWatchPost -Action "GetUserDetails" -BodyObj $cmdPayload
-            $ackStatus = if ($res.Success) { "COMPLETED" } else { "FAILED" }
-            $ackMessage = [string]($res.Message)
-            $ackResult = $res.Data
-            # SQL fallback if iDMS endpoint returns empty due to tblMachine=0
-            if ((-not $res.Success) -or (-not $res.Data) -or (@($res.Data).Count -eq 0)) {
-              $qUid = if ($cmdPayload.PSObject.Properties["UserID"]) { [string]$cmdPayload.UserID } else { "" }
-              $qDev = if ($cmdPayload.PSObject.Properties["DeviceID"]) { [string]$cmdPayload.DeviceID } else { "" }
-              $sqlFallback = "SELECT TOP 200 u.user_id AS UserID, COALESCE(u.user_name, u.user_id) AS Name, COALESCE(NULLIF(@devId, ''), 'ALL') AS DeviceID FROM dbo.tbl_realtime_userinfo u WITH (NOLOCK) WHERE (@uid = '' OR u.user_id = @uid)"
-              $fbRows = Invoke-SqlQuery -Connection $sqlConn -Query $sqlFallback -Params @{ uid = $qUid; devId = $qDev }
-              if ($fbRows.Rows.Count -gt 0) {
-                $fbList = @()
-                foreach ($r in $fbRows.Rows) {
-                  $fbList += [PSCustomObject]@{ UserID = [string]$r["UserID"]; Name = [string]$r["Name"]; DeviceID = [string]$r["DeviceID"] }
-                }
-                $ackStatus = "COMPLETED"
-                $ackMessage = "Fetched $($fbList.Count) user record(s) from iDMS_TW SQL directory."
-                $ackResult = $fbList
-              }
-            }
-          }
-          "GET_USER_IMAGE" {
-            $res = Invoke-LocalTimeWatchImage -DeviceId ([string]$cmdPayload.DeviceID) -UserId ([string]$cmdPayload.UserID)
-            $ackStatus = if ($res.Success) { "COMPLETED" } else { "FAILED" }
-            $ackMessage = [string]($res.Message)
-            $ackResult = $res.Data
-          }
-          "GET_COMMANDS" {
-            $res = Invoke-LocalTimeWatchPost -Action "GetCommands" -BodyObj $cmdPayload
-            $ackStatus = if ($res.Success) { "COMPLETED" } else { "FAILED" }
-            $ackMessage = [string]($res.Message)
-            $ackResult = $res.Data
-            if ($res.Success -and (@($res.Data).Count -eq 0)) {
-              $fkRows = Invoke-SqlQuery -Connection $sqlConn -Query "SELECT TOP 25 * FROM dbo.tbl_fkcmd_trans WITH (NOLOCK) ORDER BY 1 DESC"
-              if ($fkRows.Rows.Count -gt 0) {
-                $fkList = @()
-                foreach ($fr in $fkRows.Rows) {
-                  $item = [ordered]@{}
-                  foreach ($col in $fkRows.Columns) {
-                    $v = $fr[$col.ColumnName]
-                    $item[$col.ColumnName] = if ($v -eq [DBNull]::Value) { $null } elseif ($v -is [DateTime]) { $v.ToString("s") } else { [string]$v }
-                  }
-                  $fkList += [PSCustomObject]$item
-                }
-                $ackResult = $fkList
-                $ackMessage = "Fetched $($fkList.Count) raw FK command transaction(s)."
-              }
-            }
-          }
-          default {
-            $ackMessage = "Unsupported commandType: $cmdType"
-          }
-        }
-      } catch {
+      foreach ($cmd in $pendingList) {
+        $executedCount++
+        $cmdId = [string]$cmd.id
+        $cmdType = [string]$cmd.commandType
+        $cmdPayload = $cmd.payload
         $ackStatus = "FAILED"
-        $ackMessage = $_.Exception.Message
-      }
+        $ackMessage = ""
+        $ackResult = $null
 
-      if (-not $DryRun) {
         try {
-          [void](Invoke-ErpWebhook -Path "/api/hr/biometric-commands/ack" -PayloadObject ([PSCustomObject]@{
-            id              = $cmdId
-            status          = $ackStatus
-            responseMessage = $ackMessage
-            resultPayload   = $ackResult
-          }))
-          Write-SyncLog "INFO" "Executed command $cmdId ($cmdType) -> $ackStatus : $ackMessage"
+          switch ($cmdType) {
+            "ADD_USER" {
+              $res = Invoke-LocalTimeWatchPost -Action "AddUser" -BodyObj $cmdPayload
+              $ackStatus = if ($res.Success) { "COMPLETED" } else { "FAILED" }
+              $ackMessage = [string]($res.Message)
+              $ackResult = $res
+            }
+            "DELETE_USER" {
+              $res = Invoke-LocalTimeWatchPost -Action "DeleteUser" -BodyObj $cmdPayload
+              $ackStatus = if ($res.Success) { "COMPLETED" } else { "FAILED" }
+              $ackMessage = [string]($res.Message)
+              $ackResult = $res
+            }
+            "SYNC_TIME" {
+              $res = Invoke-LocalTimeWatchPost -Action "SyncTime" -BodyObj $cmdPayload
+              $ackStatus = if ($res.Success) { "COMPLETED" } else { "FAILED" }
+              $ackMessage = [string]($res.Message)
+              $ackResult = $res
+            }
+            "PULL_LOGS" {
+              $res = Invoke-LocalTimeWatchPost -Action "PullLogs" -BodyObj $cmdPayload
+              $ackStatus = if ($res.Success) { "COMPLETED" } else { "FAILED" }
+              $ackMessage = [string]($res.Message)
+              $ackResult = $res
+              if ($res.Success -and $cmdPayload.PSObject.Properties["FromDate"] -and $cmdPayload.FromDate) {
+                try {
+                  $pullFromDt = [DateTime]::Parse([string]$cmdPayload.FromDate).AddMinutes(-5)
+                  if ($pullFromDt -lt $script:lastUpdateDt) {
+                    $script:lastUpdateDt = $pullFromDt
+                  }
+                } catch { }
+              }
+            }
+            "GET_USER_DETAILS" {
+              $res = Invoke-LocalTimeWatchPost -Action "GetUserDetails" -BodyObj $cmdPayload
+              $ackStatus = if ($res.Success) { "COMPLETED" } else { "FAILED" }
+              $ackMessage = [string]($res.Message)
+              $ackResult = $res.Data
+              # SQL fallback if iDMS endpoint returns empty due to tblMachine=0
+              if ((-not $res.Success) -or (-not $res.Data) -or (@($res.Data).Count -eq 0)) {
+                $qUid = if ($cmdPayload.PSObject.Properties["UserID"]) { [string]$cmdPayload.UserID } else { "" }
+                $qDev = if ($cmdPayload.PSObject.Properties["DeviceID"]) { [string]$cmdPayload.DeviceID } else { "" }
+                $sqlFallback = "SELECT TOP 200 u.user_id AS UserID, COALESCE(u.user_name, u.user_id) AS Name, COALESCE(NULLIF(@devId, ''), 'ALL') AS DeviceID FROM dbo.tbl_realtime_userinfo u WITH (NOLOCK) WHERE (@uid = '' OR u.user_id = @uid)"
+                $fbRows = Invoke-SqlQuery -Connection $sqlConn -Query $sqlFallback -Params @{ uid = $qUid; devId = $qDev }
+                if ($fbRows.Rows.Count -gt 0) {
+                  $fbList = @()
+                  foreach ($r in $fbRows.Rows) {
+                    $fbList += [PSCustomObject]@{ UserID = [string]$r["UserID"]; Name = [string]$r["Name"]; DeviceID = [string]$r["DeviceID"] }
+                  }
+                  $ackStatus = "COMPLETED"
+                  $ackMessage = "Fetched $($fbList.Count) user record(s) from iDMS_TW SQL directory."
+                  $ackResult = $fbList
+                }
+              }
+            }
+            "GET_USER_IMAGE" {
+              $res = Invoke-LocalTimeWatchImage -DeviceId ([string]$cmdPayload.DeviceID) -UserId ([string]$cmdPayload.UserID)
+              $ackStatus = if ($res.Success) { "COMPLETED" } else { "FAILED" }
+              $ackMessage = [string]($res.Message)
+              $ackResult = $res.Data
+            }
+            "GET_COMMANDS" {
+              $res = Invoke-LocalTimeWatchPost -Action "GetCommands" -BodyObj $cmdPayload
+              $ackStatus = if ($res.Success) { "COMPLETED" } else { "FAILED" }
+              $ackMessage = [string]($res.Message)
+              $ackResult = $res.Data
+              if ($res.Success -and (@($res.Data).Count -eq 0)) {
+                $fkRows = Invoke-SqlQuery -Connection $sqlConn -Query "SELECT TOP 25 * FROM dbo.tbl_fkcmd_trans WITH (NOLOCK) ORDER BY 1 DESC"
+                if ($fkRows.Rows.Count -gt 0) {
+                  $fkList = @()
+                  foreach ($fr in $fkRows.Rows) {
+                    $item = [ordered]@{}
+                    foreach ($col in $fkRows.Columns) {
+                      $v = $fr[$col.ColumnName]
+                      $item[$col.ColumnName] = if ($v -eq [DBNull]::Value) { $null } elseif ($v -is [DateTime]) { $v.ToString("s") } else { [string]$v }
+                    }
+                    $fkList += [PSCustomObject]$item
+                  }
+                  $ackResult = $fkList
+                  $ackMessage = "Fetched $($fkList.Count) raw FK command transaction(s)."
+                }
+              }
+            }
+            default {
+              $ackMessage = "Unsupported commandType: $cmdType"
+            }
+          }
         } catch {
-          Write-SyncLog "ERROR" "Failed to ACK command $cmdId : $($_.Exception.Message)"
+          $ackStatus = "FAILED"
+          $ackMessage = $_.Exception.Message
+        }
+
+        if (-not $DryRun) {
+          try {
+            [void](Invoke-ErpWebhook -Path "/api/hr/biometric-commands/ack" -PayloadObject ([PSCustomObject]@{
+              id              = $cmdId
+              status          = $ackStatus
+              responseMessage = $ackMessage
+              resultPayload   = $ackResult
+            }))
+            Write-SyncLog "INFO" "Executed command $cmdId ($cmdType) -> $ackStatus : $ackMessage"
+          } catch {
+            Write-SyncLog "ERROR" "Failed to ACK command $cmdId : $($_.Exception.Message)"
+          }
         }
       }
+    } catch {
+      Write-SyncLog "WARN" "Command queue poll failed: $($_.Exception.Message)"
     }
-  } catch {
-    Write-SyncLog "WARN" "Command queue poll failed: $($_.Exception.Message)"
+    return $executedCount
   }
+
+  $initialExecuted = Invoke-PendingCommandCycle
 
   # 1c. Periodic directory sync of enrolled users from iDMS_TW (every userSyncMinutes)
   $shouldSyncUsers = $ForceUsers.IsPresent -or (-not $cursorState.lastUserSyncUtc)
@@ -507,106 +676,119 @@ WHERE update_time > @cursorDt
 ORDER BY update_time ASC, io_time ASC
 "@
 
-  $totalPushed = 0
-  $totalSkippedOld = 0
-  $httpBatchesSent = 0
-  $maxHttpBatches = 25
-  $maxSqlPages = 2000
-  $minValidIoDt = (Get-Date).AddDays(-30)
+  function Invoke-SqlPunchSyncCycle {
+    param([switch]$QuietWhenEmpty)
+    $totalPushed = 0
+    $totalSkippedOld = 0
+    $httpBatchesSent = 0
+    $maxHttpBatches = 25
+    $maxSqlPages = 2000
+    $minValidIoDt = (Get-Date).AddDays(-30)
 
-  for ($page = 1; $page -le $maxSqlPages -and $httpBatchesSent -lt $maxHttpBatches; $page++) {
-    $punchTable = Invoke-SqlQuery -Connection $sqlConn -Query $punchSql -Params @{
-      batchLimit = $batchSize
-      cursorDt   = $lastUpdateDt
-    }
-
-    if ($punchTable.Rows.Count -eq 0) {
-      break
-    }
-
-    $empMap = Get-EmployeeNameMap
-    $punchPayloads = New-Object System.Collections.ArrayList
-    $highestUpdateDt = $lastUpdateDt
-    $pageSkippedOld = 0
-
-    foreach ($row in $punchTable.Rows) {
-      $updDt = [DateTime]$row["update_time"]
-      if ($updDt -gt $highestUpdateDt) {
-        $highestUpdateDt = $updDt
+    for ($page = 1; $page -le $maxSqlPages -and $httpBatchesSent -lt $maxHttpBatches; $page++) {
+      $punchTable = Invoke-SqlQuery -Connection $sqlConn -Query $punchSql -Params @{
+        batchLimit = $batchSize
+        cursorDt   = $script:lastUpdateDt
       }
 
-      $userId = ([string]$row["user_id"]).Trim()
-      if (-not $userId) { continue }
-
-      $ioDt = [DateTime]$row["io_time"]
-      if ($ioDt -lt $minValidIoDt) {
-        $pageSkippedOld++
-        continue
+      if ($punchTable.Rows.Count -eq 0) {
+        break
       }
 
-      $devSerial = ([string]$row["device_id"]).Trim()
-      $devName = if ($deviceNameLookup.ContainsKey($devSerial)) { $deviceNameLookup[$devSerial] } elseif ($devSerial) { "TimeWatch $devSerial" } else { "IKOLAHA FACTORY" }
-      $verifyMode = if ($row["verify_mode"] -ne [DBNull]::Value) { ([string]$row["verify_mode"]).Trim() } else { "FP" }
-      $rawIoMode = if ($row["io_mode"] -ne [DBNull]::Value) { ([string]$row["io_mode"]).Trim() } else { "" }
+      $empMap = Get-EmployeeNameMap
+      $punchPayloads = New-Object System.Collections.ArrayList
+      $highestUpdateDt = $script:lastUpdateDt
+      $pageSkippedOld = 0
 
-      $dirToken = "AUTO"
-      if ($rawIoMode -eq "0" -or $rawIoMode -match "^(?i)IN$") { $dirToken = "IN" }
-      elseif ($rawIoMode -eq "1" -or $rawIoMode -match "^(?i)OUT$") { $dirToken = "OUT" }
+      foreach ($row in $punchTable.Rows) {
+        $updDt = [DateTime]$row["update_time"]
+        if ($updDt -gt $highestUpdateDt) {
+          $highestUpdateDt = $updDt
+        }
 
-      $empName = if ($empMap.ContainsKey($userId)) { $empMap[$userId] } else { $null }
+        $userId = ([string]$row["user_id"]).Trim()
+        if (-not $userId) { continue }
 
-      $obj = [ordered]@{
-        UserID     = $userId
-        PunchTime  = $ioDt.ToString("yyyy-MM-ddTHH:mm:ss") + $tzOffset
-        DeviceID   = $devSerial
-        DeviceName = $devName
-        InOutMode  = $dirToken
-        VerifyMode = $verifyMode
-        RawIoMode  = $rawIoMode
+        $ioDt = [DateTime]$row["io_time"]
+        if ($ioDt -lt $minValidIoDt) {
+          $pageSkippedOld++
+          continue
+        }
+
+        $devSerial = ([string]$row["device_id"]).Trim()
+        $devName = if ($deviceNameLookup.ContainsKey($devSerial)) { $deviceNameLookup[$devSerial] } elseif ($devSerial) { "TimeWatch $devSerial" } else { "IKOLAHA FACTORY" }
+        $verifyMode = if ($row["verify_mode"] -ne [DBNull]::Value) { ([string]$row["verify_mode"]).Trim() } else { "FP" }
+        $rawIoMode = if ($row["io_mode"] -ne [DBNull]::Value) { ([string]$row["io_mode"]).Trim() } else { "" }
+
+        $dirToken = "AUTO"
+        if ($rawIoMode -eq "0" -or $rawIoMode -match "^(?i)IN$") { $dirToken = "IN" }
+        elseif ($rawIoMode -eq "1" -or $rawIoMode -match "^(?i)OUT$") { $dirToken = "OUT" }
+
+        $empName = if ($empMap.ContainsKey($userId)) { $empMap[$userId] } else { $null }
+
+        $obj = [ordered]@{
+          UserID     = $userId
+          PunchTime  = $ioDt.ToString("yyyy-MM-ddTHH:mm:ss") + $tzOffset
+          DeviceID   = $devSerial
+          DeviceName = $devName
+          InOutMode  = $dirToken
+          VerifyMode = $verifyMode
+          RawIoMode  = $rawIoMode
+        }
+        if ($empName) { $obj["Name"] = $empName }
+
+        [void]$punchPayloads.Add([PSCustomObject]$obj)
       }
-      if ($empName) { $obj["Name"] = $empName }
 
-      [void]$punchPayloads.Add([PSCustomObject]$obj)
+      if ($highestUpdateDt -le $script:lastUpdateDt) {
+        $highestUpdateDt = $script:lastUpdateDt.AddMilliseconds(1)
+      }
+
+      $totalSkippedOld += $pageSkippedOld
+
+      if ($punchPayloads.Count -gt 0) {
+        $httpBatchesSent++
+        $resp = Invoke-ErpWebhook -Path "/api/hr/webhook/punch" -PayloadObject $punchPayloads
+        $totalPushed += $punchPayloads.Count
+
+        $script:lastUpdateDt = $highestUpdateDt
+        $cursorState.lastUpdateTime = $script:lastUpdateDt.ToString("yyyy-MM-ddTHH:mm:ss.fff")
+        $cursorState.lastBatchCount = $punchPayloads.Count
+        if (-not $DryRun) {
+          ($cursorState | ConvertTo-Json -Depth 4) | Set-Content -Path $CursorPath -Encoding UTF8
+        }
+        $srvInfo = if ($DryRun) { "dry-run skipped HTTP" } elseif ($resp -and $resp.PSObject.Properties["count"]) { "ERP recorded: $($resp.count)" } else { "HTTP 200 OK" }
+        Write-SyncLog "INFO" "Batch $httpBatchesSent pushed $($punchPayloads.Count) punch(es) ($srvInfo). Cursor -> $($cursorState.lastUpdateTime)"
+      } else {
+        $script:lastUpdateDt = $highestUpdateDt
+        $cursorState.lastUpdateTime = $script:lastUpdateDt.ToString("yyyy-MM-ddTHH:mm:ss.fff")
+        if (-not $DryRun -and ($page % 25 -eq 0 -or $punchTable.Rows.Count -lt $batchSize)) {
+          ($cursorState | ConvertTo-Json -Depth 4) | Set-Content -Path $CursorPath -Encoding UTF8
+        }
+      }
+
+      if ($punchTable.Rows.Count -lt $batchSize) {
+        break
+      }
     }
 
-    if ($highestUpdateDt -le $lastUpdateDt) {
-      $highestUpdateDt = $lastUpdateDt.AddMilliseconds(1)
-    }
-
-    $totalSkippedOld += $pageSkippedOld
-
-    if ($punchPayloads.Count -gt 0) {
-      $httpBatchesSent++
-      $resp = Invoke-ErpWebhook -Path "/api/hr/webhook/punch" -PayloadObject $punchPayloads
-      $totalPushed += $punchPayloads.Count
-
-      $lastUpdateDt = $highestUpdateDt
-      $cursorState.lastUpdateTime = $lastUpdateDt.ToString("yyyy-MM-ddTHH:mm:ss.fff")
-      $cursorState.lastBatchCount = $punchPayloads.Count
+    if ($totalSkippedOld -gt 0) {
       if (-not $DryRun) {
         ($cursorState | ConvertTo-Json -Depth 4) | Set-Content -Path $CursorPath -Encoding UTF8
       }
-      $srvInfo = if ($DryRun) { "dry-run skipped HTTP" } elseif ($resp -and $resp.PSObject.Properties["count"]) { "ERP recorded: $($resp.count)" } else { "HTTP 200 OK" }
-      Write-SyncLog "INFO" "Batch $httpBatchesSent pushed $($punchPayloads.Count) punch(es) ($srvInfo). Cursor -> $($cursorState.lastUpdateTime)"
-    } else {
-      $lastUpdateDt = $highestUpdateDt
-      $cursorState.lastUpdateTime = $lastUpdateDt.ToString("yyyy-MM-ddTHH:mm:ss.fff")
-      if (-not $DryRun -and ($page % 25 -eq 0 -or $punchTable.Rows.Count -lt $batchSize)) {
-        ($cursorState | ConvertTo-Json -Depth 4) | Set-Content -Path $CursorPath -Encoding UTF8
+      Write-SyncLog "INFO" "Fast-skipped $totalSkippedOld historical row(s) older than 30 days. Cursor -> $($cursorState.lastUpdateTime)"
+    }
+
+    if (-not $QuietWhenEmpty -or $totalPushed -gt 0) {
+      if ($totalPushed -eq 0) {
+        Write-SyncLog "INFO" "No new punches since $($cursorState.lastUpdateTime)."
+      } else {
+        Write-SyncLog "INFO" "Sync completed cleanly. Total punches pushed: $totalPushed."
       }
     }
-
-    if ($punchTable.Rows.Count -lt $batchSize) {
-      break
-    }
   }
 
-  if ($totalSkippedOld -gt 0) {
-    if (-not $DryRun) {
-      ($cursorState | ConvertTo-Json -Depth 4) | Set-Content -Path $CursorPath -Encoding UTF8
-    }
-    Write-SyncLog "INFO" "Fast-skipped $totalSkippedOld historical row(s) older than 30 days. Cursor -> $($cursorState.lastUpdateTime)"
-  }
+  Invoke-SqlPunchSyncCycle
 
   if ($shouldSyncUsers -and $devicePayloads.Count -gt 0) {
     try {
@@ -638,10 +820,29 @@ ORDER BY update_time ASC, io_time ASC
     ($cursorState | ConvertTo-Json -Depth 4) | Set-Content -Path $CursorPath -Encoding UTF8
   }
 
-  if ($totalPushed -eq 0) {
-    Write-SyncLog "INFO" "No new punches since $($cursorState.lastUpdateTime)."
-  } else {
-    Write-SyncLog "INFO" "Sync completed cleanly. Total punches pushed: $totalPushed."
+  # 3. Continuous adaptive watch loop (6s idle / 2s burst after command / 20s SQL delta)
+  if ($WatchSeconds -gt 0 -and -not $DryRun) {
+    $watchSw = [System.Diagnostics.Stopwatch]::StartNew()
+    $lastSqlCheckSec = 0
+    $burstUntilSec = if ($initialExecuted -gt 0) { 30 } else { 0 }
+
+    while ($watchSw.Elapsed.TotalSeconds -lt $WatchSeconds) {
+      $sleepSec = if ($watchSw.Elapsed.TotalSeconds -lt $burstUntilSec) { 2 } else { 6 }
+      $remaining = [int][Math]::Floor($WatchSeconds - $watchSw.Elapsed.TotalSeconds)
+      if ($remaining -lt 2) { break }
+      if ($sleepSec -gt $remaining) { $sleepSec = $remaining }
+      Start-Sleep -Seconds $sleepSec
+
+      $cmdCount = Invoke-PendingCommandCycle
+      if ($cmdCount -gt 0) {
+        $burstUntilSec = $watchSw.Elapsed.TotalSeconds + 30
+      }
+
+      if (($watchSw.Elapsed.TotalSeconds - $lastSqlCheckSec) -ge 20) {
+        $lastSqlCheckSec = $watchSw.Elapsed.TotalSeconds
+        Invoke-SqlPunchSyncCycle -QuietWhenEmpty
+      }
+    }
   }
 } catch {
   Write-SyncLog "ERROR" $_.Exception.Message
