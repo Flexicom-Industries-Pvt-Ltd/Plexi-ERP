@@ -330,19 +330,20 @@ export class BiometricCommandService {
 
       if (candidates.length === 0) return [];
 
-      const claimed = [];
-      for (const cmd of candidates) {
-        const updated = await tx.biometricCommand.update({
-          where: { id: cmd.id },
-          data: {
-            status: "PROCESSING",
-            attempts: { increment: 1 },
-          },
-        });
-        claimed.push(updated);
-      }
+      const ids = candidates.map((c) => c.id);
+      await tx.biometricCommand.updateMany({
+        where: { id: { in: ids } },
+        data: {
+          status: "PROCESSING",
+          attempts: { increment: 1 },
+        },
+      });
 
-      return claimed;
+      return candidates.map((cmd) => ({
+        ...cmd,
+        status: "PROCESSING",
+        attempts: (cmd.attempts ?? 0) + 1,
+      }));
     });
   }
 
@@ -535,35 +536,60 @@ export class BiometricCommandService {
 
   /**
    * Batch-syncs enrolled biometric users pushed from ANKUR SQL Server.
+   * Uses a single lookup + bulk createMany + differential updates to avoid N+1 latency.
    */
   static async syncTerminalUsers(
     rawUsers: Array<z.infer<typeof SyncTerminalUserItemSchema>>
   ) {
-    let synced = 0;
+    const dedupMap = new Map<string, z.infer<typeof SyncTerminalUserItemSchema>>();
     for (const u of rawUsers.slice(0, 500)) {
       const parsed = SyncTerminalUserItemSchema.safeParse(u);
       if (!parsed.success) continue;
-      const item = parsed.data;
-      await db.biometricTerminalUser.upsert({
-        where: {
-          userId_deviceSerial: {
-            userId: item.userId,
-            deviceSerial: item.deviceSerial,
-          },
-        },
-        update: {
-          name: item.name,
-          cardNumber: item.cardNumber ?? undefined,
-          accessFrom: item.accessFrom ?? undefined,
-          accessTo: item.accessTo ?? undefined,
-          hasFaceTemplate: item.hasFaceTemplate ?? undefined,
-          ...(item.photoDataUrl ? { photoDataUrl: item.photoDataUrl } : {}),
-          syncStatus: "SYNCED",
-          isDeleted: false,
-          lastError: null,
-          lastSyncedAt: new Date(),
-        },
-        create: {
+      const key = `${parsed.data.userId}\u0000${parsed.data.deviceSerial}`;
+      dedupMap.set(key, parsed.data);
+    }
+
+    const items = Array.from(dedupMap.values());
+    if (items.length === 0) return { synced: 0 };
+
+    const deviceSerials = Array.from(new Set(items.map((i) => i.deviceSerial)));
+    const userIds = Array.from(new Set(items.map((i) => i.userId)));
+
+    const existingRows = await db.biometricTerminalUser.findMany({
+      where: {
+        deviceSerial: { in: deviceSerials },
+        userId: { in: userIds },
+      },
+      select: {
+        id: true,
+        userId: true,
+        deviceSerial: true,
+        name: true,
+        cardNumber: true,
+        accessFrom: true,
+        accessTo: true,
+        hasFaceTemplate: true,
+        photoDataUrl: true,
+        isDeleted: true,
+        syncStatus: true,
+      },
+    });
+
+    const existingMap = new Map(
+      existingRows.map((row) => [`${row.userId}\u0000${row.deviceSerial}`, row])
+    );
+
+    const toCreate: Prisma.BiometricTerminalUserCreateManyInput[] = [];
+    const toUpdate: Array<{
+      id: string;
+      data: Prisma.BiometricTerminalUserUpdateInput;
+    }> = [];
+    const now = new Date();
+
+    for (const item of items) {
+      const existing = existingMap.get(`${item.userId}\u0000${item.deviceSerial}`);
+      if (!existing) {
+        toCreate.push({
           userId: item.userId,
           name: item.name,
           deviceSerial: item.deviceSerial,
@@ -574,11 +600,66 @@ export class BiometricCommandService {
           photoDataUrl: item.photoDataUrl || null,
           syncStatus: "SYNCED",
           isDeleted: false,
-        },
-      });
-      synced++;
+        });
+        continue;
+      }
+
+      const nextCard = item.cardNumber !== undefined ? item.cardNumber : existing.cardNumber;
+      const nextFrom = item.accessFrom !== undefined ? item.accessFrom : existing.accessFrom;
+      const nextTo = item.accessTo !== undefined ? item.accessTo : existing.accessTo;
+      const nextFace =
+        item.hasFaceTemplate !== undefined ? item.hasFaceTemplate : existing.hasFaceTemplate;
+      const nextPhoto = item.photoDataUrl ? item.photoDataUrl : existing.photoDataUrl;
+
+      const changed =
+        existing.name !== item.name ||
+        existing.cardNumber !== nextCard ||
+        existing.accessFrom !== nextFrom ||
+        existing.accessTo !== nextTo ||
+        existing.hasFaceTemplate !== nextFace ||
+        existing.photoDataUrl !== nextPhoto ||
+        existing.isDeleted !== false ||
+        existing.syncStatus !== "SYNCED";
+
+      if (changed) {
+        toUpdate.push({
+          id: existing.id,
+          data: {
+            name: item.name,
+            cardNumber: item.cardNumber ?? undefined,
+            accessFrom: item.accessFrom ?? undefined,
+            accessTo: item.accessTo ?? undefined,
+            hasFaceTemplate: item.hasFaceTemplate ?? undefined,
+            ...(item.photoDataUrl ? { photoDataUrl: item.photoDataUrl } : {}),
+            syncStatus: "SYNCED",
+            isDeleted: false,
+            lastError: null,
+            lastSyncedAt: now,
+          },
+        });
+      }
     }
-    return { synced };
+
+    if (toCreate.length > 0) {
+      await db.biometricTerminalUser.createMany({
+        data: toCreate,
+        skipDuplicates: true,
+      });
+    }
+
+    for (let i = 0; i < toUpdate.length; i += 25) {
+      const chunk = toUpdate.slice(i, i + 25);
+      await Promise.all(
+        chunk.map((u) =>
+          db.biometricTerminalUser.update({
+            where: { id: u.id },
+            data: u.data,
+          })
+        )
+      );
+    }
+
+    return { synced: items.length };
   }
 
   static async listTerminalUsers(filters: {

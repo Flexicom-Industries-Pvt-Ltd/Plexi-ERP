@@ -6,7 +6,8 @@
 [CmdletBinding()]
 param(
   [string]$TaskName = "PlexiERP-TimeWatch-Sync",
-  [int]$IntervalMinutes = 2
+  [int]$IntervalMinutes = 1,
+  [int]$WatchSeconds = 50
 )
 
 $ErrorActionPreference = "Stop"
@@ -24,12 +25,12 @@ if (-not (Test-Path $configFile)) {
   throw "Missing $configFile. Copy ankur-sync.config.example.json to ankur-sync.config.json and set erpBaseUrl, webhookSecret, and SQL password first."
 }
 
-$actionArgs = "-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$scriptFile`""
+$actionArgs = "-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$scriptFile`" -WatchSeconds $WatchSeconds"
 $action = New-ScheduledTaskAction -Execute "powershell.exe" -Argument $actionArgs -WorkingDirectory $ScriptDir
-$trigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes $IntervalMinutes) -RepetitionDuration (New-TimeSpan -Days 3650)
+$trigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddSeconds(15) -RepetitionInterval (New-TimeSpan -Minutes $IntervalMinutes) -RepetitionDuration (New-TimeSpan -Days 3650)
 $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 2) -MultipleInstances IgnoreNew
 
 Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Settings $settings -Force | Out-Null
 
-Write-Output "Scheduled task '$TaskName' registered (every $IntervalMinutes min). Running an initial test sync now..."
+Write-Output "Scheduled task '$TaskName' registered (every $IntervalMinutes min, watch=${WatchSeconds}s). Running an initial test sync now..."
 & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $scriptFile -ForceDevices
