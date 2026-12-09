@@ -30,7 +30,7 @@ function Write-SyncLog {
   param([string]$Level, [string]$Message)
   $ts = (Get-Date).ToString("yyyy-MM-dd HH:mm:ss")
   $line = "[$ts] [$Level] $Message"
-  Write-Output $line
+  Write-Host $line
   try {
     if (Test-Path $LogPath) {
       $len = (Get-Item $LogPath).Length
@@ -178,7 +178,7 @@ try {
 
     if ($DryRun) {
       Write-SyncLog "DRYRUN" "Would POST $($jsonBody.Length) bytes to $url"
-      return @{ ok = $true }
+      return [PSCustomObject]@{ dryRun = $true; count = 0 }
     }
 
     $headers["Content-Type"] = "application/json; charset=utf-8"
@@ -311,7 +311,8 @@ FROM dbo.tbl_fkdevice_status WITH (NOLOCK)
   if ($shouldSyncDevices -and $devicePayloads.Count -gt 0) {
     $devResp = Invoke-ErpWebhook -Path "/api/hr/devices" -PayloadObject $devicePayloads
     $cursorState.lastDeviceSyncUtc = (Get-Date).ToUniversalTime().ToString("o")
-    Write-SyncLog "INFO" "Synced $($devicePayloads.Count) biometric device(s) to ERP."
+    $devSrvInfo = if ($DryRun) { "dry-run skipped HTTP" } elseif ($devResp -and $devResp.PSObject.Properties["count"]) { "ERP recorded: $($devResp.count)" } else { "HTTP 200 OK" }
+    Write-SyncLog "INFO" "Synced $($devicePayloads.Count) biometric device(s) to ERP ($devSrvInfo)."
   }
 
   # Helper: dynamically resolve Employee Name map only when there are new punches
@@ -570,7 +571,8 @@ ORDER BY update_time ASC, io_time ASC
       if (-not $DryRun) {
         ($cursorState | ConvertTo-Json -Depth 4) | Set-Content -Path $CursorPath -Encoding UTF8
       }
-      Write-SyncLog "INFO" "Batch $b pushed $($punchPayloads.Count) punch(es). Cursor -> $($cursorState.lastUpdateTime)"
+      $srvInfo = if ($DryRun) { "dry-run skipped HTTP" } elseif ($resp -and $resp.PSObject.Properties["count"]) { "ERP recorded: $($resp.count)" } else { "HTTP 200 OK" }
+      Write-SyncLog "INFO" "Batch $b pushed $($punchPayloads.Count) punch(es) ($srvInfo). Cursor -> $($cursorState.lastUpdateTime)"
     }
 
     if ($punchTable.Rows.Count -lt $batchSize) {
