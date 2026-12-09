@@ -5,7 +5,7 @@ import { apiSuccess, apiError } from "@/lib/api-response";
 import { Module, PunchDirection, PunchSource } from "@/generated/prisma";
 import { AttendanceProcessor } from "@/lib/hr/attendance-processor";
 import { normalizePunchDirection, parseTimeWatchTimestamp } from "@/lib/hr/timewatch-client";
-import { getIstDateKey } from "@/lib/hr/ist-time";
+import { getIstDateKey, getIstTimeParts } from "@/lib/hr/ist-time";
 import { verifyBiometricWebhookRequest } from "@/lib/hr/webhook-auth";
 
 export const dynamic = "force-dynamic";
@@ -129,7 +129,11 @@ export async function POST(request: NextRequest) {
         if (ms < minMs) minMs = ms;
         if (ms > maxMs) maxMs = ms;
         codeSet.add(item.code);
-        affectedDates.add(getIstDateKey(item.punchTime));
+        const istParts = getIstTimeParts(item.punchTime);
+        affectedDates.add(istParts.dateKey);
+        if (istParts.hours < 12) {
+          affectedDates.add(getIstDateKey(new Date(item.punchTime.getTime() - 24 * 60 * 60 * 1000)));
+        }
       }
 
       insertedCount = await db.$transaction(
