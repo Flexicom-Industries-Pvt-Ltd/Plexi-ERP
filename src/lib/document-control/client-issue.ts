@@ -19,6 +19,8 @@ export interface IssuedDocumentResult {
   status: "ISSUED" | "RETRACTED";
   issuedAt: string;
   issuedByName?: string | null;
+  authCode?: string | null;
+  verifySig?: string | null;
   isFallback?: boolean;
 }
 
@@ -89,6 +91,8 @@ export async function issueControlledDocumentRecord(
       status: data.status === "RETRACTED" ? "RETRACTED" : "ISSUED",
       issuedAt: data.issuedAt || new Date().toISOString(),
       issuedByName: data.issuedByName || null,
+      authCode: data.authCode || null,
+      verifySig: data.verifySig || null,
       isFallback: false,
     };
   } catch (err) {
@@ -212,6 +216,9 @@ export async function issueAndPrintDocument(options: {
     status: issued.status,
     issuedAt: issued.issuedAt,
     issuedByName: issued.issuedByName,
+    authCode: issued.authCode,
+    verifySig: issued.verifySig,
+    isOfflineDraft: issued.isFallback,
     origin: typeof window !== "undefined" ? window.location.origin : "",
   };
 
