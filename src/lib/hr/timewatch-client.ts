@@ -3,6 +3,9 @@ import {
   TimeWatchPunchResponse,
   TimeWatchDeviceRecord,
   TimeWatchDeviceResponse,
+  TimeWatchUserRecord,
+  TimeWatchCommandRecord,
+  TimeWatchApiResponse,
   NormalizedPunch,
 } from "./timewatch-types";
 import { makeIstDate } from "./ist-time";
@@ -233,6 +236,175 @@ export class TimeWatchClient {
       ],
       isMock: true,
     };
+  }
+
+  /**
+   * Shared POST helper for TimeWatch iDMS command/query endpoints.
+   */
+  private async postJson<T>(
+    action: string,
+    payload: Record<string, unknown>,
+    timeoutMs = 5000
+  ): Promise<{ ok: boolean; success: boolean; message: string; data: T | null; reachable: boolean }> {
+    const endpoint = `${this.baseUrl}/${action}`;
+    try {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+      const res = await fetch(endpoint, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Api-Key": this.apiKey,
+        },
+        body: JSON.stringify(payload),
+        signal: controller.signal,
+      });
+      clearTimeout(timeoutId);
+
+      const json = (await res.json().catch(() => null)) as TimeWatchApiResponse<T> | null;
+      return {
+        ok: res.ok && Boolean(json?.Success),
+        success: Boolean(json?.Success),
+        message: json?.Message || (res.ok ? "Success" : `HTTP ${res.status}`),
+        data: (json?.Data ?? null) as T | null,
+        reachable: true,
+      };
+    } catch (err: any) {
+      return {
+        ok: false,
+        success: false,
+        message: err?.message || "TimeWatch server unreachable",
+        data: null,
+        reachable: false,
+      };
+    }
+  }
+
+  /**
+   * Fetch User Details (GetUserDetails) - at least one of UserID or DeviceID is required.
+   */
+  async getUserDetails(params: { userId?: string; deviceId?: string }) {
+    return this.postJson<TimeWatchUserRecord[]>("GetUserDetails", {
+      UserID: params.userId?.trim() || "",
+      DeviceID: params.deviceId?.trim() || "",
+    });
+  }
+
+  /**
+   * Enroll or update a user on a device (AddUser).
+   */
+  async addUser(params: {
+    userId: string;
+    name: string;
+    deviceId: string;
+    accesstimeFrom?: string;
+    accesstimeTo?: string;
+    card?: string;
+    faceTemplate?: string;
+  }) {
+    return this.postJson("AddUser", {
+      UserID: params.userId.trim(),
+      Name: params.name.trim(),
+      DeviceID: params.deviceId.trim(),
+      ...(params.accesstimeFrom ? { AccesstimeFrom: params.accesstimeFrom } : {}),
+      ...(params.accesstimeTo ? { AccesstimeTo: params.accesstimeTo } : {}),
+      ...(params.card ? { Card: params.card.trim() } : {}),
+      ...(params.faceTemplate ? { FaceTemplate: params.faceTemplate } : {}),
+    });
+  }
+
+  /**
+   * Remove a user from a device (DeleteUser).
+   */
+  async deleteUser(params: { userId: string; deviceId: string }) {
+    return this.postJson("DeleteUser", {
+      UserID: params.userId.trim(),
+      DeviceID: params.deviceId.trim(),
+    });
+  }
+
+  /**
+   * Fetch face image of a user from a device (GetUserImage).
+   */
+  async getUserImage(params: { deviceId: string; userId: string }) {
+    const qs = new URLSearchParams({
+      DeviceID: params.deviceId.trim(),
+      UserID: params.userId.trim(),
+    }).toString();
+    const endpoint = `${this.baseUrl}/GetUserImage?${qs}`;
+
+    try {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 5000);
+      const res = await fetch(endpoint, {
+        method: "GET",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Api-Key": this.apiKey,
+        },
+        signal: controller.signal,
+      });
+      clearTimeout(timeoutId);
+
+      const contentType = res.headers.get("content-type") || "";
+      if (res.ok && contentType.startsWith("image/")) {
+        const buf = Buffer.from(await res.arrayBuffer());
+        return {
+          ok: true,
+          success: true,
+          message: "Image fetched successfully",
+          data: { imageDataUrl: `data:${contentType};base64,${buf.toString("base64")}` },
+          reachable: true,
+        };
+      }
+
+      const json = (await res.json().catch(() => null)) as TimeWatchApiResponse<unknown> | null;
+      return {
+        ok: res.ok && Boolean(json?.Success),
+        success: Boolean(json?.Success),
+        message: json?.Message || (res.ok ? "Fetched" : `HTTP ${res.status}`),
+        data: json?.Data ?? null,
+        reachable: true,
+      };
+    } catch (err: any) {
+      return {
+        ok: false,
+        success: false,
+        message: err?.message || "TimeWatch server unreachable",
+        data: null,
+        reachable: false,
+      };
+    }
+  }
+
+  /**
+   * Sync server time to one or more devices (SyncTime).
+   */
+  async syncTime(deviceList: string[]) {
+    return this.postJson("SyncTime", {
+      DeviceList: deviceList.map((d) => d.trim()).filter(Boolean),
+    });
+  }
+
+  /**
+   * Trigger historical log pull from devices into iDMS (PullLogs).
+   */
+  async pullLogs(params: { deviceList: string[]; fromDate: string; toDate: string }) {
+    return this.postJson("PullLogs", {
+      DeviceList: params.deviceList.map((d) => d.trim()).filter(Boolean),
+      FromDate: params.fromDate.trim(),
+      ToDate: params.toDate.trim(),
+    });
+  }
+
+  /**
+   * Inspect pending or executed device commands in iDMS (GetCommands).
+   */
+  async getCommands(params: { executed: "True" | "False"; transferToDevice?: string }) {
+    return this.postJson<TimeWatchCommandRecord[]>("GetCommands", {
+      Executed: params.executed,
+      ...(params.transferToDevice ? { TransferToDevice: params.transferToDevice.trim() } : {}),
+    });
   }
 
   /**
