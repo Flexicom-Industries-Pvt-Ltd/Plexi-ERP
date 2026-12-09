@@ -3,8 +3,8 @@ import { SidebarProvider } from "@/components/ui/sidebar";
 import { BreadcrumbProvider } from "@/components/layout/breadcrumb-context";
 import { AppSidebar } from "@/components/layout/AppSidebar";
 import { AppHeader } from "@/components/layout/AppHeader";
+import { DashboardMain } from "@/components/layout/DashboardMain";
 import { getAuthenticatedUserWithRole } from "@/lib/permissions";
-import { isSuperAdminRole } from "@/lib/api-auth";
 import { redirect } from "next/navigation";
 
 export default async function DashboardLayout({
@@ -30,11 +30,7 @@ export default async function DashboardLayout({
         <AppSidebar user={user} allowedModules={allowedModules} />
         <div className="flex flex-1 flex-col min-w-0 max-w-full overflow-hidden bg-background">
           <AppHeader />
-          <main className="flex-1 min-w-0 max-w-full overflow-y-auto overflow-x-hidden p-3 pb-6 md:p-6 md:pb-6 bg-secondary/30">
-            <div className="mx-auto max-w-7xl w-full min-w-0 h-full">
-              {children}
-            </div>
-          </main>
+          <DashboardMain>{children}</DashboardMain>
         </div>
       </BreadcrumbProvider>
     </SidebarProvider>
