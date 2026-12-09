@@ -6,7 +6,7 @@
 #>
 [CmdletBinding()]
 param(
-  [string]$ConfigPath = (Join-Path $PSScriptRoot "ankur-sync.config.json"),
+  [string]$ConfigPath = "",
   [int]$BackfillHours = 0,
   [switch]$ForceDevices,
   [switch]$ForceUsers,
@@ -19,8 +19,12 @@ $ErrorActionPreference = "Stop"
 # Enforce TLS 1.2+ for outbound HTTPS calls on Windows PowerShell 5.1
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-$LogPath = Join-Path $PSScriptRoot "ankur-sync.log"
-$CursorPath = Join-Path $PSScriptRoot "sync-cursor.json"
+$ScriptDir = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyInvocation.MyCommand.Path }
+if (-not $ScriptDir) { $ScriptDir = (Get-Location).Path }
+if (-not $ConfigPath) { $ConfigPath = Join-Path $ScriptDir "ankur-sync.config.json" }
+
+$LogPath = Join-Path $ScriptDir "ankur-sync.log"
+$CursorPath = Join-Path $ScriptDir "sync-cursor.json"
 
 function Write-SyncLog {
   param([string]$Level, [string]$Message)
