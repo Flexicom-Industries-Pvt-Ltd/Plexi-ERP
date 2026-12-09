@@ -467,7 +467,8 @@ export class BiometricCommandService {
         ) {
           const payloadObj = ack.resultPayload as Record<string, unknown>;
           const photoDataUrl =
-            typeof payloadObj.imageDataUrl === "string"
+            typeof payloadObj.imageDataUrl === "string" &&
+            payloadObj.imageDataUrl.startsWith("data:image/")
               ? payloadObj.imageDataUrl.slice(0, 500_000)
               : null;
           if (photoDataUrl) {
