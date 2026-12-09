@@ -3062,6 +3062,8 @@ model IssuedDocument {
   sourceUrl       String?
   summarySnapshot Json?
   documentHtmlGz  Bytes?
+  contentHash     String?
+  authCode        String?
   issuedById      String?
   issuedByName    String?
   issuedByIp      String?
