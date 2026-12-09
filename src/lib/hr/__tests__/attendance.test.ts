@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { normalizePunchDirection, parseTimeWatchTimestamp } from "../timewatch-client";
+import { computeEmployeeDailySummary } from "../attendance-processor";
 import { getIstDateKey, getIstDayBounds, getIstTimeParts } from "../ist-time";
 import {
   generateDailyAttendanceExcel,
@@ -184,6 +185,61 @@ describe("TimeWatch & Attendance Unit Tests", () => {
       expect(normalizePunchDirection("O")).toBe("OUT");
       expect(normalizePunchDirection("out")).toBe("OUT");
       expect(normalizePunchDirection("unknown")).toBe("AUTO");
+    });
+  });
+
+  describe("Cross-Midnight Night Shift Pairing", () => {
+    const shifts = [
+      { id: "day", name: "DAY", startTime: "08:00", endTime: "20:00", gracePeriodMinutes: 15, halfDayHours: 4, fullDayHours: 8, isNightShift: false },
+      { id: "night", name: "NIGHT", startTime: "20:00", endTime: "08:00", gracePeriodMinutes: 15, halfDayHours: 4, fullDayHours: 8, isNightShift: true },
+    ];
+
+    it("pairs evening IN with next-morning OUT into a single Night Shift record and excludes duplicate morning entry on next day", () => {
+      const punches = [
+        { employeeCode: "900", employeeName: "Night Op", punchTime: parseTimeWatchTimestamp("2026-12-08T19:55:00") },
+        { employeeCode: "900", employeeName: "Night Op", punchTime: parseTimeWatchTimestamp("2026-12-09T08:05:00") },
+      ];
+
+      const dec8 = computeEmployeeDailySummary({
+        targetDateKey: "2026-12-08",
+        punches,
+        shifts,
+        meta: { name: "Night Op", department: "LOOM" },
+      });
+
+      expect(dec8).not.toBeNull();
+      expect(dec8!.shiftName).toBe("NIGHT");
+      expect(dec8!.workHours).toBe(12.17);
+      expect(dec8!.overtimeHours).toBe(4.17);
+      expect(dec8!.status).toBe("PRESENT");
+      expect(dec8!.isLate).toBe(false);
+
+      // Next morning 08:05 OUT punch must NOT create a bogus Dec 9 shift
+      const dec9 = computeEmployeeDailySummary({
+        targetDateKey: "2026-12-09",
+        punches,
+        shifts,
+        meta: { name: "Night Op", department: "LOOM" },
+      });
+      expect(dec9).toBeNull();
+    });
+
+    it("marks late night arrival properly while keeping day-shift punches independent", () => {
+      const punches = [
+        { employeeCode: "901", employeeName: "Late Night", punchTime: parseTimeWatchTimestamp("2026-12-08T20:25:00") },
+        { employeeCode: "901", employeeName: "Late Night", punchTime: parseTimeWatchTimestamp("2026-12-09T07:55:00") },
+      ];
+
+      const dec8 = computeEmployeeDailySummary({
+        targetDateKey: "2026-12-08",
+        punches,
+        shifts,
+      });
+
+      expect(dec8!.shiftName).toBe("NIGHT");
+      expect(dec8!.isLate).toBe(true);
+      expect(dec8!.status).toBe("LATE");
+      expect(dec8!.workHours).toBe(11.5);
     });
   });
 });
