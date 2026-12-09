@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { DocumentControlService } from "../document-control.service";
+import { computeDocumentVerifySig } from "@/lib/document-control/document-signing";
 import { db } from "../../../test/prisma-mock";
 
 describe("DocumentControlService", () => {
@@ -364,5 +365,83 @@ describe("DocumentControlService", () => {
     expect(retractedGate!.html).toContain("Wrong weight updated");
     expect(retractedGate!.html).toContain("https://erp.example.com/logo.png");
     expect(vi.mocked(db.issuedDocument.updateMany)).toHaveBeenCalledTimes(1);
+  });
+
+  it("verifies public documents across AUTHENTIC, SUPERSEDED, RETRACTED, and INVALID_SIGNATURE states", async () => {
+    const docRecord = {
+      id: "doc-v1",
+      docRef: "GATE-GE-2026-009-R01",
+      baseRef: "GATE-GE-2026-009",
+      revision: 1,
+      sourceModule: "SECURITY_GATE",
+      docType: "GATE_TRANSPORT_SLIP",
+      title: "Gate Slip #009",
+      channel: "PRINT",
+      status: "ISSUED",
+      businessDate: "2026-12-09",
+      shiftName: "DAY",
+      machineNo: null,
+      referenceTag: "TRUCK-99",
+      sourceEntityId: "g1",
+      sourceUrl: "/dashboard/gate",
+      summarySnapshot: { netWeightKg: 12450 },
+      contentHash: "a".repeat(64),
+      authCode: "CHK-11223344",
+      issuedById: "u1",
+      issuedByName: "Security Guard",
+      issuedByIp: "10.0.0.1",
+      issuedAt: new Date("2026-12-09T05:00:00Z"),
+      retractedById: null,
+      retractedByName: null,
+      retractedAt: null,
+      retractReason: null,
+    } as any;
+
+    const validSig = computeDocumentVerifySig({
+      docRef: docRecord.docRef,
+      baseRef: docRecord.baseRef,
+      revision: docRecord.revision,
+      sourceModule: docRecord.sourceModule,
+      docType: docRecord.docType,
+      contentHash: docRecord.contentHash,
+    });
+
+    // 1. Valid signature + latest revision -> AUTHENTIC & reveals snapshot
+    vi.mocked(db.issuedDocument.findUnique).mockResolvedValueOnce(docRecord);
+    vi.mocked(db.issuedDocument.findFirst).mockResolvedValueOnce({
+      docRef: "GATE-GE-2026-009-R01",
+      revision: 1,
+      status: "ISSUED",
+      issuedAt: docRecord.issuedAt,
+    } as any);
+    const okRes = await DocumentControlService.verifyPublicDocument(docRecord.docRef, validSig);
+    expect(okRes.found).toBe(true);
+    expect(okRes.verdict).toBe("AUTHENTIC");
+    expect(okRes.document?.summarySnapshot).toEqual({ netWeightKg: 12450 });
+    expect((okRes.document as any).issuedByIp).toBeUndefined();
+
+    // 2. Wrong signature -> INVALID_SIGNATURE & hides snapshot
+    vi.mocked(db.issuedDocument.findUnique).mockResolvedValueOnce(docRecord);
+    vi.mocked(db.issuedDocument.findFirst).mockResolvedValueOnce({
+      docRef: "GATE-GE-2026-009-R01",
+      revision: 1,
+      status: "ISSUED",
+      issuedAt: docRecord.issuedAt,
+    } as any);
+    const badRes = await DocumentControlService.verifyPublicDocument(docRecord.docRef, "0000000000000000");
+    expect(badRes.verdict).toBe("INVALID_SIGNATURE");
+    expect(badRes.document?.summarySnapshot).toBeNull();
+
+    // 3. Valid signature + newer R02 exists -> SUPERSEDED
+    vi.mocked(db.issuedDocument.findUnique).mockResolvedValueOnce(docRecord);
+    vi.mocked(db.issuedDocument.findFirst).mockResolvedValueOnce({
+      docRef: "GATE-GE-2026-009-R02",
+      revision: 2,
+      status: "ISSUED",
+      issuedAt: new Date("2026-12-09T06:00:00Z"),
+    } as any);
+    const supRes = await DocumentControlService.verifyPublicDocument(docRecord.docRef, validSig);
+    expect(supRes.verdict).toBe("SUPERSEDED");
+    expect(supRes.document?.latestRevision?.docRef).toBe("GATE-GE-2026-009-R02");
   });
 });

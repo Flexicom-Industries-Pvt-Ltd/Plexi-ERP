@@ -8,6 +8,12 @@ import {
   sanitizeBaseRef,
   sanitizeSummarySnapshot,
 } from "@/lib/document-control/document-registry";
+import {
+  computeDocumentAuthCode,
+  computeDocumentContentHash,
+  computeDocumentVerifySig,
+  verifyDocumentSignature,
+} from "@/lib/document-control/document-signing";
 import { stampControlledPrintHtml } from "@/lib/document-control/html-stamp";
 import { generateControlledVerificationHtml } from "@/lib/document-control/controlled-slip";
 import { reconstructLegacyDocumentHtml } from "@/lib/document-control/legacy-reconstruct";
@@ -31,6 +37,8 @@ const ISSUED_DOCUMENT_PUBLIC_SELECT = {
   sourceEntityId: true,
   sourceUrl: true,
   summarySnapshot: true,
+  contentHash: true,
+  authCode: true,
   issuedById: true,
   issuedByName: true,
   issuedByIp: true,
@@ -93,6 +101,14 @@ export class DocumentControlService {
     const cleanBaseRef = sanitizeBaseRef(input.baseRef);
     const channel = input.channel === "WHATSAPP_PDF" ? "WHATSAPP_PDF" : "PRINT";
     const boundedSnapshot = sanitizeSummarySnapshot(input.summarySnapshot);
+    const contentHash = computeDocumentContentHash({
+      baseRef: cleanBaseRef,
+      sourceModule: input.sourceModule,
+      docType: input.docType,
+      title: input.title,
+      summarySnapshot: boundedSnapshot,
+      documentHtml: input.documentHtml,
+    });
 
     let compressedHtml: Uint8Array<ArrayBuffer> | null = null;
     if (typeof input.documentHtml === "string" && input.documentHtml.trim().length > 0) {
@@ -123,6 +139,7 @@ export class DocumentControlService {
         });
         const nextRevision = (agg._max.revision ?? 0) + 1;
         const docRef = formatRevisionedDocRef(cleanBaseRef, nextRevision);
+        const authCode = computeDocumentAuthCode(docRef, contentHash);
 
         return tx.issuedDocument.create({
           data: {
@@ -141,6 +158,8 @@ export class DocumentControlService {
             sourceEntityId: input.sourceEntityId?.trim() || null,
             sourceUrl: input.sourceUrl?.trim().slice(0, 300) || null,
             summarySnapshot: boundedSnapshot ?? Prisma.JsonNull,
+            contentHash,
+            authCode,
             ...(compressedHtml ? { documentHtmlGz: compressedHtml } : {}),
             issuedById: input.issuedById || context.userId || null,
             issuedByName: input.issuedByName?.trim() || null,
@@ -150,6 +169,15 @@ export class DocumentControlService {
         });
       }
     );
+
+    const verifySig = computeDocumentVerifySig({
+      docRef: created.docRef,
+      baseRef: created.baseRef,
+      revision: created.revision,
+      sourceModule: created.sourceModule,
+      docType: created.docType,
+      contentHash: created.contentHash,
+    });
 
     void logEvent({
       userId: created.issuedById ?? undefined,
@@ -163,10 +191,14 @@ export class DocumentControlService {
         sourceModule: created.sourceModule,
         docType: created.docType,
         referenceTag: created.referenceTag,
+        authCode: created.authCode,
       },
     });
 
-    return created;
+    return {
+      ...created,
+      verifySig,
+    };
   }
 
   /**
@@ -330,7 +362,24 @@ export class DocumentControlService {
       },
     });
 
-    return { document: doc, revisions };
+    const verifySig = computeDocumentVerifySig({
+      docRef: doc.docRef,
+      baseRef: doc.baseRef,
+      revision: doc.revision,
+      sourceModule: doc.sourceModule,
+      docType: doc.docType,
+      contentHash: doc.contentHash,
+    });
+    const authCode = doc.authCode || computeDocumentAuthCode(doc.docRef, doc.contentHash);
+
+    return {
+      document: {
+        ...doc,
+        authCode,
+        verifySig,
+      },
+      revisions,
+    };
   }
 
   /**
@@ -442,6 +491,16 @@ export class DocumentControlService {
       }
     }
 
+    const verifySig = computeDocumentVerifySig({
+      docRef: doc.docRef,
+      baseRef: doc.baseRef,
+      revision: doc.revision,
+      sourceModule: doc.sourceModule,
+      docType: doc.docType,
+      contentHash: doc.contentHash,
+    });
+    const authCode = doc.authCode || computeDocumentAuthCode(doc.docRef, doc.contentHash);
+
     if (rawHtml) {
       html = stampControlledPrintHtml(rawHtml, {
         docRef: doc.docRef,
@@ -454,6 +513,8 @@ export class DocumentControlService {
         retractedByName: doc.retractedByName,
         retractReason: doc.retractReason,
         isReprint: true,
+        authCode,
+        verifySig,
         origin: options.origin,
       });
     } else {
@@ -480,6 +541,8 @@ export class DocumentControlService {
         retractedByName: doc.retractedByName,
         retractedAt: doc.retractedAt,
         retractReason: doc.retractReason,
+        authCode,
+        verifySig,
       });
     }
 
@@ -500,6 +563,147 @@ export class DocumentControlService {
       status: doc.status,
       isFallbackVerification,
       html,
+    };
+  }
+
+  /**
+   * Public zero-login document authenticity check used when external parties scan the QR code.
+   * Requires a matching HMAC signature to expose snapshot metrics; checks retracted & superseded revisions.
+   */
+  static async verifyPublicDocument(
+    rawRef: string,
+    rawSig?: string | null,
+    scanContext: { ip?: string | null; userAgent?: string | null; authCodeInput?: string | null } = {}
+  ) {
+    const cleanRef = rawRef.trim().toUpperCase();
+    if (!cleanRef) {
+      return {
+        found: false,
+        verdict: "NOT_FOUND" as const,
+        signatureValid: false,
+      };
+    }
+
+    let doc = await db.issuedDocument.findUnique({
+      where: { docRef: cleanRef },
+      select: ISSUED_DOCUMENT_PUBLIC_SELECT,
+    });
+
+    if (!doc) {
+      doc = await db.issuedDocument.findFirst({
+        where: { baseRef: cleanRef },
+        orderBy: { revision: "desc" },
+        select: ISSUED_DOCUMENT_PUBLIC_SELECT,
+      });
+    }
+
+    if (!doc) {
+      void logEvent({
+        module: "DOCUMENT_CONTROL",
+        severity: "WARN",
+        action: "DOCUMENT_VERIFY_SCAN",
+        payload: {
+          docRef: cleanRef,
+          verdict: "NOT_FOUND",
+          ip: scanContext.ip || null,
+          userAgent: scanContext.userAgent || null,
+        },
+      });
+      return {
+        found: false,
+        verdict: "NOT_FOUND" as const,
+        signatureValid: false,
+      };
+    }
+
+    const expectedAuthCode = doc.authCode || computeDocumentAuthCode(doc.docRef, doc.contentHash);
+    const sigMatch = verifyDocumentSignature(
+      {
+        docRef: doc.docRef,
+        baseRef: doc.baseRef,
+        revision: doc.revision,
+        sourceModule: doc.sourceModule,
+        docType: doc.docType,
+        contentHash: doc.contentHash,
+      },
+      rawSig
+    );
+    const authCodeMatch =
+      Boolean(scanContext.authCodeInput?.trim()) &&
+      scanContext.authCodeInput!.trim().toUpperCase() === expectedAuthCode.toUpperCase();
+    const signatureValid = sigMatch || authCodeMatch;
+
+    const latestRevRow = await db.issuedDocument.findFirst({
+      where: { baseRef: doc.baseRef },
+      orderBy: { revision: "desc" },
+      select: {
+        docRef: true,
+        revision: true,
+        status: true,
+        issuedAt: true,
+      },
+    });
+
+    const isSuperseded = Boolean(latestRevRow && latestRevRow.revision > doc.revision);
+    let verdict: "AUTHENTIC" | "SUPERSEDED" | "RETRACTED" | "INVALID_SIGNATURE";
+    if (!signatureValid) {
+      verdict = "INVALID_SIGNATURE";
+    } else if (doc.status === "RETRACTED") {
+      verdict = "RETRACTED";
+    } else if (isSuperseded) {
+      verdict = "SUPERSEDED";
+    } else {
+      verdict = "AUTHENTIC";
+    }
+
+    void logEvent({
+      module: "DOCUMENT_CONTROL",
+      severity: verdict === "AUTHENTIC" ? "INFO" : "WARN",
+      action: "DOCUMENT_VERIFY_SCAN",
+      payload: {
+        docRef: doc.docRef,
+        verdict,
+        signatureValid,
+        ip: scanContext.ip || null,
+        userAgent: scanContext.userAgent || null,
+      },
+    });
+
+    return {
+      found: true,
+      verdict,
+      signatureValid,
+      hasProvidedToken: Boolean(rawSig?.trim() || scanContext.authCodeInput?.trim()),
+      document: {
+        docRef: doc.docRef,
+        baseRef: doc.baseRef,
+        revision: doc.revision,
+        sourceModule: doc.sourceModule,
+        docType: doc.docType,
+        title: doc.title,
+        channel: doc.channel,
+        status: doc.status,
+        businessDate: doc.businessDate,
+        shiftName: doc.shiftName,
+        machineNo: doc.machineNo,
+        referenceTag: doc.referenceTag,
+        issuedByName: doc.issuedByName,
+        issuedAt: doc.issuedAt,
+        retractedByName: doc.retractedByName,
+        retractedAt: doc.retractedAt,
+        retractReason: doc.retractReason,
+        authCode: signatureValid ? expectedAuthCode : null,
+        contentHashPrefix: doc.contentHash ? doc.contentHash.slice(0, 12).toUpperCase() : null,
+        summarySnapshot: signatureValid ? doc.summarySnapshot : null,
+        latestRevision: latestRevRow
+          ? {
+              docRef: latestRevRow.docRef,
+              revision: latestRevRow.revision,
+              status: latestRevRow.status,
+              issuedAt: latestRevRow.issuedAt,
+            }
+          : null,
+      },
     };
   }
 }

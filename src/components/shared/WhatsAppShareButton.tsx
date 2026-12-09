@@ -66,6 +66,9 @@ export function WhatsAppShareButton({
           status: issued.status,
           issuedAt: issued.issuedAt,
           issuedByName: issued.issuedByName,
+          authCode: issued.authCode,
+          verifySig: issued.verifySig,
+          isOfflineDraft: issued.isFallback,
           origin: typeof window !== "undefined" ? window.location.origin : "",
         };
         resolvedGetHtml = () => stampControlledPrintHtml(rawHtml, stampMeta);
