@@ -2,9 +2,12 @@
   "sqlConnectionString": "Server=ANKUR\\SQLEXPRESS;Database=iDMS_TW;User ID=sa;Password=CHANGE_ME_SQL_PASSWORD;TrustServerCertificate=True;",
   "erpBaseUrl": "https://your-erp-domain.com",
   "webhookSecret": "CHANGE_ME_MATCHING_TIMEWATCH_WEBHOOK_SECRET_OR_API_KEY",
+  "localTimewatchApiUrl": "http://192.168.0.124:9002/TimeWatchAPI",
+  "timewatchApiKey": "T!meW@tch#123@",
   "batchSize": 200,
   "initialLookbackHours": 48,
   "deviceHeartbeatMinutes": 5,
+  "userSyncMinutes": 30,
   "istOffset": "+05:30",
   "deviceNameMap": {
     "C2638898031F3429": "Device 1 - Gate",
