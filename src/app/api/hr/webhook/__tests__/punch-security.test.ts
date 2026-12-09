@@ -8,9 +8,9 @@ import { getIstDateKey } from "@/lib/hr/ist-time";
 vi.mock("@/lib/db", () => ({
   db: {
     biometricDevice: { findUnique: vi.fn() },
-    attendancePunch: { findFirst: vi.fn(), create: vi.fn() },
+    attendancePunch: { findMany: vi.fn(), createMany: vi.fn() },
     $transaction: vi.fn((cb) => cb({
-      attendancePunch: { findFirst: vi.fn(), create: vi.fn() },
+      attendancePunch: { findMany: vi.fn(), createMany: vi.fn() },
     })),
   },
 }));
@@ -102,12 +102,12 @@ describe("Biometric Webhook Security & Fail-Closed Validation (ERP-021)", () => 
       name: "IKOLAHA GATE 1",
     } as any);
 
-    const txCreateMock = vi.fn().mockResolvedValue({ id: "punch-created-1" });
+    const txCreateManyMock = vi.fn().mockResolvedValue({ count: 2 });
     vi.mocked(db.$transaction).mockImplementationOnce(async (cb: any) =>
       cb({
         attendancePunch: {
-          findFirst: vi.fn().mockResolvedValue(null),
-          create: txCreateMock,
+          findMany: vi.fn().mockResolvedValue([]),
+          createMany: txCreateManyMock,
         },
       })
     );
@@ -144,26 +144,58 @@ describe("Biometric Webhook Security & Fail-Closed Validation (ERP-021)", () => 
     expect(db.biometricDevice.findUnique).toHaveBeenCalledTimes(1);
 
     // Direction "I" -> "IN", "O" -> "OUT", and IST calendar date preserved
-    expect(txCreateMock).toHaveBeenNthCalledWith(
-      1,
-      expect.objectContaining({
-        data: expect.objectContaining({
+    expect(txCreateManyMock).toHaveBeenCalledWith({
+      data: [
+        expect.objectContaining({
           employeeCode: "1024",
           employeeName: "Ramesh Kumar",
           direction: "IN",
           deviceId: "dev-1",
         }),
-      })
-    );
-    expect(txCreateMock).toHaveBeenNthCalledWith(
-      2,
-      expect.objectContaining({
-        data: expect.objectContaining({
+        expect.objectContaining({
           employeeCode: "1024",
           direction: "OUT",
         }),
+      ],
+    });
+    expect(AttendanceProcessor.processDate).toHaveBeenCalledWith(istDate);
+  });
+
+  it("deduplicates punches within +-45 seconds inside the same batch and against existing records", async () => {
+    const baseMs = Date.now() - 2 * 60 * 60 * 1000;
+    const t1 = new Date(baseMs).toISOString();
+    const t2WithinWindow = new Date(baseMs + 20_000).toISOString();
+    const t3OutsideWindow = new Date(baseMs + 120_000).toISOString();
+
+    vi.mocked(db.biometricDevice.findUnique).mockResolvedValue(null);
+    const txCreateManyMock = vi.fn().mockResolvedValue({ count: 1 });
+    vi.mocked(db.$transaction).mockImplementationOnce(async (cb: any) =>
+      cb({
+        attendancePunch: {
+          findMany: vi.fn().mockResolvedValue([
+            { employeeCode: "1024", punchTime: new Date(baseMs) },
+          ]),
+          createMany: txCreateManyMock,
+        },
       })
     );
-    expect(AttendanceProcessor.processDate).toHaveBeenCalledWith(istDate);
+
+    const req = new NextRequest("http://localhost:3000/api/hr/webhook/punch", {
+      method: "POST",
+      headers: { "x-webhook-secret": "test-secret-key-123" },
+      body: JSON.stringify([
+        { UserID: "1024", PunchTime: t1 },
+        { UserID: "1024", PunchTime: t2WithinWindow },
+        { UserID: "1024", PunchTime: t3OutsideWindow },
+      ]),
+    });
+
+    const res = await POST(req);
+    expect(res.status).toBe(200);
+    const json = await res.json();
+    expect(json.count).toBe(1);
+    expect(txCreateManyMock).toHaveBeenCalledWith({
+      data: [expect.objectContaining({ employeeCode: "1024" })],
+    });
   });
 });

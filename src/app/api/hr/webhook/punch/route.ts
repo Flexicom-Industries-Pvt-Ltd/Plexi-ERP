@@ -117,44 +117,81 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    const insertedIds: string[] = [];
+    let insertedCount = 0;
     const affectedDates = new Set<string>();
 
     if (validPunches.length > 0) {
-      await db.$transaction(async (tx) => {
-        for (const item of validPunches) {
-          const windowStart = new Date(item.punchTime.getTime() - 45000);
-          const windowEnd = new Date(item.punchTime.getTime() + 45000);
+      let minMs = validPunches[0].punchTime.getTime();
+      let maxMs = minMs;
+      const codeSet = new Set<string>();
+      for (const item of validPunches) {
+        const ms = item.punchTime.getTime();
+        if (ms < minMs) minMs = ms;
+        if (ms > maxMs) maxMs = ms;
+        codeSet.add(item.code);
+        affectedDates.add(getIstDateKey(item.punchTime));
+      }
 
-          const existing = await tx.attendancePunch.findFirst({
+      insertedCount = await db.$transaction(
+        async (tx) => {
+          const existing = await tx.attendancePunch.findMany({
             where: {
-              employeeCode: item.code,
-              punchTime: { gte: windowStart, lte: windowEnd },
+              employeeCode: { in: Array.from(codeSet) },
+              punchTime: {
+                gte: new Date(minMs - 45_000),
+                lte: new Date(maxMs + 45_000),
+              },
             },
+            select: { employeeCode: true, punchTime: true },
           });
 
-          if (!existing) {
-            const created = await tx.attendancePunch.create({
-              data: {
-                employeeCode: item.code,
-                employeeName: item.employeeName,
-                punchTime: item.punchTime,
-                direction: item.direction,
-                verifyMode: item.verifyMode,
-                deviceId: item.deviceId,
-                deviceName: item.deviceName,
-                source: PunchSource.API_REALTIME,
-                rawPayload: item.rawPayload,
-              },
-            });
-            if (created?.id) {
-              insertedIds.push(created.id);
-            }
+          const seenByCode = new Map<string, number[]>();
+          for (const row of existing) {
+            const list = seenByCode.get(row.employeeCode) ?? [];
+            list.push(row.punchTime.getTime());
+            seenByCode.set(row.employeeCode, list);
           }
 
-          affectedDates.add(getIstDateKey(item.punchTime));
-        }
-      });
+          const toInsert: Array<{
+            employeeCode: string;
+            employeeName?: string;
+            punchTime: Date;
+            direction: PunchDirection;
+            verifyMode: string;
+            deviceId?: string;
+            deviceName: string;
+            source: PunchSource;
+            rawPayload: any;
+          }> = [];
+
+          for (const item of validPunches) {
+            const tMs = item.punchTime.getTime();
+            const times = seenByCode.get(item.code) ?? [];
+            if (times.some((prev) => Math.abs(prev - tMs) <= 45_000)) {
+              continue;
+            }
+            times.push(tMs);
+            seenByCode.set(item.code, times);
+
+            toInsert.push({
+              employeeCode: item.code,
+              employeeName: item.employeeName,
+              punchTime: item.punchTime,
+              direction: item.direction,
+              verifyMode: item.verifyMode,
+              deviceId: item.deviceId,
+              deviceName: item.deviceName,
+              source: PunchSource.API_REALTIME,
+              rawPayload: item.rawPayload,
+            });
+          }
+
+          if (toInsert.length === 0) return 0;
+          const created = await tx.attendancePunch.createMany({ data: toInsert });
+          return created.count;
+        },
+        { timeout: 25_000 }
+      );
     }
 
     // Process daily attendance aggregates for all affected IST dates
@@ -162,7 +199,7 @@ export async function POST(request: NextRequest) {
       await AttendanceProcessor.processDate(d);
     }
 
-    if (insertedIds.length > 0 && typeof (db as any).auditLog?.create === "function") {
+    if (insertedCount > 0 && typeof (db as any).auditLog?.create === "function") {
       try {
         await db.auditLog.create({
           data: {
@@ -171,7 +208,7 @@ export async function POST(request: NextRequest) {
             module: Module.HR,
             newValues: {
               received: punches.length,
-              inserted: insertedIds.length,
+              inserted: insertedCount,
               dates: Array.from(affectedDates),
             },
             ipAddress: request.headers.get("x-forwarded-for") || "local-bridge",
@@ -185,8 +222,8 @@ export async function POST(request: NextRequest) {
     }
 
     return apiSuccess({
-      message: `Realtime punch ingested successfully. ${insertedIds.length} punches recorded.`,
-      count: insertedIds.length,
+      message: `Realtime punch ingested successfully. ${insertedCount} punches recorded.`,
+      count: insertedCount,
       correlationId,
     });
   } catch (err: any) {
