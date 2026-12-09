@@ -27,6 +27,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { AttendanceImportModal } from "./AttendanceImportModal";
+import { BiometricTerminalControl } from "./BiometricTerminalControl";
 import { toast } from "sonner";
 
 interface ShiftOption {
@@ -83,7 +84,7 @@ interface HeadcountRecord {
 }
 
 export function HRAttendanceClient() {
-  const [activeTab, setActiveTab] = useState<"register" | "punches" | "devices" | "headcount">("register");
+  const [activeTab, setActiveTab] = useState<"register" | "punches" | "devices" | "headcount" | "terminal">("register");
   const [selectedDate, setSelectedDate] = useState<string>(() => new Date().toISOString().split("T")[0]);
   const [selectedDept, setSelectedDept] = useState<string>("ALL");
   const [selectedShift, setSelectedShift] = useState<string>("ALL");
@@ -308,6 +309,14 @@ export function HRAttendanceClient() {
               }`}
             >
               Devices ({devices.length})
+            </button>
+            <button
+              onClick={() => setActiveTab("terminal")}
+              className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-all ${
+                activeTab === "terminal" ? "bg-white text-slate-900 shadow-xs" : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              Users &amp; Commands
             </button>
           </div>
 
@@ -652,6 +661,9 @@ export function HRAttendanceClient() {
           )}
         </div>
       )}
+
+      {/* TAB 5: TERMINAL USERS & HARDWARE COMMANDS */}
+      {activeTab === "terminal" && <BiometricTerminalControl devices={devices} />}
 
       {/* Import Modal */}
       <AttendanceImportModal

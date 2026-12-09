@@ -2833,6 +2833,49 @@ model BiometricDevice {
   punches        AttendancePunch[]
 }
 
+model BiometricTerminalUser {
+  id              String   @id @default(cuid())
+  userId          String
+  name            String
+  deviceSerial    String
+  cardNumber      String?
+  accessFrom      String?
+  accessTo        String?
+  hasFaceTemplate Boolean  @default(false)
+  photoDataUrl    String?
+  isDeleted       Boolean  @default(false)
+  syncStatus      String   @default("SYNCED") // PENDING_ADD, PENDING_DELETE, SYNCED, ERROR
+  lastError       String?
+  lastSyncedAt    DateTime @default(now())
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@unique([userId, deviceSerial])
+  @@index([deviceSerial, isDeleted])
+  @@index([syncStatus])
+}
+
+model BiometricCommand {
+  id              String    @id @default(cuid())
+  commandType     String    // ADD_USER, DELETE_USER, GET_USER_DETAILS, GET_USER_IMAGE, SYNC_TIME, PULL_LOGS, GET_COMMANDS
+  deviceSerial    String?
+  targetUserId    String?
+  payload         Json
+  status          String    @default("PENDING") // PENDING, PROCESSING, COMPLETED, FAILED, CANCELLED
+  requestedById   String?
+  requestedByName String?
+  requestedIp     String?
+  responseMessage String?
+  resultPayload   Json?
+  attempts        Int       @default(0)
+  executedAt      DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([status, createdAt])
+  @@index([commandType, createdAt])
+}
+
 model AttendancePunch {
   id             String         @id @default(cuid())
   employeeCode   String
