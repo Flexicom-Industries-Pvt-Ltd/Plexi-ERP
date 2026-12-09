@@ -7,12 +7,23 @@ export default auth((req) => {
   const isDeactivated = sessionUser?.role === "DEACTIVATED" || (sessionUser as any)?.isActive === false;
   const isLoggedIn = !!req.auth && !isDeactivated;
   const isAuthRoute = req.nextUrl.pathname.startsWith("/auth");
+  const isWebhookDevicePost =
+    req.nextUrl.pathname === "/api/hr/devices" &&
+    req.method === "POST" &&
+    (req.headers.has("x-webhook-secret") ||
+      req.headers.has("x-api-key") ||
+      req.headers.has("authorization"));
+
   const isPublicRoute =
     req.nextUrl.pathname === "/" ||
     req.nextUrl.pathname.startsWith("/api/auth") ||
     req.nextUrl.pathname.startsWith("/api/health") ||
     req.nextUrl.pathname.startsWith("/api/cron") ||
-    req.nextUrl.pathname.startsWith("/api/hr/webhook");
+    req.nextUrl.pathname.startsWith("/api/hr/webhook") ||
+    req.nextUrl.pathname === "/api/hr/biometric-commands/pending" ||
+    req.nextUrl.pathname === "/api/hr/biometric-commands/ack" ||
+    req.nextUrl.pathname === "/api/hr/biometric-users/sync" ||
+    isWebhookDevicePost;
 
   // If the user is trying to access an auth route (like login)
   if (isAuthRoute) {
