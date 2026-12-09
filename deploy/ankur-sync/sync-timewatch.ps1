@@ -366,6 +366,46 @@ try {
 
   function Invoke-LocalTimeWatchImage {
     param([string]$DeviceId, [string]$UserId)
+    # 1. Primary path: read real enrolled JPEG/PNG directly from iDMS_TW dbo.tbl_realtime_userinfo (sub-5ms, avoids empty TimeWatchAPI folder)
+    try {
+      $sqlImgQuery = @"
+SELECT TOP 1
+  LTRIM(RTRIM(CAST(user_id AS varchar(64)))) AS user_id,
+  LTRIM(RTRIM(COALESCE(Device_ID, ''))) AS dev_id,
+  COALESCE(
+    CASE WHEN DATALENGTH(photo) > 100 THEN photo END,
+    CASE WHEN DATALENGTH(Face) > 100 THEN Face END
+  ) AS img_bytes
+FROM dbo.tbl_realtime_userinfo WITH (NOLOCK)
+WHERE LTRIM(RTRIM(CAST(user_id AS varchar(64)))) = @uid
+  AND (DATALENGTH(photo) > 100 OR DATALENGTH(Face) > 100)
+ORDER BY
+  CASE WHEN LTRIM(RTRIM(COALESCE(Device_ID, ''))) = @devId THEN 0 ELSE 1 END,
+  DATALENGTH(photo) DESC,
+  DATALENGTH(Face) DESC
+"@
+      $imgTable = Invoke-SqlQuery -Connection $sqlConn -Query $sqlImgQuery -Params @{
+        uid   = $UserId.Trim()
+        devId = $DeviceId.Trim()
+      }
+      if ($imgTable.Rows.Count -gt 0 -and $imgTable.Rows[0]["img_bytes"] -ne [DBNull]::Value) {
+        $rawBytes = [byte[]]$imgTable.Rows[0]["img_bytes"]
+        $sqlDataUrl = ConvertTo-DataUrlFromBytes -Bytes $rawBytes
+        if ($sqlDataUrl) {
+          $foundDev = ([string]$imgTable.Rows[0]["dev_id"]).Trim()
+          if (-not $foundDev) { $foundDev = $DeviceId }
+          return [PSCustomObject]@{
+            Success = $true
+            Message = "User image retrieved from iDMS_TW SQL ($foundDev)."
+            Data    = [PSCustomObject]@{ imageDataUrl = $sqlDataUrl }
+          }
+        }
+      }
+    } catch {
+      # Non-fatal SQL lookup fallback -> proceed to TimeWatchAPI HTTP probe
+    }
+
+    # 2. HTTP fallback across enrolled devices via TimeWatchAPI/GetUserImage
     $candidateDevices = New-Object System.Collections.ArrayList
     if ($DeviceId) { [void]$candidateDevices.Add($DeviceId) }
     foreach ($dp in $devicePayloads) {
@@ -812,13 +852,73 @@ ORDER BY update_time ASC, io_time ASC
     try {
       $empDirectory = Get-EmployeeNameMap
       $primarySerial = [string]$devicePayloads[0].SerialNumber
-      $dirPayloads = New-Object System.Collections.ArrayList
+      $mergedUsers = @{}
+      $seenUids = @{}
+
+      try {
+        $uiSql = @"
+SELECT
+  LTRIM(RTRIM(CAST(user_id AS varchar(64)))) AS uid,
+  LTRIM(RTRIM(COALESCE(user_name, ''))) AS uname,
+  LTRIM(RTRIM(COALESCE(card, ''))) AS ucard,
+  LTRIM(RTRIM(COALESCE(Device_ID, ''))) AS udev,
+  CASE WHEN DATALENGTH(photo) > 100 OR DATALENGTH(Face) > 100 THEN 1 ELSE 0 END AS has_face
+FROM dbo.tbl_realtime_userinfo WITH (NOLOCK)
+WHERE user_id IS NOT NULL AND LTRIM(RTRIM(CAST(user_id AS varchar(64)))) <> ''
+"@
+        $uiTable = Invoke-SqlQuery -Connection $sqlConn -Query $uiSql
+        foreach ($ur in $uiTable.Rows) {
+          $uid = ([string]$ur["uid"]).Trim()
+          if (-not $uid) { continue }
+          $seenUids[$uid] = $true
+          $rawName = ([string]$ur["uname"]).Trim()
+          $uName = if ($rawName) { $rawName } elseif ($empDirectory.ContainsKey($uid)) { $empDirectory[$uid] } else { $uid }
+          $uCard = ([string]$ur["ucard"]).Trim()
+          $uDev = ([string]$ur["udev"]).Trim()
+          if (-not $uDev) { $uDev = $primarySerial }
+          $hasFace = ([int]$ur["has_face"] -eq 1)
+
+          $k = "$uid|$uDev"
+          $entry = [PSCustomObject]@{
+            userId          = $uid
+            name            = $uName
+            deviceSerial    = $uDev
+            hasFaceTemplate = $hasFace
+          }
+          if ($uCard) {
+            $entry | Add-Member -NotePropertyName "cardNumber" -NotePropertyValue $uCard
+          }
+          if ($mergedUsers.ContainsKey($k)) {
+            $prev = $mergedUsers[$k]
+            if (-not $entry.hasFaceTemplate -and $prev.hasFaceTemplate) { $entry.hasFaceTemplate = $true }
+            if (-not ($entry.PSObject.Properties["cardNumber"]) -and ($prev.PSObject.Properties["cardNumber"])) {
+              $entry | Add-Member -NotePropertyName "cardNumber" -NotePropertyValue $prev.cardNumber
+            }
+          }
+          $mergedUsers[$k] = $entry
+        }
+      } catch {
+        # Fallback cleanly to Get-EmployeeNameMap below if tbl_realtime_userinfo schema differs
+      }
+
       foreach ($kv in $empDirectory.GetEnumerator()) {
-        [void]$dirPayloads.Add([PSCustomObject]@{
-          userId       = [string]$kv.Key
-          name         = [string]$kv.Value
-          deviceSerial = $primarySerial
-        })
+        $uid = [string]$kv.Key
+        if (-not $seenUids.ContainsKey($uid)) {
+          $k = "$uid|$primarySerial"
+          $mergedUsers[$k] = [PSCustomObject]@{
+            userId          = $uid
+            name            = [string]$kv.Value
+            deviceSerial    = $primarySerial
+            hasFaceTemplate = $false
+          }
+        }
+      }
+
+      $dirPayloads = New-Object System.Collections.ArrayList
+      $syncedUsersCount = 0
+      foreach ($uObj in $mergedUsers.Values) {
+        [void]$dirPayloads.Add($uObj)
+        $syncedUsersCount++
         if ($dirPayloads.Count -ge 250) {
           [void](Invoke-ErpWebhook -Path "/api/hr/biometric-users/sync" -PayloadObject $dirPayloads)
           $dirPayloads.Clear()
@@ -828,7 +928,7 @@ ORDER BY update_time ASC, io_time ASC
         [void](Invoke-ErpWebhook -Path "/api/hr/biometric-users/sync" -PayloadObject $dirPayloads)
       }
       $cursorState.lastUserSyncUtc = (Get-Date).ToUniversalTime().ToString("o")
-      Write-SyncLog "INFO" "Synced $($empDirectory.Count) enrolled user directory entries to ERP."
+      Write-SyncLog "INFO" "Synced $syncedUsersCount enrolled user directory entries to ERP."
     } catch {
       Write-SyncLog "WARN" "User directory sync skipped: $($_.Exception.Message)"
     }
