@@ -52,3 +52,8 @@ next-env.d.ts
 
 # scratch & temporary files
 /scratch/
+
+# ANKUR biometric worker runtime state & secrets
+/deploy/ankur-sync/ankur-sync.config.json
+/deploy/ankur-sync/sync-cursor.json
+/deploy/ankur-sync/*.log
