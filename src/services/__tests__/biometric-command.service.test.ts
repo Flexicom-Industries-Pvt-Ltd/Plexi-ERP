@@ -206,4 +206,41 @@ describe("BiometricCommandService & API Webhooks", () => {
       process.env.TIMEWATCH_WEBHOOK_SECRET = prev;
     }
   });
+
+  it("syncTerminalUsers bulk-creates new users and skips unchanged existing rows", async () => {
+    vi.mocked(db.biometricTerminalUser.findMany).mockResolvedValueOnce([
+      {
+        id: "row-unchanged",
+        userId: "100",
+        deviceSerial: "DEV-1",
+        name: "Same Name",
+        cardNumber: null,
+        accessFrom: null,
+        accessTo: null,
+        hasFaceTemplate: false,
+        photoDataUrl: null,
+        isDeleted: false,
+        syncStatus: "SYNCED",
+      } as any,
+    ]);
+    vi.mocked(db.biometricTerminalUser.createMany).mockResolvedValueOnce({ count: 1 } as any);
+
+    const res = await BiometricCommandService.syncTerminalUsers([
+      { userId: "100", name: "Same Name", deviceSerial: "DEV-1" },
+      { userId: "101", name: "New User", deviceSerial: "DEV-1" },
+    ]);
+
+    expect(res).toEqual({ synced: 2 });
+    expect(vi.mocked(db.biometricTerminalUser.createMany)).toHaveBeenCalledWith({
+      data: [
+        expect.objectContaining({
+          userId: "101",
+          name: "New User",
+          deviceSerial: "DEV-1",
+        }),
+      ],
+      skipDuplicates: true,
+    });
+    expect(vi.mocked(db.biometricTerminalUser.update)).not.toHaveBeenCalled();
+  });
 });

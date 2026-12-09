@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   UserPlus,
   Trash2,
@@ -8,6 +8,7 @@ import {
   Clock,
   DownloadCloud,
   RefreshCw,
+  RotateCcw,
   Image as ImageIcon,
   Terminal,
   Search,
@@ -98,12 +99,14 @@ export function BiometricTerminalControl({
   });
   const [pullDeviceIds, setPullDeviceIds] = useState<string[]>([]);
 
-  // Image preview modal state
+  // Image preview modal state & live command watcher
   const [previewPhoto, setPreviewPhoto] = useState<{
     userId: string;
     name: string;
     url: string;
   } | null>(null);
+  const watchedCmdIdsRef = useRef<Set<string>>(new Set());
+  const watchedPhotoMetaRef = useRef<Record<string, { userId: string; name: string }>>({});
 
   const loadData = useCallback(
     async (silent = false) => {
@@ -126,7 +129,38 @@ export function BiometricTerminalControl({
         }
         if (cRes.ok) {
           const payload = cJson?.data ?? cJson;
-          setCommands(payload?.commands || []);
+          const nextCommands: BiometricCommandRow[] = payload?.commands || [];
+          setCommands(nextCommands);
+
+          for (const cmd of nextCommands) {
+            if (!watchedCmdIdsRef.current.has(cmd.id)) continue;
+            if (cmd.status !== "COMPLETED" && cmd.status !== "FAILED") continue;
+
+            watchedCmdIdsRef.current.delete(cmd.id);
+            const photoMeta = watchedPhotoMetaRef.current[cmd.id];
+            delete watchedPhotoMetaRef.current[cmd.id];
+
+            if (cmd.status === "COMPLETED") {
+              toast.success(
+                cmd.responseMessage
+                  ? `${cmd.commandType}: ${cmd.responseMessage}`
+                  : `${cmd.commandType} completed`
+              );
+              const imgUrl = (cmd.resultPayload as { imageDataUrl?: unknown } | null)
+                ?.imageDataUrl;
+              if (cmd.commandType === "GET_USER_IMAGE" && typeof imgUrl === "string" && imgUrl) {
+                setPreviewPhoto({
+                  userId: photoMeta?.userId || cmd.targetUserId || "",
+                  name: photoMeta?.name || cmd.targetUserId || "Terminal User",
+                  url: imgUrl,
+                });
+              }
+            } else {
+              toast.error(
+                `${cmd.commandType} failed: ${cmd.responseMessage || "Unknown error"}`
+              );
+            }
+          }
         }
       } catch {
         if (!silent) toast.error("Failed to load biometric users and command queue");
@@ -141,18 +175,22 @@ export function BiometricTerminalControl({
     loadData();
   }, [loadData]);
 
-  // Poll automatically while any command is still pending/processing
+  // Fast 2.5s poll while any command is waiting on ANKUR; relaxed 20s idle poll otherwise
   useEffect(() => {
     const hasPending = commands.some(
       (c) => c.status === "PENDING" || c.status === "PROCESSING"
     );
     const interval = setInterval(() => {
       loadData(true);
-    }, hasPending ? 10000 : 30000);
+    }, hasPending ? 2500 : 20000);
     return () => clearInterval(interval);
   }, [commands, loadData]);
 
-  const queueCommand = async (payload: Record<string, unknown>, successMsg: string) => {
+  const queueCommand = async (
+    payload: Record<string, unknown>,
+    successMsg: string,
+    photoMeta?: { userId: string; name: string }
+  ) => {
     setSubmitting(true);
     try {
       const res = await fetch("/api/hr/biometric-commands", {
@@ -165,6 +203,18 @@ export function BiometricTerminalControl({
         throw new Error(json?.error?.message || json?.error || "Command request failed");
       }
       const data = json?.data ?? json;
+      const queuedList: Array<{ id?: string; commandType?: string }> = Array.isArray(
+        data?.commands
+      )
+        ? data.commands
+        : [];
+      for (const qc of queuedList) {
+        if (!qc?.id) continue;
+        watchedCmdIdsRef.current.add(qc.id);
+        if (photoMeta && qc.commandType === "GET_USER_IMAGE") {
+          watchedPhotoMetaRef.current[qc.id] = photoMeta;
+        }
+      }
       toast.success(data?.message || successMsg);
       await loadData(true);
       return true;
@@ -174,6 +224,86 @@ export function BiometricTerminalControl({
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const handleRetryCommand = async (cmd: BiometricCommandRow) => {
+    const p = (cmd.payload && typeof cmd.payload === "object" ? cmd.payload : {}) as Record<
+      string,
+      unknown
+    >;
+    let retryBody: Record<string, unknown> | null = null;
+    switch (cmd.commandType) {
+      case "GET_USER_IMAGE":
+        retryBody = {
+          commandType: "GET_USER_IMAGE",
+          deviceId: String(p.DeviceID || cmd.deviceSerial || ""),
+          userId: String(p.UserID || cmd.targetUserId || ""),
+        };
+        break;
+      case "ADD_USER":
+        retryBody = {
+          commandType: "ADD_USER",
+          userId: String(p.UserID || cmd.targetUserId || ""),
+          name: String(p.Name || cmd.targetUserId || ""),
+          deviceIds: [String(p.DeviceID || cmd.deviceSerial || "")].filter(Boolean),
+          ...(p.Card ? { card: String(p.Card) } : {}),
+          ...(p.AccesstimeFrom ? { accesstimeFrom: String(p.AccesstimeFrom) } : {}),
+          ...(p.AccesstimeTo ? { accesstimeTo: String(p.AccesstimeTo) } : {}),
+        };
+        break;
+      case "DELETE_USER":
+        retryBody = {
+          commandType: "DELETE_USER",
+          userId: String(p.UserID || cmd.targetUserId || ""),
+          deviceIds: [String(p.DeviceID || cmd.deviceSerial || "")].filter(Boolean),
+        };
+        break;
+      case "SYNC_TIME":
+        retryBody = {
+          commandType: "SYNC_TIME",
+          deviceList: Array.isArray(p.DeviceList) ? p.DeviceList : [],
+        };
+        break;
+      case "PULL_LOGS":
+        retryBody = {
+          commandType: "PULL_LOGS",
+          deviceList: Array.isArray(p.DeviceList) ? p.DeviceList : [],
+          fromDate: String(p.FromDate || ""),
+          toDate: String(p.ToDate || ""),
+        };
+        break;
+      case "GET_USER_DETAILS":
+        retryBody = {
+          commandType: "GET_USER_DETAILS",
+          ...(p.UserID ? { userId: String(p.UserID) } : {}),
+          ...(p.DeviceID ? { deviceId: String(p.DeviceID) } : {}),
+        };
+        break;
+      case "GET_COMMANDS":
+        retryBody = {
+          commandType: "GET_COMMANDS",
+          executed: p.Executed === "True" ? "True" : "False",
+          ...(p.TransferToDevice ? { transferToDevice: String(p.TransferToDevice) } : {}),
+        };
+        break;
+    }
+    if (!retryBody) {
+      toast.error(`Cannot retry unsupported command ${cmd.commandType}`);
+      return;
+    }
+    const matchedUser = users.find(
+      (u) => u.userId === cmd.targetUserId && u.deviceSerial === cmd.deviceSerial
+    );
+    await queueCommand(
+      retryBody,
+      `Re-queued ${cmd.commandType}`,
+      cmd.commandType === "GET_USER_IMAGE"
+        ? {
+            userId: String(cmd.targetUserId || ""),
+            name: matchedUser?.name || String(cmd.targetUserId || ""),
+          }
+        : undefined
+    );
   };
 
   const openAddModal = () => {
@@ -509,33 +639,49 @@ export function BiometricTerminalControl({
                           <Pencil className="h-3 w-3" />
                           Edit
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (u.photoDataUrl) {
-                              setPreviewPhoto({
-                                userId: u.userId,
-                                name: u.name,
-                                url: u.photoDataUrl,
-                              });
-                            } else {
-                              void queueCommand(
-                                {
-                                  commandType: "GET_USER_IMAGE",
-                                  deviceId: u.deviceSerial,
-                                  userId: u.userId,
-                                },
-                                `Queued face image fetch for ${u.userId}.`
-                              );
-                            }
-                          }}
-                          disabled={submitting}
-                          className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded border border-slate-200 hover:bg-slate-100 text-slate-700 cursor-pointer"
-                          title="GetUserImage"
-                        >
-                          <ImageIcon className="h-3 w-3" />
-                          Photo
-                        </button>
+                        {(() => {
+                          const photoLoading = commands.some(
+                            (c) =>
+                              c.commandType === "GET_USER_IMAGE" &&
+                              c.targetUserId === u.userId &&
+                              c.deviceSerial === u.deviceSerial &&
+                              (c.status === "PENDING" || c.status === "PROCESSING")
+                          );
+                          return (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (u.photoDataUrl) {
+                                  setPreviewPhoto({
+                                    userId: u.userId,
+                                    name: u.name,
+                                    url: u.photoDataUrl,
+                                  });
+                                } else {
+                                  void queueCommand(
+                                    {
+                                      commandType: "GET_USER_IMAGE",
+                                      deviceId: u.deviceSerial,
+                                      userId: u.userId,
+                                    },
+                                    `Fetching face image for ${u.name} (${u.userId})...`,
+                                    { userId: u.userId, name: u.name }
+                                  );
+                                }
+                              }}
+                              disabled={submitting || photoLoading}
+                              className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded border border-slate-200 hover:bg-slate-100 text-slate-700 cursor-pointer disabled:opacity-60"
+                              title="GetUserImage"
+                            >
+                              {photoLoading ? (
+                                <Loader2 className="h-3 w-3 animate-spin" />
+                              ) : (
+                                <ImageIcon className="h-3 w-3" />
+                              )}
+                              {photoLoading ? "Fetching..." : "Photo"}
+                            </button>
+                          );
+                        })()}
                         {!u.isDeleted && (
                           <button
                             type="button"
@@ -625,8 +771,22 @@ export function BiometricTerminalControl({
                       )}
                     </td>
                     <td className="px-4 py-2.5 text-[11px] text-slate-600 max-w-xs">
-                      <div className="truncate" title={cmd.responseMessage || ""}>
-                        {cmd.responseMessage || "Waiting for ANKUR sync worker..."}
+                      <div className="flex items-center gap-2">
+                        <div className="truncate flex-1" title={cmd.responseMessage || ""}>
+                          {cmd.responseMessage || "Waiting for ANKUR sync worker..."}
+                        </div>
+                        {cmd.status === "FAILED" && (
+                          <button
+                            type="button"
+                            onClick={() => void handleRetryCommand(cmd)}
+                            disabled={submitting}
+                            className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-semibold rounded border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 shrink-0 cursor-pointer"
+                            title="Retry command"
+                          >
+                            <RotateCcw className="h-2.5 w-2.5" />
+                            Retry
+                          </button>
+                        )}
                       </div>
                       {cmd.resultPayload != null && (
                         <details className="mt-1">
@@ -641,7 +801,21 @@ export function BiometricTerminalControl({
                     </td>
                     <td className="px-4 py-2.5 text-[11px] text-slate-500">
                       <div>{cmd.requestedByName || "HR Admin"}</div>
-                      <div>{new Date(cmd.createdAt).toLocaleString("en-IN")}</div>
+                      <div>
+                        {new Date(cmd.createdAt).toLocaleString("en-IN")}
+                        {cmd.executedAt && (
+                          <span className="ml-1 text-[10px] text-slate-400">
+                            (
+                            {Math.max(
+                              0,
+                              (new Date(cmd.executedAt).getTime() -
+                                new Date(cmd.createdAt).getTime()) /
+                                1000
+                            ).toFixed(1)}
+                            s)
+                          </span>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))}

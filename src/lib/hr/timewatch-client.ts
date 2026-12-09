@@ -325,40 +325,44 @@ export class TimeWatchClient {
 
   /**
    * Fetch face image of a user from a device (GetUserImage).
+   * Tries POST JSON first (ASP.NET Web API 2 default), then falls back to GET with Content-Type: application/json.
    */
   async getUserImage(params: { deviceId: string; userId: string }) {
-    const qs = new URLSearchParams({
-      DeviceID: params.deviceId.trim(),
-      UserID: params.userId.trim(),
-    }).toString();
-    const endpoint = `${this.baseUrl}/GetUserImage?${qs}`;
+    const deviceId = params.deviceId.trim();
+    const userId = params.userId.trim();
 
-    try {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 5000);
-      const res = await fetch(endpoint, {
-        method: "GET",
-        headers: {
-          "Content-Type": "application/json",
-          "X-Api-Key": this.apiKey,
-        },
-        signal: controller.signal,
-      });
-      clearTimeout(timeoutId);
-
+    const parseImageResponse = async (res: Response) => {
       const contentType = res.headers.get("content-type") || "";
       if (res.ok && contentType.startsWith("image/")) {
         const buf = Buffer.from(await res.arrayBuffer());
+        const mime = contentType.split(";")[0].trim();
         return {
           ok: true,
           success: true,
           message: "Image fetched successfully",
-          data: { imageDataUrl: `data:${contentType};base64,${buf.toString("base64")}` },
+          data: { imageDataUrl: `data:${mime};base64,${buf.toString("base64")}` },
           reachable: true,
         };
       }
 
-      const json = (await res.json().catch(() => null)) as TimeWatchApiResponse<unknown> | null;
+      const json = (await res.json().catch(() => null)) as TimeWatchApiResponse<any> | null;
+      const rawB64 =
+        typeof json?.Data === "string"
+          ? json.Data
+          : json?.Data?.imageDataUrl || json?.Data?.Image || json?.Data?.Base64 || json?.Data?.Photo || null;
+      if (res.ok && json?.Success && typeof rawB64 === "string" && rawB64.trim()) {
+        const imageDataUrl = rawB64.trim().startsWith("data:image/")
+          ? rawB64.trim()
+          : `data:image/jpeg;base64,${rawB64.trim()}`;
+        return {
+          ok: true,
+          success: true,
+          message: json.Message || "Image fetched successfully",
+          data: { imageDataUrl },
+          reachable: true,
+        };
+      }
+
       return {
         ok: res.ok && Boolean(json?.Success),
         success: Boolean(json?.Success),
@@ -366,6 +370,33 @@ export class TimeWatchClient {
         data: json?.Data ?? null,
         reachable: true,
       };
+    };
+
+    try {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 5000);
+      let res = await fetch(`${this.baseUrl}/GetUserImage`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Api-Key": this.apiKey,
+        },
+        body: JSON.stringify({ DeviceID: deviceId, UserID: userId }),
+        signal: controller.signal,
+      });
+      if ([400, 404, 405, 415].includes(res.status)) {
+        const qs = new URLSearchParams({ DeviceID: deviceId, UserID: userId }).toString();
+        res = await fetch(`${this.baseUrl}/GetUserImage?${qs}`, {
+          method: "GET",
+          headers: {
+            "Content-Type": "application/json",
+            "X-Api-Key": this.apiKey,
+          },
+          signal: controller.signal,
+        });
+      }
+      clearTimeout(timeoutId);
+      return await parseImageResponse(res);
     } catch (err: any) {
       return {
         ok: false,
