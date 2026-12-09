@@ -15,11 +15,33 @@ import {
   CheckCircle2,
   AlertCircle,
   Loader2,
-  X,
+  MoreHorizontal,
+  ChevronDown,
+  ChevronRight,
+  Radio,
+  Eye,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
+import { Card } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { toast } from "sonner";
 
 export interface BiometricDeviceSummary {
@@ -67,8 +89,10 @@ interface BiometricCommandRow {
 
 export function BiometricTerminalControl({
   devices,
+  onDevicesChanged,
 }: {
   devices: BiometricDeviceSummary[];
+  onDevicesChanged?: () => void;
 }) {
   const [users, setUsers] = useState<TerminalUserRow[]>([]);
   const [commands, setCommands] = useState<BiometricCommandRow[]>([]);
@@ -77,6 +101,7 @@ export function BiometricTerminalControl({
   const [showDeleted, setShowDeleted] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const [queueOpen, setQueueOpen] = useState(false);
 
   // Add / Edit User modal state
   const [userModalOpen, setUserModalOpen] = useState(false);
@@ -119,7 +144,7 @@ export function BiometricTerminalControl({
 
         const [uRes, cRes] = await Promise.all([
           fetch(userUrl.toString()),
-          fetch("/api/hr/biometric-commands?limit=40"),
+          fetch("/api/hr/biometric-commands?limit=30"),
         ]);
         const uJson = await uRes.json();
         const cJson = await cRes.json();
@@ -131,6 +156,14 @@ export function BiometricTerminalControl({
           const payload = cJson?.data ?? cJson;
           const nextCommands: BiometricCommandRow[] = payload?.commands || [];
           setCommands(nextCommands);
+
+          if (
+            nextCommands.some(
+              (c) => c.status === "PENDING" || c.status === "PROCESSING"
+            )
+          ) {
+            setQueueOpen(true);
+          }
 
           for (const cmd of nextCommands) {
             if (!watchedCmdIdsRef.current.has(cmd.id)) continue;
@@ -185,7 +218,9 @@ export function BiometricTerminalControl({
       (c) => c.status === "PENDING" || c.status === "PROCESSING"
     );
     const interval = setInterval(() => {
-      loadData(true);
+      if (document.visibilityState === "visible") {
+        loadData(true);
+      }
     }, hasPending ? 2500 : 20000);
     return () => clearInterval(interval);
   }, [commands, loadData]);
@@ -219,6 +254,7 @@ export function BiometricTerminalControl({
           watchedPhotoMetaRef.current[qc.id] = photoMeta;
         }
       }
+      setQueueOpen(true);
       toast.success(data?.message || successMsg);
       await loadData(true);
       return true;
@@ -310,6 +346,29 @@ export function BiometricTerminalControl({
     );
   };
 
+  const handleDeleteDevice = async (dev: BiometricDeviceSummary) => {
+    if (
+      !window.confirm(
+        `Remove stale biometric device "${dev.name}" (${dev.serialNumber})? Historical punches will be preserved.`
+      )
+    ) {
+      return;
+    }
+    try {
+      const res = await fetch(`/api/hr/devices?id=${encodeURIComponent(dev.id)}`, {
+        method: "DELETE",
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || json?.error) {
+        throw new Error(json?.error?.message || json?.error || "Delete failed");
+      }
+      toast.success(`Removed ${dev.name}`);
+      onDevicesChanged?.();
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Failed to remove device");
+    }
+  };
+
   const openAddModal = () => {
     setIsEditMode(false);
     setFormUserId("");
@@ -369,9 +428,10 @@ export function BiometricTerminalControl({
     );
   };
 
-  const handleSyncTimeAll = async () => {
-    const serials =
-      deviceFilter !== "ALL"
+  const handleSyncTime = async (targetSerial?: string) => {
+    const serials = targetSerial
+      ? [targetSerial]
+      : deviceFilter !== "ALL"
         ? [deviceFilter]
         : devices.map((d) => d.serialNumber).filter(Boolean);
     if (serials.length === 0) {
@@ -382,6 +442,17 @@ export function BiometricTerminalControl({
       { commandType: "SYNC_TIME", deviceList: serials },
       `Queued SyncTime for ${serials.length} device(s).`
     );
+  };
+
+  const openPullLogsFor = (serials?: string[]) => {
+    setPullDeviceIds(
+      serials && serials.length > 0
+        ? serials
+        : deviceFilter !== "ALL"
+          ? [deviceFilter]
+          : devices.map((d) => d.serialNumber)
+    );
+    setPullModalOpen(true);
   };
 
   const handlePullLogsSubmit = async (e: React.FormEvent) => {
@@ -402,9 +473,10 @@ export function BiometricTerminalControl({
     if (ok) setPullModalOpen(false);
   };
 
-  const handleRefreshUserDetails = async () => {
+  const handleRefreshUserDetails = async (targetSerial?: string) => {
     const targetDevice =
-      deviceFilter !== "ALL" ? deviceFilter : devices[0]?.serialNumber || "";
+      targetSerial ||
+      (deviceFilter !== "ALL" ? deviceFilter : devices[0]?.serialNumber || "");
     if (!targetDevice && !search.trim()) {
       toast.error("Select a device or enter a UserID in search first.");
       return;
@@ -430,647 +502,757 @@ export function BiometricTerminalControl({
     );
   };
 
+  const handlePhotoAction = (u: TerminalUserRow) => {
+    if (u.photoDataUrl && u.photoDataUrl.startsWith("data:image/")) {
+      setPreviewPhoto({
+        userId: u.userId,
+        name: u.name,
+        url: u.photoDataUrl,
+      });
+    } else {
+      void queueCommand(
+        {
+          commandType: "GET_USER_IMAGE",
+          deviceId: u.deviceSerial,
+          userId: u.userId,
+        },
+        `Fetching face image for ${u.name} (${u.userId})...`,
+        { userId: u.userId, name: u.name }
+      );
+    }
+  };
+
   const toggleDevice = (serial: string, list: string[], setter: (v: string[]) => void) => {
     setter(list.includes(serial) ? list.filter((s) => s !== serial) : [...list, serial]);
   };
 
+  const runningCmdCount = commands.filter(
+    (c) => c.status === "PENDING" || c.status === "PROCESSING"
+  ).length;
+  const failedCmdCount = commands.filter((c) => c.status === "FAILED").length;
+
   return (
-    <div className="space-y-5">
-      {/* Terminal Actions Header */}
-      <div className="p-4 bg-white border border-slate-200/80 rounded-xl shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div>
-          <h3 className="text-sm font-bold text-slate-900">
-            TimeWatch Device &amp; User Operations
-          </h3>
-          <p className="text-xs text-slate-500">
-            Commands queue cleanly in Postgres and execute locally via the ANKUR sync worker (Add/Edit/Delete User, User Image, SyncTime, PullLogs, GetCommands).
-          </p>
-        </div>
+    <div className="space-y-4">
+      {/* 1. Compact Terminal Device Grid */}
+      {devices.length > 0 && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+          {devices.map((d) => {
+            const online = d.status === "ONLINE";
+            return (
+              <Card
+                key={d.id}
+                className="border-border/60 bg-card px-3.5 py-3 shadow-2xs space-y-2"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span
+                        className={`h-2 w-2 rounded-full shrink-0 ${
+                          online ? "bg-emerald-500" : "bg-slate-300"
+                        }`}
+                      />
+                      <h4 className="text-xs font-semibold text-foreground truncate">
+                        {d.name}
+                      </h4>
+                    </div>
+                    <p className="text-[11px] font-mono text-muted-foreground mt-0.5 truncate">
+                      {d.serialNumber} • {d.ipAddress || "LAN"}
+                    </p>
+                  </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            size="sm"
-            onClick={openAddModal}
-            disabled={submitting}
-            className="gap-1.5 text-xs bg-slate-900 hover:bg-slate-800 text-white"
-          >
-            <UserPlus className="h-3.5 w-3.5" />
-            Add / Edit User
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={handleSyncTimeAll}
-            disabled={submitting}
-            className="gap-1.5 text-xs"
-          >
-            <Clock className="h-3.5 w-3.5 text-slate-600" />
-            Sync Time
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              setPullDeviceIds(
-                deviceFilter !== "ALL"
-                  ? [deviceFilter]
-                  : devices.map((d) => d.serialNumber)
-              );
-              setPullModalOpen(true);
-            }}
-            disabled={submitting}
-            className="gap-1.5 text-xs"
-          >
-            <DownloadCloud className="h-3.5 w-3.5 text-slate-600" />
-            Pull Logs
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={handleRefreshUserDetails}
-            disabled={submitting}
-            className="gap-1.5 text-xs"
-          >
-            <RefreshCw className="h-3.5 w-3.5 text-slate-600" />
-            Fetch User Details
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => handleCheckCommands("False")}
-            disabled={submitting}
-            className="gap-1.5 text-xs"
-          >
-            <Terminal className="h-3.5 w-3.5 text-slate-600" />
-            Get Pending HW Commands
-          </Button>
-        </div>
-      </div>
+                  <DropdownMenu>
+                    <DropdownMenuTrigger
+                      render={
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="h-7 w-7 text-muted-foreground shrink-0"
+                        >
+                          <MoreHorizontal className="h-4 w-4" />
+                        </Button>
+                      }
+                    />
+                    <DropdownMenuContent align="end" className="w-48 text-xs">
+                      <DropdownMenuGroup>
+                        <DropdownMenuLabel>{d.name}</DropdownMenuLabel>
+                        <DropdownMenuItem
+                          onClick={() => void handleSyncTime(d.serialNumber)}
+                          className="gap-2 cursor-pointer"
+                        >
+                          <Clock className="h-3.5 w-3.5" />
+                          Sync Device Clock
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          onClick={() => openPullLogsFor([d.serialNumber])}
+                          className="gap-2 cursor-pointer"
+                        >
+                          <DownloadCloud className="h-3.5 w-3.5" />
+                          Pull Logs
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          onClick={() => void handleRefreshUserDetails(d.serialNumber)}
+                          className="gap-2 cursor-pointer"
+                        >
+                          <RefreshCw className="h-3.5 w-3.5" />
+                          Fetch Enrolled Users
+                        </DropdownMenuItem>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem
+                          onClick={() => void handleDeleteDevice(d)}
+                          className="gap-2 cursor-pointer text-rose-600 focus:text-rose-600"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          Remove Device
+                        </DropdownMenuItem>
+                      </DropdownMenuGroup>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </div>
 
-      {/* Enrolled Terminal Users */}
-      <div className="bg-white border border-slate-200/80 rounded-xl shadow-xs overflow-hidden">
-        <div className="px-4 py-3 bg-slate-50 border-b border-slate-200/80 flex flex-col md:flex-row md:items-center justify-between gap-2">
+                <div className="flex items-center justify-between text-[11px] text-muted-foreground pt-1.5 border-t border-border/50">
+                  <span className="tabular-nums">
+                    {d.userCount} users ({d.faceCount} faces)
+                  </span>
+                  <span className="tabular-nums">
+                    {d.lastLogAt
+                      ? new Date(d.lastLogAt).toLocaleTimeString("en-IN", {
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })
+                      : "Active"}
+                  </span>
+                </div>
+              </Card>
+            );
+          })}
+        </div>
+      )}
+
+      {/* 2. Enrolled Terminal Users (Clean Toolbar + Responsive Mobile/Desktop Views) */}
+      <Card className="border-border/60 bg-card overflow-hidden shadow-2xs">
+        <div className="px-4 py-3 border-b border-border/60 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
           <div className="flex items-center gap-2">
-            <span className="font-bold text-xs uppercase tracking-wider text-slate-700">
-              Terminal Enrolled Users ({users.length})
+            <Radio className="h-4 w-4 text-primary shrink-0" />
+            <span className="text-xs sm:text-sm font-semibold text-foreground">
+              Enrolled Users
             </span>
+            <Badge variant="secondary" className="text-[11px] tabular-nums">
+              {users.length}
+            </Badge>
           </div>
+
           <div className="flex flex-wrap items-center gap-2">
-            <div className="relative">
-              <Search className="h-3.5 w-3.5 text-slate-400 absolute left-2.5 top-2.5" />
+            <div className="relative flex-1 sm:flex-initial">
+              <Search className="h-3.5 w-3.5 text-muted-foreground absolute left-2.5 top-2.5" />
               <Input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search UserID, name, card..."
-                className="pl-8 h-8 w-56 text-xs"
+                placeholder="Search ID, name, card..."
+                className="pl-8 h-8 w-full sm:w-48 text-xs"
               />
             </div>
+
             <select
               value={deviceFilter}
               onChange={(e) => setDeviceFilter(e.target.value)}
-              className="h-8 rounded-md border border-slate-200 bg-white px-2.5 text-xs text-slate-700"
+              className="h-8 rounded-md border border-border/70 bg-background px-2.5 text-xs text-foreground"
             >
-              <option value="ALL">All Devices ({devices.length})</option>
+              <option value="ALL">All Terminals ({devices.length})</option>
               {devices.map((d) => (
                 <option key={d.id} value={d.serialNumber}>
-                  {d.name} ({d.serialNumber})
+                  {d.name}
                 </option>
               ))}
             </select>
-            <label className="inline-flex items-center gap-1.5 text-xs text-slate-600 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={showDeleted}
-                onChange={(e) => setShowDeleted(e.target.checked)}
-                className="rounded border-slate-300"
+
+            <Button
+              size="sm"
+              onClick={openAddModal}
+              disabled={submitting}
+              className="h-8 gap-1.5 text-xs font-medium"
+            >
+              <UserPlus className="h-3.5 w-3.5" />
+              Enroll User
+            </Button>
+
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={submitting}
+                    className="h-8 gap-1.5 text-xs font-medium"
+                  >
+                    <Terminal className="h-3.5 w-3.5 text-muted-foreground" />
+                    <span className="hidden sm:inline">Device Tools</span>
+                    <ChevronDown className="h-3 w-3 opacity-60" />
+                  </Button>
+                }
               />
-              Show deleted
-            </label>
+              <DropdownMenuContent align="end" className="w-56 text-xs">
+                <DropdownMenuGroup>
+                  <DropdownMenuLabel>TimeWatch Operations</DropdownMenuLabel>
+                  <DropdownMenuItem
+                    onClick={() => void handleSyncTime()}
+                    className="gap-2 cursor-pointer"
+                  >
+                    <Clock className="h-3.5 w-3.5" />
+                    Sync Clock (Selected/All)
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    onClick={() => openPullLogsFor()}
+                    className="gap-2 cursor-pointer"
+                  >
+                    <DownloadCloud className="h-3.5 w-3.5" />
+                    Pull Historical Logs
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    onClick={() => void handleRefreshUserDetails()}
+                    className="gap-2 cursor-pointer"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" />
+                    Fetch User Details
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    onClick={() => void handleCheckCommands("False")}
+                    className="gap-2 cursor-pointer"
+                  >
+                    <Terminal className="h-3.5 w-3.5" />
+                    Check Pending HW Commands
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    onClick={() => setShowDeleted((v) => !v)}
+                    className="gap-2 cursor-pointer"
+                  >
+                    <Eye className="h-3.5 w-3.5" />
+                    {showDeleted ? "Hide Deleted Users" : "Show Deleted Users"}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    onClick={() => void loadData(false)}
+                    className="gap-2 cursor-pointer"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" />
+                    Refresh List
+                  </DropdownMenuItem>
+                </DropdownMenuGroup>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
         </div>
 
         {isLoading ? (
-          <div className="p-8 text-center text-xs text-slate-500">
+          <div className="p-8 text-center text-xs text-muted-foreground">
             Loading terminal users...
           </div>
         ) : users.length === 0 ? (
-          <div className="p-10 text-center text-xs text-slate-500">
-            No terminal user records synced yet. Click <strong>Add / Edit User</strong>, <strong>Fetch User Details</strong>, or wait for ANKUR worker sync.
+          <div className="p-10 text-center text-xs text-muted-foreground">
+            No terminal user records found. Click <strong>Enroll User</strong> or open{" "}
+            <strong>Device Tools</strong> to fetch details.
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50 text-slate-600 font-semibold border-b">
-                <tr>
-                  <th className="px-4 py-2.5">User ID / Name</th>
-                  <th className="px-4 py-2.5">Device Serial</th>
-                  <th className="px-4 py-2.5">Card / Access</th>
-                  <th className="px-4 py-2.5">Sync Status</th>
-                  <th className="px-4 py-2.5 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 text-slate-700">
-                {users.map((u) => (
-                  <tr key={u.id} className="hover:bg-slate-50/80">
-                    <td className="px-4 py-2.5">
-                      <div className="flex items-center gap-2.5">
-                        {u.photoDataUrl ? (
-                          <img
-                            src={u.photoDataUrl}
-                            alt={u.name}
-                            onClick={() =>
-                              setPreviewPhoto({
-                                userId: u.userId,
-                                name: u.name,
-                                url: u.photoDataUrl!,
-                              })
-                            }
-                            className="h-7 w-7 rounded object-cover border border-slate-200 cursor-pointer"
-                          />
-                        ) : null}
-                        <div>
-                          <div className="font-bold text-slate-900">{u.name}</div>
-                          <div className="text-[11px] font-mono text-slate-500">
-                            UserID: {u.userId}
-                          </div>
-                        </div>
-                      </div>
-                    </td>
-                    <td className="px-4 py-2.5 font-mono text-[11px] text-slate-700">
-                      {u.deviceSerial}
-                    </td>
-                    <td className="px-4 py-2.5 text-[11px] text-slate-600">
-                      <div>Card: {u.cardNumber || "—"}</div>
-                      {(u.accessFrom || u.accessTo) && (
-                        <div className="text-[10px] text-slate-400">
-                          {u.accessFrom || "—"} → {u.accessTo || "—"}
-                        </div>
-                      )}
-                    </td>
-                    <td className="px-4 py-2.5">
-                      {u.isDeleted ? (
-                        <Badge className="bg-slate-100 text-slate-600 border-slate-200">
-                          Deleted
-                        </Badge>
-                      ) : u.syncStatus === "SYNCED" ? (
-                        <Badge className="bg-emerald-50 text-emerald-700 border-emerald-200">
-                          Synced
-                        </Badge>
-                      ) : u.syncStatus === "ERROR" ? (
-                        <Badge className="bg-rose-50 text-rose-700 border-rose-200">
-                          Error
-                        </Badge>
+          <>
+            {/* Mobile PWA Cards */}
+            <div className="divide-y divide-border/50 md:hidden">
+              {users.map((u) => {
+                const photoLoading = commands.some(
+                  (c) =>
+                    c.commandType === "GET_USER_IMAGE" &&
+                    c.targetUserId === u.userId &&
+                    c.deviceSerial === u.deviceSerial &&
+                    (c.status === "PENDING" || c.status === "PROCESSING")
+                );
+                return (
+                  <div key={u.id} className="p-3.5 flex items-center justify-between gap-2.5">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      {u.photoDataUrl ? (
+                        <img
+                          src={u.photoDataUrl}
+                          alt={u.name}
+                          onClick={() => handlePhotoAction(u)}
+                          className="h-9 w-9 rounded-lg object-cover border border-border shrink-0 cursor-pointer"
+                        />
                       ) : (
-                        <Badge className="bg-amber-50 text-amber-700 border-amber-200">
-                          {u.syncStatus}
-                        </Badge>
-                      )}
-                      {u.lastError && (
-                        <div className="text-[10px] text-rose-600 mt-0.5 max-w-[200px] truncate">
-                          {u.lastError}
+                        <div className="h-9 w-9 rounded-lg bg-muted flex items-center justify-center text-xs font-semibold text-muted-foreground shrink-0">
+                          {u.name.slice(0, 2).toUpperCase()}
                         </div>
                       )}
-                    </td>
-                    <td className="px-4 py-2.5 text-right">
-                      <div className="inline-flex items-center gap-1.5">
-                        <button
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold text-foreground truncate">
+                          {u.name}
+                        </p>
+                        <p className="text-[11px] font-mono text-muted-foreground truncate">
+                          #{u.userId} • {u.deviceSerial}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1 shrink-0">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        disabled={submitting || photoLoading}
+                        onClick={() => handlePhotoAction(u)}
+                        className="h-8 w-8 text-muted-foreground"
+                        title="Photo"
+                      >
+                        {photoLoading ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <ImageIcon className="h-3.5 w-3.5" />
+                        )}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        disabled={submitting}
+                        onClick={() => openEditModal(u)}
+                        className="h-8 w-8 text-muted-foreground"
+                        title="Edit"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </Button>
+                      {!u.isDeleted && (
+                        <Button
                           type="button"
-                          onClick={() => openEditModal(u)}
+                          variant="ghost"
+                          size="icon"
                           disabled={submitting}
-                          className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded border border-slate-200 hover:bg-slate-100 text-slate-700 cursor-pointer"
-                          title="Edit User (AddUser upsert)"
+                          onClick={() => handleDeleteUser(u)}
+                          className="h-8 w-8 text-rose-600"
+                          title="Delete"
                         >
-                          <Pencil className="h-3 w-3" />
-                          Edit
-                        </button>
-                        {(() => {
-                          const photoLoading = commands.some(
-                            (c) =>
-                              c.commandType === "GET_USER_IMAGE" &&
-                              c.targetUserId === u.userId &&
-                              c.deviceSerial === u.deviceSerial &&
-                              (c.status === "PENDING" || c.status === "PROCESSING")
-                          );
-                          return (
-                            <button
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Desktop Minimal Table */}
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-muted/40 text-muted-foreground font-medium border-b border-border/60">
+                  <tr>
+                    <th className="px-4 py-2.5">User</th>
+                    <th className="px-4 py-2.5">Device Serial</th>
+                    <th className="px-4 py-2.5">Card / Access</th>
+                    <th className="px-4 py-2.5">Status</th>
+                    <th className="px-4 py-2.5 text-right w-28">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border/50">
+                  {users.map((u) => {
+                    const photoLoading = commands.some(
+                      (c) =>
+                        c.commandType === "GET_USER_IMAGE" &&
+                        c.targetUserId === u.userId &&
+                        c.deviceSerial === u.deviceSerial &&
+                        (c.status === "PENDING" || c.status === "PROCESSING")
+                    );
+                    return (
+                      <tr key={u.id} className="hover:bg-muted/30 transition-colors">
+                        <td className="px-4 py-2.5">
+                          <div className="flex items-center gap-2.5">
+                            {u.photoDataUrl ? (
+                              <img
+                                src={u.photoDataUrl}
+                                alt={u.name}
+                                onClick={() => handlePhotoAction(u)}
+                                className="h-7 w-7 rounded object-cover border border-border cursor-pointer"
+                              />
+                            ) : null}
+                            <div>
+                              <div className="font-semibold text-foreground">{u.name}</div>
+                              <div className="text-[11px] font-mono text-muted-foreground">
+                                {u.userId}
+                              </div>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="px-4 py-2.5 font-mono text-[11px] text-muted-foreground">
+                          {u.deviceSerial}
+                        </td>
+                        <td className="px-4 py-2.5 text-[11px] text-muted-foreground">
+                          <div>{u.cardNumber || "—"}</div>
+                          {(u.accessFrom || u.accessTo) && (
+                            <div className="text-[10px]">
+                              {u.accessFrom || "—"} → {u.accessTo || "—"}
+                            </div>
+                          )}
+                        </td>
+                        <td className="px-4 py-2.5">
+                          {u.isDeleted ? (
+                            <Badge variant="outline" className="text-[11px] text-muted-foreground">
+                              Deleted
+                            </Badge>
+                          ) : u.syncStatus === "SYNCED" ? (
+                            <Badge
+                              variant="outline"
+                              className="text-[11px] bg-emerald-500/10 text-emerald-700 border-emerald-500/20"
+                            >
+                              Synced
+                            </Badge>
+                          ) : u.syncStatus === "ERROR" ? (
+                            <Badge
+                              variant="outline"
+                              className="text-[11px] bg-rose-500/10 text-rose-700 border-rose-500/20"
+                            >
+                              Error
+                            </Badge>
+                          ) : (
+                            <Badge
+                              variant="outline"
+                              className="text-[11px] bg-amber-500/10 text-amber-700 border-amber-500/20"
+                            >
+                              {u.syncStatus}
+                            </Badge>
+                          )}
+                        </td>
+                        <td className="px-4 py-2.5 text-right">
+                          <div className="inline-flex items-center gap-0.5">
+                            <Button
                               type="button"
-                              onClick={() => {
-                                if (u.photoDataUrl && u.photoDataUrl.startsWith("data:image/")) {
-                                  setPreviewPhoto({
-                                    userId: u.userId,
-                                    name: u.name,
-                                    url: u.photoDataUrl,
-                                  });
-                                } else {
-                                  void queueCommand(
-                                    {
-                                      commandType: "GET_USER_IMAGE",
-                                      deviceId: u.deviceSerial,
-                                      userId: u.userId,
-                                    },
-                                    `Fetching face image for ${u.name} (${u.userId})...`,
-                                    { userId: u.userId, name: u.name }
-                                  );
-                                }
-                              }}
+                              variant="ghost"
+                              size="icon"
+                              onClick={() => handlePhotoAction(u)}
                               disabled={submitting || photoLoading}
-                              className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded border border-slate-200 hover:bg-slate-100 text-slate-700 cursor-pointer disabled:opacity-60"
-                              title="GetUserImage"
+                              title="View / Fetch Face Photo"
+                              className="h-7 w-7 text-muted-foreground hover:text-foreground"
                             >
                               {photoLoading ? (
-                                <Loader2 className="h-3 w-3 animate-spin" />
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
                               ) : (
-                                <ImageIcon className="h-3 w-3" />
+                                <ImageIcon className="h-3.5 w-3.5" />
                               )}
-                              {photoLoading ? "Fetching..." : "Photo"}
-                            </button>
-                          );
-                        })()}
-                        {!u.isDeleted && (
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteUser(u)}
-                            disabled={submitting}
-                            className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 cursor-pointer"
-                            title="DeleteUser from device"
-                          >
-                            <Trash2 className="h-3 w-3" />
-                            Delete
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              onClick={() => openEditModal(u)}
+                              disabled={submitting}
+                              title="Edit Terminal User"
+                              className="h-7 w-7 text-muted-foreground hover:text-foreground"
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                            </Button>
+                            {!u.isDeleted && (
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                onClick={() => handleDeleteUser(u)}
+                                disabled={submitting}
+                                title="Delete User from Device"
+                                className="h-7 w-7 text-muted-foreground hover:text-rose-600"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </Button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
-      </div>
+      </Card>
 
-      {/* Hardware Command Execution Queue */}
-      <div className="bg-white border border-slate-200/80 rounded-xl shadow-xs overflow-hidden">
-        <div className="px-4 py-3 bg-slate-50 border-b border-slate-200/80 flex items-center justify-between">
-          <span className="font-bold text-xs uppercase tracking-wider text-slate-700">
-            Command Queue &amp; Execution Log ({commands.length})
+      {/* 3. Collapsible Command Queue Accordion */}
+      <Card className="border-border/60 bg-card overflow-hidden shadow-2xs">
+        <button
+          type="button"
+          onClick={() => setQueueOpen((v) => !v)}
+          className="w-full px-4 py-2.5 flex items-center justify-between text-left hover:bg-muted/30 transition-colors cursor-pointer"
+        >
+          <div className="flex items-center gap-2 text-xs">
+            {queueOpen ? (
+              <ChevronDown className="h-4 w-4 text-muted-foreground" />
+            ) : (
+              <ChevronRight className="h-4 w-4 text-muted-foreground" />
+            )}
+            <span className="font-semibold text-foreground">
+              Command Activity Log ({commands.length})
+            </span>
+            {runningCmdCount > 0 && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/10 px-2 py-0.5 text-[10px] font-medium text-amber-700">
+                <Loader2 className="h-3 w-3 animate-spin" /> {runningCmdCount} running
+              </span>
+            )}
+            {failedCmdCount > 0 && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/10 px-2 py-0.5 text-[10px] font-medium text-rose-700">
+                {failedCmdCount} failed
+              </span>
+            )}
+          </div>
+          <span className="text-[11px] text-muted-foreground">
+            {queueOpen ? "Hide" : "Show"}
           </span>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => loadData(false)}
-            className="h-7 text-xs gap-1"
-          >
-            <RefreshCw className="h-3 w-3" />
-            Refresh
-          </Button>
-        </div>
+        </button>
 
-        {commands.length === 0 ? (
-          <div className="p-8 text-center text-xs text-slate-500">
-            No terminal commands queued yet.
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50 text-slate-600 font-semibold border-b">
-                <tr>
-                  <th className="px-4 py-2.5">Command</th>
-                  <th className="px-4 py-2.5">Target Device / User</th>
-                  <th className="px-4 py-2.5">Status</th>
-                  <th className="px-4 py-2.5">Response</th>
-                  <th className="px-4 py-2.5">Requested</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 text-slate-700">
+        {queueOpen && (
+          <div className="border-t border-border/60">
+            {commands.length === 0 ? (
+              <div className="p-6 text-center text-xs text-muted-foreground">
+                No terminal commands queued yet.
+              </div>
+            ) : (
+              <div className="divide-y divide-border/50">
                 {commands.map((cmd) => (
-                  <tr key={cmd.id} className="hover:bg-slate-50/80">
-                    <td className="px-4 py-2.5 font-mono font-bold text-slate-900 text-[11px]">
-                      {cmd.commandType}
-                    </td>
-                    <td className="px-4 py-2.5 text-[11px]">
-                      <div className="font-mono text-slate-700">
-                        {cmd.deviceSerial || "—"}
-                      </div>
-                      {cmd.targetUserId && (
-                        <div className="text-slate-500 font-mono">
-                          User: {cmd.targetUserId}
-                        </div>
-                      )}
-                    </td>
-                    <td className="px-4 py-2.5">
-                      {cmd.status === "COMPLETED" && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                          <CheckCircle2 className="h-3 w-3" /> Completed
-                        </span>
-                      )}
-                      {cmd.status === "FAILED" && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-50 text-rose-700 border border-rose-200">
-                          <AlertCircle className="h-3 w-3" /> Failed
-                        </span>
-                      )}
-                      {(cmd.status === "PENDING" || cmd.status === "PROCESSING") && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200">
-                          <Loader2 className="h-3 w-3 animate-spin" /> {cmd.status}
-                        </span>
-                      )}
-                    </td>
-                    <td className="px-4 py-2.5 text-[11px] text-slate-600 max-w-xs">
-                      <div className="flex items-center gap-2">
-                        <div className="truncate flex-1" title={cmd.responseMessage || ""}>
-                          {cmd.responseMessage || "Waiting for ANKUR sync worker..."}
-                        </div>
-                        {cmd.status === "FAILED" && (
-                          <button
-                            type="button"
-                            onClick={() => void handleRetryCommand(cmd)}
-                            disabled={submitting}
-                            className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-semibold rounded border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 shrink-0 cursor-pointer"
-                            title="Retry command"
-                          >
-                            <RotateCcw className="h-2.5 w-2.5" />
-                            Retry
-                          </button>
+                  <div
+                    key={cmd.id}
+                    className="px-4 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
+                  >
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <span className="mt-0.5 shrink-0">
+                        {cmd.status === "COMPLETED" ? (
+                          <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                        ) : cmd.status === "FAILED" ? (
+                          <AlertCircle className="h-4 w-4 text-rose-600" />
+                        ) : (
+                          <Loader2 className="h-4 w-4 text-amber-600 animate-spin" />
                         )}
-                      </div>
-                      {cmd.resultPayload != null && (
-                        <details className="mt-1">
-                          <summary className="text-[10px] text-slate-400 cursor-pointer">
-                            Inspect result JSON
-                          </summary>
-                          <pre className="mt-1 p-2 bg-slate-900 text-slate-100 rounded text-[10px] max-h-36 overflow-auto">
-                            {JSON.stringify(cmd.resultPayload, null, 2)}
-                          </pre>
-                        </details>
-                      )}
-                    </td>
-                    <td className="px-4 py-2.5 text-[11px] text-slate-500">
-                      <div>{cmd.requestedByName || "HR Admin"}</div>
-                      <div>
-                        {new Date(cmd.createdAt).toLocaleString("en-IN")}
-                        {cmd.executedAt && (
-                          <span className="ml-1 text-[10px] text-slate-400">
-                            (
-                            {Math.max(
-                              0,
-                              (new Date(cmd.executedAt).getTime() -
-                                new Date(cmd.createdAt).getTime()) /
-                                1000
-                            ).toFixed(1)}
-                            s)
+                      </span>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-mono font-semibold text-foreground">
+                            {cmd.commandType}
                           </span>
-                        )}
+                          <span className="text-[11px] font-mono text-muted-foreground">
+                            {cmd.deviceSerial || "ALL"}
+                            {cmd.targetUserId ? ` • User ${cmd.targetUserId}` : ""}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-muted-foreground truncate">
+                          {cmd.responseMessage || "Waiting for ANKUR sync worker..."}
+                        </p>
                       </div>
-                    </td>
-                  </tr>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0 pl-6 sm:pl-0">
+                      <span className="text-[11px] text-muted-foreground tabular-nums">
+                        {new Date(cmd.createdAt).toLocaleTimeString("en-IN", {
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })}
+                      </span>
+                      {cmd.status === "FAILED" && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={submitting}
+                          onClick={() => void handleRetryCommand(cmd)}
+                          className="h-7 gap-1 px-2 text-[11px] text-rose-700 border-rose-500/30"
+                        >
+                          <RotateCcw className="h-3 w-3" />
+                          Retry
+                        </Button>
+                      )}
+                    </div>
+                  </div>
                 ))}
-              </tbody>
-            </table>
+              </div>
+            )}
           </div>
         )}
-      </div>
+      </Card>
 
-      {/* Add / Edit User Modal */}
-      {userModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4">
-          <div className="bg-white rounded-xl border border-slate-200 shadow-xl w-full max-w-lg overflow-hidden">
-            <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
-              <h4 className="text-sm font-bold text-slate-900">
-                {isEditMode ? "Edit Terminal User (AddUser)" : "Enroll Terminal User (AddUser)"}
-              </h4>
-              <button
-                type="button"
-                onClick={() => setUserModalOpen(false)}
-                className="text-slate-400 hover:text-slate-700"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <form onSubmit={handleSaveUser} className="p-5 space-y-3 text-xs">
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">
-                    UserID *
-                  </label>
-                  <Input
-                    value={formUserId}
-                    onChange={(e) => setFormUserId(e.target.value)}
-                    disabled={isEditMode}
-                    placeholder="e.g. 9004 or F100523"
-                    required
-                    className="h-8 text-xs font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">
-                    Name *
-                  </label>
-                  <Input
-                    value={formName}
-                    onChange={(e) => setFormName(e.target.value)}
-                    placeholder="Employee Full Name"
-                    required
-                    className="h-8 text-xs"
-                  />
-                </div>
-              </div>
+      {/* Enroll / Edit User Dialog */}
+      <Dialog open={userModalOpen} onOpenChange={setUserModalOpen}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="text-sm">
+              {isEditMode ? "Edit Terminal User" : "Enroll Terminal User"}
+            </DialogTitle>
+            <DialogDescription className="text-xs">
+              Queues an AddUser command executed on selected terminals via ANKUR.
+            </DialogDescription>
+          </DialogHeader>
 
-              <div className="grid grid-cols-3 gap-3">
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">
-                    Card (Optional)
-                  </label>
-                  <Input
-                    value={formCard}
-                    onChange={(e) => setFormCard(e.target.value)}
-                    placeholder="12345878"
-                    className="h-8 text-xs font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">
-                    Access From
-                  </label>
-                  <Input
-                    value={formAccessFrom}
-                    onChange={(e) => setFormAccessFrom(e.target.value)}
-                    placeholder="2026-01-01 00:00:00"
-                    className="h-8 text-xs font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">
-                    Access To
-                  </label>
-                  <Input
-                    value={formAccessTo}
-                    onChange={(e) => setFormAccessTo(e.target.value)}
-                    placeholder="2028-12-31 23:59:59"
-                    className="h-8 text-xs font-mono"
-                  />
-                </div>
-              </div>
-
+          <form onSubmit={handleSaveUser} className="space-y-3 text-xs">
+            <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block font-semibold text-slate-700 mb-1.5">
-                  Target Device(s) *
-                </label>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-36 overflow-y-auto border border-slate-200 rounded-md p-2.5">
-                  {devices.map((d) => (
-                    <label
-                      key={d.serialNumber}
-                      className="flex items-center gap-2 text-[11px] cursor-pointer"
-                    >
-                      <input
-                        type="checkbox"
-                        checked={formDeviceIds.includes(d.serialNumber)}
-                        onChange={() =>
-                          toggleDevice(d.serialNumber, formDeviceIds, setFormDeviceIds)
-                        }
-                      />
-                      <span className="font-medium text-slate-800 truncate">{d.name}</span>
-                      <span className="font-mono text-[10px] text-slate-400">
-                        ({d.serialNumber})
-                      </span>
-                    </label>
-                  ))}
-                </div>
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setUserModalOpen(false)}
-                >
-                  Cancel
-                </Button>
-                <Button
-                  type="submit"
-                  size="sm"
-                  disabled={submitting}
-                  className="bg-slate-900 hover:bg-slate-800 text-white"
-                >
-                  {submitting ? "Queuing..." : "Queue AddUser Command"}
-                </Button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Pull Logs Modal */}
-      {pullModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4">
-          <div className="bg-white rounded-xl border border-slate-200 shadow-xl w-full max-w-md overflow-hidden">
-            <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
-              <h4 className="text-sm font-bold text-slate-900">
-                Pull Logs From Devices (PullLogs)
-              </h4>
-              <button
-                type="button"
-                onClick={() => setPullModalOpen(false)}
-                className="text-slate-400 hover:text-slate-700"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <form onSubmit={handlePullLogsSubmit} className="p-5 space-y-3 text-xs">
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">
-                    FromDate (YYYY-MM-DD HH:mm)
-                  </label>
-                  <Input
-                    value={pullFromDate}
-                    onChange={(e) => setPullFromDate(e.target.value)}
-                    required
-                    className="h-8 text-xs font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">
-                    ToDate (YYYY-MM-DD HH:mm)
-                  </label>
-                  <Input
-                    value={pullToDate}
-                    onChange={(e) => setPullToDate(e.target.value)}
-                    required
-                    className="h-8 text-xs font-mono"
-                  />
-                </div>
+                <label className="block font-medium text-foreground mb-1">UserID *</label>
+                <Input
+                  value={formUserId}
+                  onChange={(e) => setFormUserId(e.target.value)}
+                  disabled={isEditMode}
+                  placeholder="e.g. 9004"
+                  required
+                  className="h-8 text-xs font-mono"
+                />
               </div>
               <div>
-                <label className="block font-semibold text-slate-700 mb-1.5">
-                  Target Device(s)
-                </label>
-                <div className="space-y-1 max-h-36 overflow-y-auto border border-slate-200 rounded-md p-2.5">
-                  {devices.map((d) => (
-                    <label
-                      key={d.serialNumber}
-                      className="flex items-center gap-2 text-[11px] cursor-pointer"
-                    >
-                      <input
-                        type="checkbox"
-                        checked={pullDeviceIds.includes(d.serialNumber)}
-                        onChange={() =>
-                          toggleDevice(d.serialNumber, pullDeviceIds, setPullDeviceIds)
-                        }
-                      />
-                      <span className="font-medium">{d.name}</span>
-                      <span className="font-mono text-slate-400">({d.serialNumber})</span>
-                    </label>
-                  ))}
-                </div>
+                <label className="block font-medium text-foreground mb-1">Name *</label>
+                <Input
+                  value={formName}
+                  onChange={(e) => setFormName(e.target.value)}
+                  placeholder="Full Name"
+                  required
+                  className="h-8 text-xs"
+                />
               </div>
-              <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setPullModalOpen(false)}
-                >
-                  Cancel
-                </Button>
-                <Button
-                  type="submit"
-                  size="sm"
-                  disabled={submitting}
-                  className="bg-slate-900 hover:bg-slate-800 text-white"
-                >
-                  Queue PullLogs
-                </Button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Photo Preview Modal */}
-      {previewPhoto && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4">
-          <div className="bg-white rounded-xl border border-slate-200 shadow-xl p-5 max-w-xs w-full space-y-3 text-center">
-            <div className="flex items-center justify-between">
-              <div className="text-left">
-                <div className="text-sm font-bold text-slate-900">{previewPhoto.name}</div>
-                <div className="text-xs font-mono text-slate-500">{previewPhoto.userId}</div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setPreviewPhoto(null)}
-                className="text-slate-400 hover:text-slate-700"
-              >
-                <X className="h-4 w-4" />
-              </button>
             </div>
+
+            <div className="grid grid-cols-3 gap-2.5">
+              <div>
+                <label className="block font-medium text-foreground mb-1">Card</label>
+                <Input
+                  value={formCard}
+                  onChange={(e) => setFormCard(e.target.value)}
+                  placeholder="Optional"
+                  className="h-8 text-xs font-mono"
+                />
+              </div>
+              <div>
+                <label className="block font-medium text-foreground mb-1">Access From</label>
+                <Input
+                  value={formAccessFrom}
+                  onChange={(e) => setFormAccessFrom(e.target.value)}
+                  placeholder="2026-01-01 00:00:00"
+                  className="h-8 text-xs font-mono"
+                />
+              </div>
+              <div>
+                <label className="block font-medium text-foreground mb-1">Access To</label>
+                <Input
+                  value={formAccessTo}
+                  onChange={(e) => setFormAccessTo(e.target.value)}
+                  placeholder="2028-12-31 23:59:59"
+                  className="h-8 text-xs font-mono"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block font-medium text-foreground mb-1.5">
+                Target Terminals *
+              </label>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-32 overflow-y-auto border border-border rounded-md p-2.5">
+                {devices.map((d) => (
+                  <label
+                    key={d.serialNumber}
+                    className="flex items-center gap-2 text-[11px] cursor-pointer"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={formDeviceIds.includes(d.serialNumber)}
+                      onChange={() =>
+                        toggleDevice(d.serialNumber, formDeviceIds, setFormDeviceIds)
+                      }
+                    />
+                    <span className="font-medium truncate">{d.name}</span>
+                  </label>
+                ))}
+              </div>
+            </div>
+
+            <DialogFooter className="pt-2">
+              <Button type="button" variant="outline" size="sm" onClick={() => setUserModalOpen(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" size="sm" disabled={submitting}>
+                {submitting ? "Queuing..." : "Save & Queue"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Pull Logs Dialog */}
+      <Dialog open={pullModalOpen} onOpenChange={setPullModalOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-sm">Pull Historical Device Logs</DialogTitle>
+            <DialogDescription className="text-xs">
+              Fetches stored attendance logs directly from the selected TimeWatch devices.
+            </DialogDescription>
+          </DialogHeader>
+
+          <form onSubmit={handlePullLogsSubmit} className="space-y-3 text-xs">
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block font-medium text-foreground mb-1">From</label>
+                <Input
+                  value={pullFromDate}
+                  onChange={(e) => setPullFromDate(e.target.value)}
+                  required
+                  className="h-8 text-xs font-mono"
+                />
+              </div>
+              <div>
+                <label className="block font-medium text-foreground mb-1">To</label>
+                <Input
+                  value={pullToDate}
+                  onChange={(e) => setPullToDate(e.target.value)}
+                  required
+                  className="h-8 text-xs font-mono"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block font-medium text-foreground mb-1.5">Terminals</label>
+              <div className="space-y-1 max-h-32 overflow-y-auto border border-border rounded-md p-2.5">
+                {devices.map((d) => (
+                  <label
+                    key={d.serialNumber}
+                    className="flex items-center gap-2 text-[11px] cursor-pointer"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={pullDeviceIds.includes(d.serialNumber)}
+                      onChange={() =>
+                        toggleDevice(d.serialNumber, pullDeviceIds, setPullDeviceIds)
+                      }
+                    />
+                    <span className="font-medium">{d.name}</span>
+                    <span className="font-mono text-muted-foreground">({d.serialNumber})</span>
+                  </label>
+                ))}
+              </div>
+            </div>
+
+            <DialogFooter className="pt-2">
+              <Button type="button" variant="outline" size="sm" onClick={() => setPullModalOpen(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" size="sm" disabled={submitting}>
+                Queue PullLogs
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Face Photo Preview Dialog */}
+      <Dialog open={Boolean(previewPhoto)} onOpenChange={(open) => !open && setPreviewPhoto(null)}>
+        <DialogContent className="max-w-xs text-center">
+          <DialogHeader>
+            <DialogTitle className="text-sm">{previewPhoto?.name}</DialogTitle>
+            <DialogDescription className="text-xs font-mono">
+              UserID: {previewPhoto?.userId}
+            </DialogDescription>
+          </DialogHeader>
+          {previewPhoto && (
             <img
               src={previewPhoto.url}
               alt={previewPhoto.name}
-              className="w-48 h-48 mx-auto rounded-lg object-cover border border-slate-200"
+              className="w-48 h-48 mx-auto rounded-lg object-cover border border-border"
             />
-          </div>
-        </div>
-      )}
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
