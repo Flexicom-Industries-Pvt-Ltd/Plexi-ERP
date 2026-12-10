@@ -2,6 +2,7 @@ import nodemailer from "nodemailer";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import cache from "@/lib/cache";
+import { ApiError } from "@/lib/exceptions";
 import { decryptSecret, encryptSecret } from "@/lib/crypto/secret-box";
 
 export const SMTP_KEYS = {
@@ -52,19 +53,44 @@ export interface PublicSupportInfo {
   supportPhone: string;
 }
 
-export const SmtpSettingsSchema = z.object({
-  enabled: z.boolean(),
-  host: z.string().trim().max(255),
-  port: z.number().int().min(1).max(65535),
-  secure: z.boolean(),
-  user: z.string().trim().max(255),
-  pass: z.string().max(512).optional(),
-  clearPassword: z.boolean().optional(),
-  fromName: z.string().trim().max(120),
-  fromEmail: z.string().trim().max(255),
-  supportEmail: z.string().trim().max(255).optional(),
-  supportPhone: z.string().trim().max(64).optional(),
-});
+export const SmtpSettingsSchema = z
+  .object({
+    enabled: z.boolean(),
+    host: z.string().trim().max(255),
+    port: z.number().int().min(1).max(65535),
+    secure: z.boolean(),
+    user: z.string().trim().max(255),
+    pass: z.string().max(512).optional(),
+    clearPassword: z.boolean().optional(),
+    fromName: z.string().trim().max(120),
+    fromEmail: z.string().trim().max(255),
+    supportEmail: z.string().trim().max(255).optional(),
+    supportPhone: z.string().trim().max(64).optional(),
+  })
+  .superRefine((val, ctx) => {
+    if (!val.enabled) return;
+    if (!val.host) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["host"],
+        message: "SMTP Host is required when enabling outgoing mail.",
+      });
+    }
+    if (!val.user) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["user"],
+        message: "SMTP Username is required when enabling outgoing mail.",
+      });
+    }
+    if (!val.fromEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val.fromEmail)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["fromEmail"],
+        message: "A valid From Email address is required when enabling outgoing mail.",
+      });
+    }
+  });
 
 export const SupportSettingsSchema = z.object({
   supportEmail: z
@@ -98,6 +124,30 @@ const KEY_DESCRIPTIONS: Record<string, string> = {
   [SMTP_KEYS.SUPPORT_EMAIL]: "IT / Admin Support Contact Email shown on Login",
   [SMTP_KEYS.SUPPORT_PHONE]: "IT / Admin Support Phone Extension shown on Login",
 };
+
+function classifySmtpError(err: unknown, host: string, port: number): string {
+  const raw = err instanceof Error ? err.message : String(err || "");
+  const code = (err as { code?: string; responseCode?: number } | null)?.code || "";
+  const respCode = (err as { responseCode?: number } | null)?.responseCode;
+
+  if (code === "EAUTH" || respCode === 535 || /invalid login|authentication failed|535/i.test(raw)) {
+    return "SMTP authentication failed. Check SMTP Username and App Password in Organization Settings → Email & SMTP.";
+  }
+  if (respCode === 550 || respCode === 553 || /sender|relay|550|553/i.test(raw)) {
+    return "Mail server rejected the sender address. Ensure From Email matches your authenticated SMTP account.";
+  }
+  if (
+    code === "ENOTFOUND" ||
+    code === "ECONNECTION" ||
+    code === "ECONNREFUSED" ||
+    code === "ETIMEDOUT" ||
+    code === "ESOCKET" ||
+    /timed?out|ECONNREFUSED|ENOTFOUND/i.test(raw)
+  ) {
+    return `Could not reach mail server (${host}:${port}). Verify SMTP Host, Port, and SSL/TLS setting.`;
+  }
+  return raw || "Mail server rejected the request. Check SMTP configuration.";
+}
 
 function createSmtpTransport(cfg: SmtpRuntimeConfig) {
   return nodemailer.createTransport({
@@ -178,7 +228,7 @@ export class MailService {
         pass,
         fromName: map.get(SMTP_KEYS.FROM_NAME) || "Flexicom ERP",
         fromEmail: map.get(SMTP_KEYS.FROM_EMAIL) || user,
-        supportEmail: map.get(SMTP_KEYS.SUPPORT_EMAIL) || user || "",
+        supportEmail: map.get(SMTP_KEYS.SUPPORT_EMAIL) || "",
         supportPhone: map.get(SMTP_KEYS.SUPPORT_PHONE) || "",
       };
     });
@@ -216,6 +266,22 @@ export class MailService {
     updatedByUserId?: string
   ): Promise<SmtpPublicSettings> {
     const parsed = SmtpSettingsSchema.parse(input);
+    const hasNewPass = Boolean(parsed.pass && parsed.pass.trim().length > 0);
+
+    if (parsed.enabled && (!hasNewPass || parsed.clearPassword)) {
+      const existing = await db.configParameter.findUnique({
+        where: { key: SMTP_KEYS.PASS },
+        select: { value: true },
+      });
+      const existingPass = existing?.value ? decryptSecret(existing.value) : process.env.SMTP_PASS || "";
+      if (parsed.clearPassword || !existingPass) {
+        throw new ApiError(
+          "SMTP Password / App Password is required to enable outgoing mail.",
+          400,
+          "SMTP_PASSWORD_REQUIRED"
+        );
+      }
+    }
 
     const pairs: Array<[string, string]> = [
       [SMTP_KEYS.ENABLED, String(parsed.enabled)],
@@ -270,66 +336,88 @@ export class MailService {
   }): Promise<{ ok: boolean; messageId?: string; reason?: string }> {
     const cfg = await MailService.getRuntimeConfig();
     if (!cfg.enabled || !cfg.host || !cfg.user || !cfg.pass) {
-      return { ok: false, reason: "SMTP_NOT_CONFIGURED" };
-    }
-
-    const transporter = createSmtpTransport(cfg);
-
-    const fromAddress = cfg.fromEmail || cfg.user;
-    const fromHeader = cfg.fromName
-      ? `"${cfg.fromName.replace(/"/g, "")}" <${fromAddress}>`
-      : fromAddress;
-
-    const info = await transporter.sendMail({
-      from: fromHeader,
-      to: params.to,
-      ...(params.replyTo ? { replyTo: params.replyTo } : {}),
-      subject: params.subject,
-      text: params.text,
-      html: params.html,
-      ...(params.attachments && params.attachments.length > 0
-        ? { attachments: params.attachments }
-        : {}),
-    });
-
-    return { ok: true, messageId: info.messageId };
-  }
-
-  static async sendTestEmail(toEmail: string): Promise<{ messageId?: string }> {
-    const cfg = await MailService.getRuntimeConfig();
-    if (!cfg.host || !cfg.user || !cfg.pass) {
-      throw new Error(
-        "SMTP Host, Username, and Password must be saved before sending a test email."
+      throw new ApiError(
+        "Email service is not configured yet. Enable SMTP under Organization Settings → Email & SMTP.",
+        422,
+        "SMTP_NOT_CONFIGURED"
       );
     }
 
     const transporter = createSmtpTransport(cfg);
 
-    await transporter.verify();
-
     const fromAddress = cfg.fromEmail || cfg.user;
     const fromHeader = cfg.fromName
       ? `"${cfg.fromName.replace(/"/g, "")}" <${fromAddress}>`
       : fromAddress;
 
-    const info = await transporter.sendMail({
-      from: fromHeader,
-      to: toEmail,
-      subject: "Flexicom ERP — SMTP Connection Verified",
-      text: `SMTP test succeeded from ${cfg.host}:${cfg.port} at ${new Date().toISOString()}.`,
-      html: `
-        <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; max-width: 520px; padding: 20px; border: 1px solid #e2e8f0; border-radius: 10px;">
-          <h2 style="margin: 0 0 8px; font-size: 16px; color: #0f172a;">Flexicom ERP SMTP Test Passed</h2>
-          <p style="margin: 0 0 12px; font-size: 13px; color: #475569;">
-            Outgoing mail is active and ready for password reset links and system alerts.
-          </p>
-          <p style="margin: 0; font-size: 12px; color: #64748b;">
-            Server: <strong>${cfg.host}:${cfg.port}</strong> (${cfg.secure ? "TLS/SSL" : "STARTTLS"})
-          </p>
-        </div>
-      `,
-    });
+    try {
+      const info = await transporter.sendMail({
+        from: fromHeader,
+        to: params.to,
+        ...(params.replyTo ? { replyTo: params.replyTo } : {}),
+        subject: params.subject,
+        text: params.text,
+        html: params.html,
+        ...(params.attachments && params.attachments.length > 0
+          ? { attachments: params.attachments }
+          : {}),
+      });
 
-    return { messageId: info.messageId };
+      return { ok: true, messageId: info.messageId };
+    } catch (err) {
+      throw new ApiError(
+        classifySmtpError(err, cfg.host, cfg.port),
+        502,
+        "SMTP_DELIVERY_FAILED"
+      );
+    }
+  }
+
+  static async sendTestEmail(toEmail: string): Promise<{ messageId?: string }> {
+    const cfg = await MailService.getRuntimeConfig();
+    if (!cfg.host || !cfg.user || !cfg.pass) {
+      throw new ApiError(
+        "Save SMTP Host, Username, and Password first before sending a test email.",
+        422,
+        "SMTP_NOT_CONFIGURED"
+      );
+    }
+
+    const transporter = createSmtpTransport(cfg);
+
+    try {
+      await transporter.verify();
+
+      const fromAddress = cfg.fromEmail || cfg.user;
+      const fromHeader = cfg.fromName
+        ? `"${cfg.fromName.replace(/"/g, "")}" <${fromAddress}>`
+        : fromAddress;
+
+      const info = await transporter.sendMail({
+        from: fromHeader,
+        to: toEmail,
+        subject: "Flexicom ERP — SMTP Connection Verified",
+        text: `SMTP test succeeded from ${cfg.host}:${cfg.port} at ${new Date().toISOString()}.`,
+        html: `
+          <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; max-width: 520px; padding: 20px; border: 1px solid #e2e8f0; border-radius: 10px;">
+            <h2 style="margin: 0 0 8px; font-size: 16px; color: #0f172a;">Flexicom ERP SMTP Test Passed</h2>
+            <p style="margin: 0 0 12px; font-size: 13px; color: #475569;">
+              Outgoing mail is active and ready for password reset links and system alerts.
+            </p>
+            <p style="margin: 0; font-size: 12px; color: #64748b;">
+              Server: <strong>${cfg.host}:${cfg.port}</strong> (${cfg.secure ? "TLS/SSL" : "STARTTLS"})
+            </p>
+          </div>
+        `,
+      });
+
+      return { messageId: info.messageId };
+    } catch (err) {
+      throw new ApiError(
+        classifySmtpError(err, cfg.host, cfg.port),
+        400,
+        "SMTP_TEST_FAILED"
+      );
+    }
   }
 }
