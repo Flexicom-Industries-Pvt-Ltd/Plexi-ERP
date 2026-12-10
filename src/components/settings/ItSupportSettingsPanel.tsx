@@ -6,6 +6,7 @@ import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
+import { extractApiError, unwrapApiData } from "@/lib/api-client-utils";
 
 export function ItSupportSettingsPanel() {
   const [supportEmail, setSupportEmail] = useState("");
@@ -16,13 +17,15 @@ export function ItSupportSettingsPanel() {
 
   useEffect(() => {
     let active = true;
-    fetch("/api/settings/support")
-      .then((r) => r.json())
-      .then((json) => {
-        if (!active || !json?.success || !json.data) return;
-        setSupportEmail(json.data.supportEmail || "");
-        setSupportPhone(json.data.supportPhone || "");
-        setSmtpEnabled(Boolean(json.data.smtpEnabled));
+    fetch("/api/settings/support", { cache: "no-store" })
+      .then(async (r) => ({ ok: r.ok, json: await r.json() }))
+      .then(({ ok, json }) => {
+        if (!active || !ok) return;
+        const d = unwrapApiData<any>(json);
+        if (!d) return;
+        setSupportEmail(d.supportEmail || "");
+        setSupportPhone(d.supportPhone || "");
+        setSmtpEnabled(Boolean(d.smtpEnabled));
       })
       .catch(() => {
         if (active) toast.error("Failed to load IT Support Desk settings.");
@@ -47,12 +50,13 @@ export function ItSupportSettingsPanel() {
           supportPhone: supportPhone.trim(),
         }),
       });
-      const json = await res.json();
-      if (!res.ok || json?.success === false) {
-        throw new Error(json?.error?.message || "Failed to save support contact.");
+      const json = await res.json().catch(() => null);
+      if (!res.ok) {
+        throw new Error(extractApiError(json, "Failed to save support contact."));
       }
-      setSupportEmail(json.data.supportEmail || "");
-      setSupportPhone(json.data.supportPhone || "");
+      const d = unwrapApiData<any>(json);
+      setSupportEmail(d?.supportEmail || "");
+      setSupportPhone(d?.supportPhone || "");
       toast.success("IT Support Desk settings saved cleanly.");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Save failed");
