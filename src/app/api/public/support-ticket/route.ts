@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { auth } from "@/auth";
 import { apiError, apiSuccess } from "@/lib/api-response";
+import { ApiError } from "@/lib/exceptions";
 import { rateLimit } from "@/lib/rate-limit";
 import {
   detectSafeImageType,
@@ -97,6 +98,9 @@ export async function POST(request: NextRequest) {
 
     return apiSuccess(result);
   } catch (error) {
+    if (error instanceof ApiError) {
+      return apiError(error.message, error.statusCode, { code: error.code });
+    }
     console.error("[SupportTicket API] Failed:", error);
     return apiError("Failed to submit IT support request.", 500);
   }

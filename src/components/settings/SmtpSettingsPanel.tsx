@@ -14,6 +14,7 @@ import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
+import { extractApiError, unwrapApiData } from "@/lib/api-client-utils";
 
 interface SmtpFormState {
   enabled: boolean;
@@ -51,11 +52,12 @@ export function SmtpSettingsPanel() {
 
   useEffect(() => {
     let active = true;
-    fetch("/api/settings/smtp")
-      .then((r) => r.json())
-      .then((json) => {
-        if (!active || !json?.success || !json.data) return;
-        const d = json.data;
+    fetch("/api/settings/smtp", { cache: "no-store" })
+      .then(async (r) => ({ ok: r.ok, json: await r.json() }))
+      .then(({ ok, json }) => {
+        if (!active || !ok) return;
+        const d = unwrapApiData<any>(json);
+        if (!d) return;
         setForm({
           enabled: Boolean(d.enabled),
           host: d.host || "",
@@ -119,6 +121,16 @@ export function SmtpSettingsPanel() {
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (form.enabled) {
+      if (!form.host.trim() || !form.user.trim() || !form.fromEmail.trim()) {
+        toast.error("SMTP Host, Username, and From Email are required when enabling SMTP.");
+        return;
+      }
+      if ((!form.hasPassword || form.clearPassword) && !form.pass.trim()) {
+        toast.error("Enter an SMTP Password / App Password to enable outgoing mail.");
+        return;
+      }
+    }
     setSaving(true);
     try {
       const res = await fetch("/api/settings/smtp", {
@@ -136,11 +148,12 @@ export function SmtpSettingsPanel() {
           fromEmail: form.fromEmail.trim(),
         }),
       });
-      const json = await res.json();
-      if (!res.ok || json?.success === false) {
-        throw new Error(json?.error?.message || "Failed to save settings");
+      const json = await res.json().catch(() => null);
+      if (!res.ok) {
+        throw new Error(extractApiError(json, "Failed to save settings"));
       }
-      const d = json.data;
+      const d = unwrapApiData<any>(json);
+      if (!d) throw new Error("Unexpected empty response from server");
       setForm((prev) => ({
         ...prev,
         enabled: Boolean(d.enabled),
@@ -169,9 +182,9 @@ export function SmtpSettingsPanel() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ testEmail: target }),
       });
-      const json = await res.json();
-      if (!res.ok || json?.success === false) {
-        throw new Error(json?.error?.message || "SMTP test failed");
+      const json = await res.json().catch(() => null);
+      if (!res.ok) {
+        throw new Error(extractApiError(json, "SMTP test failed"));
       }
       toast.success(`Test email sent to ${target}`);
     } catch (err) {

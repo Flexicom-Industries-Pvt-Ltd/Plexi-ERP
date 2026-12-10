@@ -21,6 +21,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { extractApiError, unwrapApiData } from "@/lib/api-client-utils";
 
 interface ResetResponse {
   mode: "email" | "admin";
@@ -66,10 +67,12 @@ export function LoginForm() {
         body: JSON.stringify({ email: forgotEmail.trim() }),
       });
       const json = await res.json().catch(() => null);
-      if (!res.ok || json?.success === false) {
-        throw new Error(json?.error?.message || "Unable to submit reset request.");
+      if (!res.ok) {
+        throw new Error(extractApiError(json, "Unable to submit reset request."));
       }
-      setForgotResult(json.data as ResetResponse);
+      const d = unwrapApiData<ResetResponse>(json);
+      if (!d) throw new Error("Invalid server response.");
+      setForgotResult(d);
     } catch (err) {
       setForgotError(
         err instanceof Error ? err.message : "Unable to submit reset request."

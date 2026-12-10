@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from "crypto";
 import bcrypt from "bcryptjs";
 import { db } from "@/lib/db";
+import { ApiError } from "@/lib/exceptions";
 import { logEvent } from "@/lib/logging";
 import { invalidateAuthUserCache } from "@/lib/auth-user-cache";
 import { MailService } from "@/services/mail.service";
@@ -74,47 +75,65 @@ export class PasswordResetService {
       const base = params.originUrl.replace(/\/+$/, "");
       const resetUrl = `${base}/auth/reset-password?token=${encodeURIComponent(rawToken)}`;
 
-      const mailResult = await MailService.sendMail({
-        to: targetEmail,
-        subject: "Reset your Flexicom ERP password",
-        text: [
-          `Hello ${user.name || "Team Member"},`,
-          "",
-          "A password reset was requested for your Flexicom ERP account.",
-          `Open this single-use link within 15 minutes: ${resetUrl}`,
-          "",
-          "If you did not request this, ignore this email and contact your System Administrator.",
-        ].join("\n"),
-        html: `
-          <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; max-width: 520px; padding: 24px; border: 1px solid #e2e8f0; border-radius: 12px; color: #0f172a;">
-            <h2 style="margin: 0 0 8px; font-size: 18px;">Reset your Flexicom ERP password</h2>
-            <p style="margin: 0 0 16px; font-size: 14px; color: #475569; line-height: 1.5;">
-              Hello ${escapeHtml(user.name || "Team Member")}, a password reset was requested for your account. This link expires in <strong>15 minutes</strong> and can be used once.
-            </p>
-            <a href="${escapeHtml(resetUrl)}" style="display: inline-block; background: #0f172a; color: #ffffff; text-decoration: none; padding: 10px 18px; border-radius: 8px; font-size: 14px; font-weight: 600;">
-              Reset Password
-            </a>
-            <p style="margin: 18px 0 0; font-size: 12px; color: #64748b; word-break: break-all;">
-              Or copy this link: ${escapeHtml(resetUrl)}
-            </p>
-          </div>
-        `,
-      }).catch((err) => {
-        console.error("[PasswordReset] Mail send failed:", err);
-        return { ok: false, reason: "SEND_FAILED" };
-      });
+      try {
+        await MailService.sendMail({
+          to: targetEmail,
+          subject: "Reset your Flexicom ERP password",
+          text: [
+            `Hello ${user.name || "Team Member"},`,
+            "",
+            "A password reset was requested for your Flexicom ERP account.",
+            `Open this single-use link within 15 minutes: ${resetUrl}`,
+            "",
+            "If you did not request this, ignore this email and contact your System Administrator.",
+          ].join("\n"),
+          html: `
+            <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; max-width: 520px; padding: 24px; border: 1px solid #e2e8f0; border-radius: 12px; color: #0f172a;">
+              <h2 style="margin: 0 0 8px; font-size: 18px;">Reset your Flexicom ERP password</h2>
+              <p style="margin: 0 0 16px; font-size: 14px; color: #475569; line-height: 1.5;">
+                Hello ${escapeHtml(user.name || "Team Member")}, a password reset was requested for your account. This link expires in <strong>15 minutes</strong> and can be used once.
+              </p>
+              <a href="${escapeHtml(resetUrl)}" style="display: inline-block; background: #0f172a; color: #ffffff; text-decoration: none; padding: 10px 18px; border-radius: 8px; font-size: 14px; font-weight: 600;">
+                Reset Password
+              </a>
+              <p style="margin: 18px 0 0; font-size: 12px; color: #64748b; word-break: break-all;">
+                Or copy this link: ${escapeHtml(resetUrl)}
+              </p>
+            </div>
+          `,
+        });
 
-      await logEvent({
-        userId: user.id,
-        module: "AUTH",
-        severity: mailResult.ok ? "SECURITY" : "WARN",
-        action: mailResult.ok
-          ? "PASSWORD_RESET_EMAIL_SENT"
-          : "PASSWORD_RESET_EMAIL_FAILED",
-        payload: { email: normalizedEmail, delivery: mailResult.ok ? "smtp" : "failed" },
-        ip: params.ip,
-        userAgent: params.userAgent,
-      }).catch(() => {});
+        await logEvent({
+          userId: user.id,
+          module: "AUTH",
+          severity: "SECURITY",
+          action: "PASSWORD_RESET_EMAIL_SENT",
+          payload: { email: normalizedEmail, delivery: "smtp" },
+          ip: params.ip,
+          userAgent: params.userAgent,
+        }).catch(() => {});
+      } catch (err) {
+        await db.verificationToken.deleteMany({ where: { identifier } }).catch(() => {});
+        await logEvent({
+          userId: user.id,
+          module: "AUTH",
+          severity: "ERROR",
+          action: "PASSWORD_RESET_EMAIL_FAILED",
+          payload: {
+            email: normalizedEmail,
+            error: err instanceof Error ? err.message : "SMTP send failed",
+          },
+          ip: params.ip,
+          userAgent: params.userAgent,
+        }).catch(() => {});
+
+        if (err instanceof ApiError) throw err;
+        throw new ApiError(
+          "Could not send password reset email right now. Please contact IT Administration.",
+          502,
+          "SMTP_DELIVERY_FAILED"
+        );
+      }
     } else {
       await logEvent({
         userId: user?.id,
@@ -144,7 +163,7 @@ export class PasswordResetService {
       supportEmail: support.supportEmail,
       supportPhone: support.supportPhone,
       message:
-        "Reset request logged for IT Administration. Contact IT Support below to issue a temporary password.",
+        "Self-service email reset is unavailable because SMTP is not configured. Contact IT Support below to issue a temporary password.",
     };
   }
 
