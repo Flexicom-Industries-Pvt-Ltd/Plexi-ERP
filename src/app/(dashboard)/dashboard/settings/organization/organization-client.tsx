@@ -5,6 +5,7 @@ import { masterDataConfig, ModelConfig, ORGANIZATION_MODEL_NAMES } from "@/lib/c
 import { DynamicMasterTable } from "@/components/settings/DynamicMasterTable";
 import { ShiftSettingsProvisionCard } from "@/components/settings/ShiftSettingsProvisionCard";
 import { SmtpSettingsPanel } from "@/components/settings/SmtpSettingsPanel";
+import { ItSupportSettingsPanel } from "@/components/settings/ItSupportSettingsPanel";
 import {
   Building2,
   MapPin,
@@ -12,6 +13,7 @@ import {
   Clock,
   LayoutDashboard,
   Mail,
+  HeadphonesIcon,
 } from "lucide-react";
 
 const iconMap: Record<string, any> = {
@@ -61,7 +63,7 @@ export function OrganizationClient() {
         })}
 
         <h3 className="px-4 pt-4 pb-2 text-xs font-bold uppercase tracking-wider text-slate-500">
-          Communications &amp; Auth
+          Communications &amp; Support
         </h3>
         <button
           type="button"
@@ -79,12 +81,31 @@ export function OrganizationClient() {
           />
           <span>Email &amp; SMTP</span>
         </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveKey("it-support")}
+          className={`flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-medium transition-all cursor-pointer ${
+            activeKey === "it-support"
+              ? "bg-primary text-white shadow-md shadow-primary/20"
+              : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+          }`}
+        >
+          <HeadphonesIcon
+            className={`h-5 w-5 ${
+              activeKey === "it-support" ? "text-white" : "text-slate-400"
+            }`}
+          />
+          <span>IT Support Desk</span>
+        </button>
       </div>
 
       {/* Main Content Area */}
       <div className="flex-1 min-w-0">
         {activeKey === "email-smtp" ? (
           <SmtpSettingsPanel />
+        ) : activeKey === "it-support" ? (
+          <ItSupportSettingsPanel />
         ) : activeModel ? (
           <>
             {activeModel.modelName === "shift" && <ShiftSettingsProvisionCard />}
