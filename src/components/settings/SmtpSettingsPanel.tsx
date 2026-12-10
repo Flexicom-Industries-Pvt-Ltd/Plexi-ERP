@@ -205,10 +205,10 @@ export function SmtpSettingsPanel() {
   return (
     <div className="space-y-4">
       <form onSubmit={handleSave} className="space-y-4">
-        <Card className="border-border/60 bg-card p-5 shadow-2xs space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border/60 pb-3.5">
+        <Card className="border-slate-200 bg-white p-5 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 pb-3.5">
             <div className="flex items-start gap-2.5">
-              <div className="rounded-lg bg-primary/10 p-2 text-primary shrink-0">
+              <div className="rounded-lg bg-slate-100 border border-slate-200 p-2 text-slate-700 shrink-0">
                 <Server className="h-4 w-4" />
               </div>
               <div>
@@ -425,7 +425,7 @@ export function SmtpSettingsPanel() {
               </Button>
             </div>
 
-            <Button type="submit" size="sm" disabled={saving} className="h-9 px-4 text-xs">
+            <Button type="submit" size="sm" disabled={saving} className="h-9 px-4 text-xs bg-slate-900 hover:bg-slate-800 text-white cursor-pointer">
               {saving ? "Saving..." : "Save SMTP Settings"}
             </Button>
           </div>
