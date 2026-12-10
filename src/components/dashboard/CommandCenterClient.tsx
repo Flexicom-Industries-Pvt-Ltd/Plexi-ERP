@@ -158,6 +158,12 @@ export function CommandCenterClient({
     }
 
     if (data.visibleSections.production && data.production) {
+      const hasRollTraceStage = data.production.stages.some((s) =>
+        ["tape-plant", "loom", "lamination", "printing", "valvomatic", "convertex"].includes(s.key)
+      );
+      const rpStage = data.production.stages.find((s) => s.key === "recycling-plant");
+      const firstStageHref = data.production.stages[0]?.href ?? "/dashboard";
+
       cards.push({
         id: "production",
         title: scope === "yesterday" ? "Yesterday Output" : "Today Output",
@@ -173,23 +179,25 @@ export function CommandCenterClient({
             ? { text: "Live", tone: "ok" }
             : { text: "Idle", tone: "warn" },
         icon: Factory,
-        href: "/dashboard/production/roll-trace",
+        href: hasRollTraceStage ? "/dashboard/production/roll-trace" : firstStageHref,
       });
 
       cards.push({
         id: "scrap-rp",
-        title: "Wastage & RP",
+        title: rpStage ? "Wastage & RP" : "Process Wastage",
         value:
           data.production.avgWastePct !== null ? `${data.production.avgWastePct}%` : "0%",
         unit: `${data.production.totalWasteKg.toLocaleString("en-IN")} kg`,
-        sub: `RP Granules: ${data.production.rpRecoveredKg.toLocaleString("en-IN")} kg`,
+        sub: rpStage
+          ? `RP Granules: ${data.production.rpRecoveredKg.toLocaleString("en-IN")} kg`
+          : `${data.production.activeStagesCount}/${data.production.totalVisibleStages} visible stage${data.production.totalVisibleStages === 1 ? "" : "s"}`,
         accent: "text-emerald-600 bg-emerald-500/10",
         badge:
           data.production.avgWastePct !== null && data.production.avgWastePct > 5
             ? { text: "High Waste", tone: "warn" }
             : { text: "In Spec", tone: "ok" },
         icon: Recycle,
-        href: "/dashboard/production/recycling-plant/production",
+        href: rpStage?.href ?? firstStageHref,
       });
     }
 

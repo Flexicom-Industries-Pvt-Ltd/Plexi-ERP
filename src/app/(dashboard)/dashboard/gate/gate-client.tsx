@@ -45,6 +45,11 @@ type GateClientProps = {
     onHold: number;
     gateOutToday: number;
   };
+  permissions?: {
+    canCreate: boolean;
+    canUpdate: boolean;
+    canDelete: boolean;
+  };
 };
 
 export function GateClient({
@@ -58,6 +63,11 @@ export function GateClient({
     verificationPending: 0,
     onHold: 0,
     gateOutToday: 0,
+  },
+  permissions = {
+    canCreate: false,
+    canUpdate: false,
+    canDelete: false,
   },
 }: GateClientProps) {
   const [entries, setEntries] = useState<any[]>(initialEntries);
@@ -535,13 +545,15 @@ export function GateClient({
           >
             <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
           </button>
-          <Link
-            href="/dashboard/gate/new"
-            className="inline-flex items-center gap-2 px-3.5 py-2 text-xs sm:text-sm font-semibold rounded-lg bg-primary text-white hover:bg-primary/90 transition-colors shadow-xs shrink-0"
-          >
-            <Plus className="h-4 w-4" />
-            New Entry
-          </Link>
+          {permissions.canCreate && (
+            <Link
+              href="/dashboard/gate/new"
+              className="inline-flex items-center gap-2 px-3.5 py-2 text-xs sm:text-sm font-semibold rounded-lg bg-primary text-white hover:bg-primary/90 transition-colors shadow-xs shrink-0"
+            >
+              <Plus className="h-4 w-4" />
+              New Entry
+            </Link>
+          )}
         </div>
       </div>
 
@@ -576,13 +588,15 @@ export function GateClient({
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
           </button>
-          <Link
-            href="/dashboard/gate/new"
-            className="inline-flex items-center justify-center gap-1 px-3 py-2 text-xs font-semibold rounded-lg bg-primary text-white hover:bg-primary/90 transition-colors shadow-xs shrink-0"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            <span>New</span>
-          </Link>
+          {permissions.canCreate && (
+            <Link
+              href="/dashboard/gate/new"
+              className="inline-flex items-center justify-center gap-1 px-3 py-2 text-xs font-semibold rounded-lg bg-primary text-white hover:bg-primary/90 transition-colors shadow-xs shrink-0"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span>New</span>
+            </Link>
+          )}
         </div>
 
         {/* Second Row: Filters Grid */}
@@ -791,19 +805,23 @@ export function GateClient({
 
                   {/* Actions Row */}
                   <div className="flex items-center gap-1.5 pt-1">
-                    {nextStatus ? (
-                      <button
-                        onClick={() => handleQuickStatusUpdate(entry.entryNumber, nextStatus)}
-                        className="flex-1 min-h-[40px] flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-primary text-white text-xs font-bold active:scale-[0.98] transition-transform shadow-xs touch-manipulation"
-                      >
-                        <span>Advance to {nextStatus.replace(/_/g, " ")}</span>
-                        <ArrowRight className="h-3.5 w-3.5 shrink-0" />
-                      </button>
+                    {permissions.canUpdate ? (
+                      nextStatus ? (
+                        <button
+                          onClick={() => handleQuickStatusUpdate(entry.entryNumber, nextStatus)}
+                          className="flex-1 min-h-[40px] flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-primary text-white text-xs font-bold active:scale-[0.98] transition-transform shadow-xs touch-manipulation"
+                        >
+                          <span>Advance to {nextStatus.replace(/_/g, " ")}</span>
+                          <ArrowRight className="h-3.5 w-3.5 shrink-0" />
+                        </button>
+                      ) : (
+                        <div className="flex-1 min-h-[40px] flex items-center justify-center text-xs font-semibold text-emerald-700 bg-emerald-50 rounded-lg border border-emerald-200">
+                          <CheckCircle className="h-3.5 w-3.5 mr-1" />
+                          Completed / Gate Out
+                        </div>
+                      )
                     ) : (
-                      <div className="flex-1 min-h-[40px] flex items-center justify-center text-xs font-semibold text-emerald-700 bg-emerald-50 rounded-lg border border-emerald-200">
-                        <CheckCircle className="h-3.5 w-3.5 mr-1" />
-                        Completed / Gate Out
-                      </div>
+                      <div className="flex-1" />
                     )}
 
                     <Link
@@ -811,24 +829,28 @@ export function GateClient({
                       className="min-h-[40px] px-3 flex items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-100 active:bg-slate-200 transition-colors text-xs font-semibold shrink-0"
                       title="Manage Truck"
                     >
-                      Manage
+                      {permissions.canUpdate ? "Manage" : "View"}
                     </Link>
 
-                    <button
-                      onClick={() => setEditEntry({ ...entry })}
-                      className="min-h-[40px] min-w-[36px] flex items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 hover:text-primary hover:bg-primary/5 transition-colors shrink-0"
-                      title="Edit"
-                    >
-                      <Edit className="h-3.5 w-3.5" />
-                    </button>
+                    {permissions.canUpdate && (
+                      <button
+                        onClick={() => setEditEntry({ ...entry })}
+                        className="min-h-[40px] min-w-[36px] flex items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 hover:text-primary hover:bg-primary/5 transition-colors shrink-0"
+                        title="Edit"
+                      >
+                        <Edit className="h-3.5 w-3.5" />
+                      </button>
+                    )}
 
-                    <button
-                      onClick={() => setDeleteEntryId(entry.entryNumber)}
-                      className="min-h-[40px] min-w-[36px] flex items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 hover:text-red-600 hover:bg-red-50 transition-colors shrink-0"
-                      title="Delete"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
+                    {permissions.canDelete && (
+                      <button
+                        onClick={() => setDeleteEntryId(entry.entryNumber)}
+                        className="min-h-[40px] min-w-[36px] flex items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 hover:text-red-600 hover:bg-red-50 transition-colors shrink-0"
+                        title="Delete"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
                   </div>
                 </div>
               );
@@ -885,7 +907,7 @@ export function GateClient({
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-2">
                         <StatusBadge status={entry.status} />
-                        {(() => {
+                        {permissions.canUpdate && (() => {
                           const next = getNextStatus(entry.status, entry.purpose);
                           if (!next) return null;
                           return (
@@ -907,22 +929,26 @@ export function GateClient({
                           href={`/dashboard/gate/${entry.entryNumber}`}
                           className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium rounded-md bg-white border border-slate-200 text-slate-700 hover:bg-primary hover:text-white hover:border-primary transition-all"
                         >
-                          Manage
+                          {permissions.canUpdate ? "Manage" : "View"}
                         </Link>
-                        <button
-                          onClick={() => setEditEntry({ ...entry })}
-                          className="p-1.5 text-slate-400 hover:text-primary hover:bg-primary/5 rounded transition-colors"
-                          title="Edit"
-                        >
-                          <Edit className="h-4 w-4" />
-                        </button>
-                        <button
-                          onClick={() => setDeleteEntryId(entry.entryNumber)}
-                          className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded transition-colors"
-                          title="Delete"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
+                        {permissions.canUpdate && (
+                          <button
+                            onClick={() => setEditEntry({ ...entry })}
+                            className="p-1.5 text-slate-400 hover:text-primary hover:bg-primary/5 rounded transition-colors"
+                            title="Edit"
+                          >
+                            <Edit className="h-4 w-4" />
+                          </button>
+                        )}
+                        {permissions.canDelete && (
+                          <button
+                            onClick={() => setDeleteEntryId(entry.entryNumber)}
+                            className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded transition-colors"
+                            title="Delete"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -1099,14 +1125,16 @@ export function GateClient({
       )}
 
       {/* Mobile Floating Action Button (FAB) */}
-      <Link
-        href="/dashboard/gate/new"
-        className="fixed bottom-6 right-5 z-40 md:hidden inline-flex items-center gap-2 px-4 py-3 bg-primary text-white rounded-full shadow-lg hover:bg-primary/90 active:scale-95 transition-all text-sm font-bold touch-manipulation border border-white/20"
-        aria-label="New Gate Entry"
-      >
-        <Plus className="h-5 w-5" />
-        <span>New Truck</span>
-      </Link>
+      {permissions.canCreate && (
+        <Link
+          href="/dashboard/gate/new"
+          className="fixed bottom-6 right-5 z-40 md:hidden inline-flex items-center gap-2 px-4 py-3 bg-primary text-white rounded-full shadow-lg hover:bg-primary/90 active:scale-95 transition-all text-sm font-bold touch-manipulation border border-white/20"
+          aria-label="New Gate Entry"
+        >
+          <Plus className="h-5 w-5" />
+          <span>New Truck</span>
+        </Link>
+      )}
 
       <GateBlockerModal
         isOpen={showBlockerModal}

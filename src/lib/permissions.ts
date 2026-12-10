@@ -62,3 +62,25 @@ export async function requirePermission(
   return true;
 }
 
+/**
+ * Resolve CRUD capabilities for a module on server components so read-only views hide write controls.
+ */
+export async function getModulePermissions(module: Module | Module[]) {
+  const user = await getAuthenticatedUserWithRole();
+  if (!user || !user.isActive || !user.role) {
+    return { canRead: false, canCreate: false, canUpdate: false, canDelete: false };
+  }
+
+  if (isSuperAdminRole(user.role.name)) {
+    return { canRead: true, canCreate: true, canUpdate: true, canDelete: true };
+  }
+
+  const permissions = (user.role.permissions as PermissionRecord[]) || [];
+  return {
+    canRead: hasModulePermission(permissions, module, "canRead"),
+    canCreate: hasModulePermission(permissions, module, "canCreate"),
+    canUpdate: hasModulePermission(permissions, module, "canUpdate"),
+    canDelete: hasModulePermission(permissions, module, "canDelete"),
+  };
+}
+
