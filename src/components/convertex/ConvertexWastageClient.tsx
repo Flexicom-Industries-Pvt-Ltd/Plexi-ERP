@@ -942,7 +942,7 @@ export function ConvertexWastageClient() {
                 const rowKey = getConvertexWastageRowKey(entry, index);
                 return (
                   <tr
-                    key={rowKey}
+                    key={index}
                     className={`hover:bg-rose-50/30 transition-colors ${
                       index % 2 === 1 ? "bg-slate-50/40" : "bg-white"
                     }`}
@@ -1241,7 +1241,7 @@ export function ConvertexWastageClient() {
               const rowKey = getConvertexWastageRowKey(entry, index);
               return (
                 <div
-                  key={rowKey}
+                  key={index}
                   className="bg-white border border-slate-200/90 rounded-xl shadow-2xs overflow-hidden"
                 >
                   {/* Card Header Strip */}

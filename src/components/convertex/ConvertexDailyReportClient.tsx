@@ -1009,7 +1009,7 @@ export function ConvertexDailyReportClient() {
                 const rowKey = getConvertexReportRowKey(entry, index);
                 return (
                   <tr
-                    key={rowKey}
+                    key={index}
                     className={`hover:bg-sky-50/40 transition-colors ${
                       index % 2 === 1 ? "bg-slate-50/40" : "bg-white"
                     }`}
@@ -1434,7 +1434,7 @@ export function ConvertexDailyReportClient() {
               const rowKey = getConvertexReportRowKey(entry, index);
               return (
                 <div
-                  key={rowKey}
+                  key={index}
                   className="bg-white border border-slate-200/90 rounded-xl shadow-2xs overflow-hidden"
                 >
                   {/* Card Header Strip */}

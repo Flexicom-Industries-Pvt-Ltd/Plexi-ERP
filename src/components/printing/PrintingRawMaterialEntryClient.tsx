@@ -753,7 +753,7 @@ export function PrintingRawMaterialEntryClient() {
                     const isLitre = (row.unit || "LITRE").toUpperCase() === "LITRE";
 
                     return (
-                      <tr key={row.id || rowKey} className="hover:bg-slate-50/60 transition-colors">
+                      <tr key={index} className="hover:bg-slate-50/60 transition-colors">
                         <td className="px-3 py-2 text-center font-bold text-slate-400">
                           {index + 1}
                         </td>
@@ -976,7 +976,7 @@ export function PrintingRawMaterialEntryClient() {
 
             return (
               <div
-                key={row.id || rowKey}
+                key={index}
                 className="bg-white rounded-xl border border-slate-200 shadow-xs p-3.5 space-y-3"
               >
                 {/* Header: Sequence & Material Name */}
