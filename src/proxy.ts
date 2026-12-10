@@ -39,8 +39,14 @@ export default auth((req) => {
 
   // If the user is not logged in and it's not a public route
   if (!isLoggedIn && !isPublicRoute) {
-    // Redirect unauthenticated users to login page
-    return Response.redirect(new URL("/auth/login", req.nextUrl));
+    const loginUrl = new URL("/auth/login", req.nextUrl);
+    if (!req.nextUrl.pathname.startsWith("/api/")) {
+      const dest = `${req.nextUrl.pathname}${req.nextUrl.search}`;
+      if (dest && dest !== "/" && dest !== "/dashboard") {
+        loginUrl.searchParams.set("callbackUrl", dest);
+      }
+    }
+    return Response.redirect(loginUrl);
   }
 
   // Inject Correlation ID and Request Metadata
