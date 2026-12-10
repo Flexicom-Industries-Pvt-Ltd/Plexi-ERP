@@ -27,15 +27,5 @@ export default async function RolesPage() {
   // Get the available modules from the Prisma enum
   const modules = Object.values(Module) as string[];
 
-  return (
-    <div className="space-y-6">
-      <div>
-        <h3 className="text-lg font-medium">Roles & Permissions</h3>
-        <p className="text-sm text-muted-foreground">
-          Create roles and assign feature-level permissions across modules.
-        </p>
-      </div>
-      <RolesClient roles={roles} modules={modules} />
-    </div>
-  );
+  return <RolesClient roles={roles} modules={modules} />;
 }
