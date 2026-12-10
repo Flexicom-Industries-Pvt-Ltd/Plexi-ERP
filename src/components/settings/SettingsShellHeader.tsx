@@ -54,7 +54,7 @@ export function SettingsShellHeader({
   const pathname = usePathname() || "/dashboard/settings/organization";
 
   const visibleTabs = SETTINGS_TABS.filter((tab) =>
-    tab.requiresSettings ? hasSettingsAccess : hasSettingsAccess || hasUsersAccess
+    tab.requiresSettings ? hasSettingsAccess : hasUsersAccess
   );
 
   const matchedDescription =

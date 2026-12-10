@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { UserTable } from "@/components/users/user-table";
 import { UserFormModal } from "@/components/users/user-form-modal";
 import { DeleteConfirmDialog } from "@/components/ui/delete-confirm-dialog";
+import { useModulePermissions } from "@/components/providers/PermissionsProvider";
 
 type Props = {
   users: any[];
@@ -18,6 +19,8 @@ type Props = {
 };
 
 export function UsersClient({ users, roles, departments, currentUserId, canDelete = true }: Props) {
+  const { canCreate, canUpdate, canDelete: canDeletePerm } = useModulePermissions("USERS");
+  const effectiveCanDelete = canDelete && canDeletePerm;
   const [isPending, setIsPending] = useState(false);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<any | null>(null);
@@ -50,6 +53,7 @@ export function UsersClient({ users, roles, departments, currentUserId, canDelet
   }, [users, search, roleFilter]);
 
   const handleToggleStatus = async (id: string, currentStatus: boolean) => {
+    if (!canUpdate) return;
     setIsPending(true);
     try {
       const res = await toggleUserStatus({ id, isActive: !currentStatus });
@@ -65,11 +69,13 @@ export function UsersClient({ users, roles, departments, currentUserId, canDelet
   };
 
   const handleOpenModal = (user: any = null) => {
+    if (user ? !canUpdate : !canCreate) return;
     setEditingUser(user);
     setIsModalOpen(true);
   };
 
   const handleSubmit = async (formData: any) => {
+    if (editingUser ? !canUpdate : !canCreate) return;
     setIsPending(true);
     try {
       if (editingUser) {
@@ -103,7 +109,7 @@ export function UsersClient({ users, roles, departments, currentUserId, canDelet
   };
 
   const handleConfirmDelete = async () => {
-    if (!deleteTarget) return;
+    if (!deleteTarget || !effectiveCanDelete) return;
     setIsPending(true);
     try {
       const res = await deleteUser({ id: deleteTarget.id });
@@ -213,14 +219,16 @@ export function UsersClient({ users, roles, departments, currentUserId, canDelet
               ))}
             </select>
 
-            <Button
-              size="sm"
-              onClick={() => handleOpenModal()}
-              className="h-9 px-3.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium rounded-lg gap-1.5 cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Add User</span>
-            </Button>
+            {canCreate && (
+              <Button
+                size="sm"
+                onClick={() => handleOpenModal()}
+                className="h-9 px-3.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium rounded-lg gap-1.5 cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Add User</span>
+              </Button>
+            )}
           </div>
         </div>
 
@@ -231,7 +239,8 @@ export function UsersClient({ users, roles, departments, currentUserId, canDelet
           onEdit={handleOpenModal}
           onDelete={setDeleteTarget}
           currentUserId={currentUserId}
-          canDelete={canDelete}
+          canUpdate={canUpdate}
+          canDelete={effectiveCanDelete}
         />
       </div>
 

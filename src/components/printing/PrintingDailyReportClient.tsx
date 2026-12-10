@@ -43,6 +43,7 @@ import dynamic from "next/dynamic";
 import { UniversalQualityInput } from "@/components/ui/UniversalQualityInput";
 import { UniversalPersonnelInput } from "@/components/ui/UniversalPersonnelInput";
 import { UniversalShiftSelector } from "@/components/production/UniversalShiftSelector";
+import { useModulePermissions } from "@/components/providers/PermissionsProvider";
 import { useProductionRealtime } from "@/hooks/useProductionRealtime";
 import { RealtimeSyncBadge } from "@/components/production/RealtimeSyncBadge";
 import { AutoSaveStatusPill } from "@/components/production/AutoSaveStatusPill";
@@ -72,6 +73,8 @@ function createEmptyRow(seq: number): PrintingReportItem {
 }
 
 export function PrintingDailyReportClient() {
+  const { canWrite, canDelete } = useModulePermissions(["PRINTING", "PRODUCTION"]);
+  const isReadOnly = !canWrite;
   const [date, setDate] = useState<string>(format(new Date(), "yyyy-MM-dd"));
   const [shiftName, setShiftName] = useState<string>("Day Shift");
   // Machine No is removed from UI as requested, defaults to "Machine-1" under the hood
@@ -326,6 +329,7 @@ export function PrintingDailyReportClient() {
       silent = true,
       overrideEntries?: PrintingReportItem[]
     ) => {
+      if (isReadOnly) return;
       const activeEntries = overrideEntries || entries;
       // Check if there is anything to save
       const hasAnyData = activeEntries.some(
@@ -418,21 +422,23 @@ export function PrintingDailyReportClient() {
         setIsAutoSaving(false);
       }
     },
-    [date, shiftName, machineNo, operatorName, supervisorName, remarks, entries, realtime]
+    [date, shiftName, machineNo, operatorName, supervisorName, remarks, entries, realtime, isReadOnly]
   );
 
   const triggerAutoSave = useCallback(
     (currentEntries: PrintingReportItem[]) => {
+      if (isReadOnly) return;
       if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
       autoSaveTimerRef.current = setTimeout(() => {
         saveReport("DRAFT", true, currentEntries);
       }, 1500);
     },
-    [saveReport]
+    [saveReport, isReadOnly]
   );
 
   // Handle auto-saving new company details to Data Centre Party Printing master
   const handleAutoSavePartyToDataCentre = async (row: PrintingReportItem) => {
+    if (isReadOnly) return;
     const comp = row.companyName?.trim();
     if (!comp) return;
 
@@ -686,14 +692,16 @@ export function PrintingDailyReportClient() {
                 <Printer className="h-4 w-4 text-slate-600" />
                 Print Sheet
               </button>
-              <button
-                onClick={() => saveReport("SUBMITTED", false)}
-                disabled={isAutoSaving || loading}
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold rounded-xl bg-slate-900 hover:bg-slate-800 text-white transition-colors shadow-xs disabled:opacity-50"
-              >
-                <Check className="h-4 w-4 text-emerald-400" />
-                Submit Output
-              </button>
+              {!isReadOnly && (
+                <button
+                  onClick={() => saveReport("SUBMITTED", false)}
+                  disabled={isAutoSaving || loading}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold rounded-xl bg-slate-900 hover:bg-slate-800 text-white transition-colors shadow-xs disabled:opacity-50"
+                >
+                  <Check className="h-4 w-4 text-emerald-400" />
+                  Submit Output
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -732,6 +740,7 @@ export function PrintingDailyReportClient() {
             <UniversalPersonnelInput
               type="operator"
               section="PRINTING"
+              disabled={isReadOnly}
               value={operatorName}
               onChange={(name) => {
                 isDirtyRef.current = true;
@@ -749,6 +758,7 @@ export function PrintingDailyReportClient() {
             </label>
             <UniversalPersonnelInput
               type="supervisor"
+              disabled={isReadOnly}
               value={supervisorName}
               onChange={(name) => {
                 isDirtyRef.current = true;
@@ -768,6 +778,7 @@ export function PrintingDailyReportClient() {
           </span>
           <input
             type="text"
+            disabled={isReadOnly}
             placeholder="Optional production notes, cylinder changes, ink shade variations, batch comments..."
             value={remarks}
             onChange={(e) => {
@@ -776,7 +787,7 @@ export function PrintingDailyReportClient() {
               realtime.markLocalEdit();
               setRemarks(e.target.value);
             }}
-            className="flex-1 px-3 py-1 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-800 focus:bg-white focus:outline-none focus:ring-1 focus:ring-primary"
+            className="flex-1 px-3 py-1 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-800 focus:bg-white focus:outline-none focus:ring-1 focus:ring-primary disabled:opacity-60"
           />
         </div>
       </div>
@@ -880,22 +891,28 @@ export function PrintingDailyReportClient() {
                 )}
               </button>
 
-              <button
-                onClick={handleAddRow}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary hover:bg-primary/90 text-white text-xs font-bold shadow-xs transition-colors"
-              >
-                <Plus className="h-4 w-4" />
-                Add Row
-              </button>
+              {!isReadOnly && (
+                <>
+                  <button
+                    onClick={handleAddRow}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary hover:bg-primary/90 text-white text-xs font-bold shadow-xs transition-colors"
+                  >
+                    <Plus className="h-4 w-4" />
+                    Add Row
+                  </button>
 
-              <button
-                onClick={handleResetToBlank}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-600 text-xs font-semibold shadow-xs transition-colors"
-                title="Reset sheet to 5 empty blank rows"
-              >
-                <RotateCcw className="h-3.5 w-3.5 text-slate-500" />
-                Clear / Reset Blank
-              </button>
+                  {canDelete && (
+                    <button
+                      onClick={handleResetToBlank}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-600 text-xs font-semibold shadow-xs transition-colors"
+                      title="Reset sheet to 5 empty blank rows"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5 text-slate-500" />
+                      Clear / Reset Blank
+                    </button>
+                  )}
+                </>
+              )}
             </div>
 
             <div className="flex items-center gap-3 text-xs text-slate-500">
@@ -907,6 +924,7 @@ export function PrintingDailyReportClient() {
 
           {/* Scrollable Table */}
           <div className="flex-1 overflow-x-auto overflow-y-auto">
+            <fieldset disabled={isReadOnly} className="border-0 p-0 m-0 min-w-0 block">
             <table className="w-full text-left text-xs border-collapse min-w-[1380px]">
               <thead className="sticky top-0 z-20 bg-slate-100 border-b border-slate-300 shadow-xs">
                 <tr className="text-[11px] font-bold text-slate-700 uppercase tracking-wider">
@@ -1196,13 +1214,15 @@ export function PrintingDailyReportClient() {
 
                       {/* Delete Row Action */}
                       <td className="py-1 px-2 text-center">
-                        <button
-                          onClick={() => handleRemoveRow(idx)}
-                          className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded transition-colors"
-                          title="Delete row"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
+                        {!isReadOnly && canDelete && (
+                          <button
+                            onClick={() => handleRemoveRow(idx)}
+                            className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded transition-colors"
+                            title="Delete row"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
                       </td>
                     </tr>
                   );
@@ -1238,6 +1258,7 @@ export function PrintingDailyReportClient() {
                 </tr>
               </tfoot>
             </table>
+            </fieldset>
           </div>
         </div>
       </div>
@@ -1270,18 +1291,21 @@ export function PrintingDailyReportClient() {
             </div>
           </div>
 
-          <button
-            type="button"
-            data-testid="mobile-add-row"
-            onClick={handleAddRow}
-            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-primary text-white text-xs font-bold shadow-xs active:scale-95 transition-all"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            Add Entry
-          </button>
+          {!isReadOnly && (
+            <button
+              type="button"
+              data-testid="mobile-add-row"
+              onClick={handleAddRow}
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-primary text-white text-xs font-bold shadow-xs active:scale-95 transition-all"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Add Entry
+            </button>
+          )}
         </div>
 
         {/* Mobile Cards List */}
+        <fieldset disabled={isReadOnly} className="space-y-3 border-0 p-0 m-0 min-w-0 block">
         <div className="space-y-3">
           {calculatedRows.map((row, idx) => {
             const rowKey = getPrintingReportRowKey(row, idx);
@@ -1654,14 +1678,16 @@ export function PrintingDailyReportClient() {
                         onBlur={() => clearFocusedCell()}
                         className="flex-1 px-2.5 py-1.5 border border-slate-200 rounded-lg text-slate-600 text-xs"
                       />
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveRow(idx)}
-                        className="p-1.5 rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-50"
-                        title="Delete entry"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
+                      {!isReadOnly && canDelete && (
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveRow(idx)}
+                          className="p-1.5 rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-50"
+                          title="Delete entry"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      )}
                     </div>
                   </div>
                 )}
@@ -1669,38 +1695,45 @@ export function PrintingDailyReportClient() {
             );
           })}
         </div>
+        </fieldset>
 
         {/* Mobile Action Controls */}
         <div className="pt-2 space-y-2">
-          <button
-            type="button"
-            onClick={handleAddRow}
-            className="w-full h-11 rounded-xl border border-dashed border-primary/50 text-primary hover:bg-primary/5 font-bold text-xs flex items-center justify-center gap-2"
-          >
-            <Plus className="h-4 w-4" />
-            + Add Another Roll Entry
-          </button>
+          {!isReadOnly && (
+            <>
+              <button
+                type="button"
+                onClick={handleAddRow}
+                className="w-full h-11 rounded-xl border border-dashed border-primary/50 text-primary hover:bg-primary/5 font-bold text-xs flex items-center justify-center gap-2"
+              >
+                <Plus className="h-4 w-4" />
+                + Add Another Roll Entry
+              </button>
 
-          <button
-            type="button"
-            onClick={() => saveReport("SUBMITTED", false)}
-            disabled={isAutoSaving}
-            className="w-full h-11 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-xs"
-          >
-            <Check className="h-4 w-4 text-emerald-400" />
-            Submit Final Printing Report
-          </button>
+              <button
+                type="button"
+                onClick={() => saveReport("SUBMITTED", false)}
+                disabled={isAutoSaving}
+                className="w-full h-11 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-xs"
+              >
+                <Check className="h-4 w-4 text-emerald-400" />
+                Submit Final Printing Report
+              </button>
+            </>
+          )}
 
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={() => saveReport("DRAFT", false)}
-              disabled={isAutoSaving}
-              className="h-10 rounded-xl border border-slate-200 text-slate-700 font-semibold text-xs flex items-center justify-center gap-1.5"
-            >
-              <FileText className="h-4 w-4 text-slate-500" />
-              Save Draft
-            </button>
+          <div className={isReadOnly ? "grid grid-cols-1 gap-2" : "grid grid-cols-2 gap-2"}>
+            {!isReadOnly && (
+              <button
+                type="button"
+                onClick={() => saveReport("DRAFT", false)}
+                disabled={isAutoSaving}
+                className="h-10 rounded-xl border border-slate-200 text-slate-700 font-semibold text-xs flex items-center justify-center gap-1.5"
+              >
+                <FileText className="h-4 w-4 text-slate-500" />
+                Save Draft
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setIsPrintModalOpen(true)}

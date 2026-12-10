@@ -28,6 +28,7 @@ import { useProductionRealtime } from "@/hooks/useProductionRealtime";
 import { RealtimeSyncBadge } from "@/components/production/RealtimeSyncBadge";
 import { AutoSaveStatusPill } from "@/components/production/AutoSaveStatusPill";
 import { getClientSession } from "@/lib/client-session";
+import { useModulePermissions } from "@/components/providers/PermissionsProvider";
 import {
   generateShiftTimeSlots,
   isTimeSlotLocked,
@@ -373,6 +374,8 @@ export function ProcessTemperatureSection({
   shiftId,
   shiftName,
 }: ProcessTemperatureSectionProps) {
+  const { canWrite, canDelete } = useModulePermissions(["TAPE_PLANT", "PRODUCTION"]);
+  const isReadOnly = !canWrite;
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [autoSaving, setAutoSaving] = useState(false);
@@ -410,7 +413,7 @@ export function ProcessTemperatureSection({
   const [canUploadPhoto, setCanUploadPhoto] = useState<boolean>(true);
   const [canCapturePhoto, setCanCapturePhoto] = useState<boolean>(true);
   const [canUnlockTimeSlots, setCanUnlockTimeSlots] = useState<boolean>(false);
-  const canUnlock = Boolean(canUnlockTimeSlots);
+  const canUnlock = Boolean(canUnlockTimeSlots) && !isReadOnly;
 
   // Set of unlocked time slots (persisted global overrides)
   const [unlockedSlots, setUnlockedSlots] = useState<Set<string>>(new Set());
@@ -601,7 +604,7 @@ export function ProcessTemperatureSection({
 
   // Debounced Auto-Save (only fires when local user made changes; avoids echo loops)
   useEffect(() => {
-    if (!isInitialLoadedRef.current || !date || !shiftId) return;
+    if (isReadOnly || !isInitialLoadedRef.current || !date || !shiftId) return;
     if (!hasUnsavedLocalEditsRef.current) return;
 
     const hasData = readings.some((r) => r.time && r.time.trim() !== "");
@@ -647,9 +650,10 @@ export function ProcessTemperatureSection({
     }, 1000);
 
     return () => clearTimeout(timer);
-  }, [readings, operatorName, operatorId, date, shiftId, realtime]);
+  }, [readings, operatorName, operatorId, date, shiftId, realtime, isReadOnly]);
 
   const handleSave = async () => {
+    if (isReadOnly) return;
     setSaving(true);
     try {
       const deletedTimes = Array.from(deletedTimesRef.current);
@@ -734,6 +738,7 @@ export function ProcessTemperatureSection({
 
   const handleDeleteReading = useCallback(
     (idx: number) => {
+      if (isReadOnly || !canDelete) return;
       realtime.markLocalEdit();
       hasUnsavedLocalEditsRef.current = true;
       lastUserEditTimeRef.current = Date.now();
@@ -753,10 +758,11 @@ export function ProcessTemperatureSection({
         return next;
       });
     },
-    [realtime]
+    [realtime, isReadOnly, canDelete]
   );
 
   const handleAddReading = useCallback(() => {
+    if (isReadOnly) return;
     realtime.markLocalEdit();
     hasUnsavedLocalEditsRef.current = true;
     lastUserEditTimeRef.current = Date.now();
@@ -885,6 +891,7 @@ export function ProcessTemperatureSection({
 
   // Update photo for active row with immediate database persistence and cross-device sync
   const handleUpdateRowPhoto = async (idx: number, photoUrl: string | null | undefined) => {
+    if (isReadOnly) return;
     const cleanPhoto = photoUrl?.trim() || null;
     const updated = [...readings];
     updated[idx] = { ...updated[idx], photoUrl: cleanPhoto || undefined };
@@ -1284,6 +1291,7 @@ export function ProcessTemperatureSection({
           <div className="flex items-center justify-end gap-2 whitespace-nowrap shrink-0">
             <div className="min-w-[200px]">
               <OperatorSelect
+                disabled={isReadOnly}
                 value={operatorName}
                 operatorId={operatorId}
                 onChange={(name, id) => {
@@ -1307,15 +1315,17 @@ export function ProcessTemperatureSection({
               <span>Print</span>
             </button>
 
-            <button
-              type="button"
-              disabled={saving}
-              onClick={handleSave}
-              className="inline-flex items-center gap-1.5 px-4 py-2 bg-primary hover:bg-primary/90 text-white text-xs font-semibold rounded-lg shadow-xs transition-all active:scale-95 disabled:opacity-50 h-8 cursor-pointer"
-            >
-              {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
-              Save Log
-            </button>
+            {!isReadOnly && (
+              <button
+                type="button"
+                disabled={saving}
+                onClick={handleSave}
+                className="inline-flex items-center gap-1.5 px-4 py-2 bg-primary hover:bg-primary/90 text-white text-xs font-semibold rounded-lg shadow-xs transition-all active:scale-95 disabled:opacity-50 h-8 cursor-pointer"
+              >
+                {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+                Save Log
+              </button>
+            )}
           </div>
         </div>
 
@@ -1324,6 +1334,7 @@ export function ProcessTemperatureSection({
           {/* Row 1: Operator Selector */}
           <div className="w-full">
             <OperatorSelect
+              disabled={isReadOnly}
               value={operatorName}
               operatorId={operatorId}
               onChange={(name, id) => {
@@ -1366,15 +1377,17 @@ export function ProcessTemperatureSection({
                 <span>Print</span>
               </button>
 
-              <button
-                type="button"
-                disabled={saving}
-                onClick={handleSave}
-                className="inline-flex items-center gap-1 px-3.5 py-1.5 bg-primary hover:bg-primary/90 text-white text-xs font-semibold rounded-lg shadow-xs transition-all active:scale-95 disabled:opacity-50 cursor-pointer"
-              >
-                {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
-                <span>Save</span>
-              </button>
+              {!isReadOnly && (
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={handleSave}
+                  className="inline-flex items-center gap-1 px-3.5 py-1.5 bg-primary hover:bg-primary/90 text-white text-xs font-semibold rounded-lg shadow-xs transition-all active:scale-95 disabled:opacity-50 cursor-pointer"
+                >
+                  {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+                  <span>Save</span>
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -1489,6 +1502,7 @@ export function ProcessTemperatureSection({
 
               {/* Card Body */}
               {isExpanded && (
+                <fieldset disabled={isReadOnly} className="border-0 p-0 m-0 min-w-0 block">
                 <div className="p-3.5 space-y-3.5 bg-white">
                   {/* Slot Controls (Time Edit, Evidence Photo, Lock/Unlock, Delete) */}
                   <div className="flex items-center justify-between gap-2 p-2 rounded-lg bg-slate-50 border border-slate-200 flex-wrap">
@@ -1566,15 +1580,17 @@ export function ProcessTemperatureSection({
                     )}
 
                     {/* Delete Reading */}
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteReading(idx)}
-                      disabled={isLocked}
-                      className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded transition-colors disabled:opacity-40 disabled:cursor-not-allowed ml-auto"
-                      title="Delete Reading Slot"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
+                    {!isReadOnly && canDelete && (
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteReading(idx)}
+                        disabled={isLocked}
+                        className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded transition-colors disabled:opacity-40 disabled:cursor-not-allowed ml-auto"
+                        title="Delete Reading Slot"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
                   </div>
 
                   {/* Auto-lock notice banner */}
@@ -1800,27 +1816,32 @@ export function ProcessTemperatureSection({
                     </div>
                   </div>
                 </div>
+                </fieldset>
               )}
             </div>
           );
         })}
 
         {/* Mobile Add New Reading Slot Button */}
-        <div className="pt-1">
-          <button
-            type="button"
-            onClick={handleAddReading}
-            className="w-full flex items-center justify-center gap-2 py-3 bg-white hover:bg-slate-50 text-primary border-2 border-dashed border-primary/30 hover:border-primary font-bold text-xs rounded-xl shadow-xs transition-all active:scale-[0.99] cursor-pointer"
-          >
-            <Plus className="h-4 w-4" />
-            <span>Add New Reading Slot</span>
-          </button>
-        </div>
+        {!isReadOnly && (
+          <div className="pt-1">
+            <button
+              type="button"
+              onClick={handleAddReading}
+              className="w-full flex items-center justify-center gap-2 py-3 bg-white hover:bg-slate-50 text-primary border-2 border-dashed border-primary/30 hover:border-primary font-bold text-xs rounded-xl shadow-xs transition-all active:scale-[0.99] cursor-pointer"
+            >
+              <Plus className="h-4 w-4" />
+              <span>Add New Reading Slot</span>
+            </button>
+          </div>
+        )}
       </div>
 
       {/* ── Desktop View (Spreadsheet Table 100% Intact & Untouched on md+) ── */}
       <div className="hidden md:block">
         <SpreadsheetTable<TemperatureReading>
+          readOnly={isReadOnly}
+          allowClearRow={!isReadOnly}
           title="Extruder & Die Zone Temperature Spreadsheet"
           columns={tempColumns}
           data={readings}
@@ -1839,11 +1860,11 @@ export function ProcessTemperatureSection({
           onCellBlur={() => {
             activeFocusedCellRef.current = null;
           }}
-          allowAddRow={true}
+          allowAddRow={!isReadOnly}
           onAddRow={handleAddReading}
-          allowDeleteRow={true}
+          allowDeleteRow={!isReadOnly && canDelete}
           onDeleteRow={handleDeleteReading}
-          allowCopyRow={true}
+          allowCopyRow={!isReadOnly}
           onCopyPrevious={handleCopyPrevious}
           isRowDisabled={isRowLocked}
           renderRowBadge={(row, idx) => {
@@ -1947,7 +1968,7 @@ export function ProcessTemperatureSection({
           currentPhotoUrl={activePhotoReading.photoUrl}
           allowUpload={canUploadPhoto}
           allowCapture={canCapturePhoto}
-          disabled={isRowLocked(activePhotoReading, photoModalRowIdx)}
+          disabled={isReadOnly || isRowLocked(activePhotoReading, photoModalRowIdx)}
           onSavePhoto={(url) => {
             handleUpdateRowPhoto(photoModalRowIdx, url);
             setPhotoModalRowIdx(null);

@@ -43,6 +43,7 @@ import {
 import { AttendanceImportModal } from "./AttendanceImportModal";
 import { BiometricTerminalControl } from "./BiometricTerminalControl";
 import { toast } from "sonner";
+import { useModulePermissions } from "@/components/providers/PermissionsProvider";
 
 interface ShiftOption {
   id: string;
@@ -157,6 +158,7 @@ function toIstHhMm(iso?: string): string {
 }
 
 export function HRAttendanceClient() {
+  const { canCreate, canUpdate } = useModulePermissions(["HR", "SETTINGS", "DATA_CENTRE"]);
   const searchParams = useSearchParams();
   const initialTab = useMemo<HrTab>(() => {
     const raw = (searchParams.get("tab") || "").toLowerCase();
@@ -412,14 +414,16 @@ export function HRAttendanceClient() {
 
         {/* Minimal Action Group: 1 Primary CTA + 1 Tools Menu */}
         <div className="flex items-center gap-2 shrink-0">
-          <Button
-            size="sm"
-            onClick={() => openRegularizeModal()}
-            className="h-9 gap-1.5 text-xs font-medium"
-          >
-            <ShieldCheck className="h-3.5 w-3.5" />
-            <span>Regularize</span>
-          </Button>
+          {canUpdate && (
+            <Button
+              size="sm"
+              onClick={() => openRegularizeModal()}
+              className="h-9 gap-1.5 text-xs font-medium"
+            >
+              <ShieldCheck className="h-3.5 w-3.5" />
+              <span>Regularize</span>
+            </Button>
+          )}
 
           <DropdownMenu>
             <DropdownMenuTrigger
@@ -456,13 +460,15 @@ export function HRAttendanceClient() {
                   Raw Punch Logs (.xlsx)
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
-                <DropdownMenuItem
-                  onClick={() => setIsImportModalOpen(true)}
-                  className="gap-2 cursor-pointer"
-                >
-                  <Upload className="h-3.5 w-3.5 text-muted-foreground" />
-                  Import Excel / CSV
-                </DropdownMenuItem>
+                {(canCreate || canUpdate) && (
+                  <DropdownMenuItem
+                    onClick={() => setIsImportModalOpen(true)}
+                    className="gap-2 cursor-pointer"
+                  >
+                    <Upload className="h-3.5 w-3.5 text-muted-foreground" />
+                    Import Excel / CSV
+                  </DropdownMenuItem>
+                )}
                 <DropdownMenuItem
                   onClick={handleDownloadTemplate}
                   className="gap-2 cursor-pointer"
@@ -471,14 +477,16 @@ export function HRAttendanceClient() {
                   Download Sample Template
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
-                <DropdownMenuItem
-                  onClick={() => void handleReprocessDay()}
-                  disabled={isReprocessing}
-                  className="gap-2 cursor-pointer"
-                >
-                  <RefreshCw className={`h-3.5 w-3.5 ${isReprocessing ? "animate-spin" : ""}`} />
-                  {isReprocessing ? "Recalculating..." : "Recalculate Selected Day"}
-                </DropdownMenuItem>
+                {canUpdate && (
+                  <DropdownMenuItem
+                    onClick={() => void handleReprocessDay()}
+                    disabled={isReprocessing}
+                    className="gap-2 cursor-pointer"
+                  >
+                    <RefreshCw className={`h-3.5 w-3.5 ${isReprocessing ? "animate-spin" : ""}`} />
+                    {isReprocessing ? "Recalculating..." : "Recalculate Selected Day"}
+                  </DropdownMenuItem>
+                )}
                 <DropdownMenuItem
                   onClick={() => {
                     void fetchAttendance(false);
@@ -712,8 +720,8 @@ export function HRAttendanceClient() {
                   return (
                     <div
                       key={r.id}
-                      onClick={() => openRegularizeModal(r)}
-                      className="p-3.5 active:bg-muted/50 transition-colors cursor-pointer space-y-1.5"
+                      onClick={canUpdate ? () => openRegularizeModal(r) : undefined}
+                      className={`p-3.5 transition-colors space-y-1.5 ${canUpdate ? "active:bg-muted/50 cursor-pointer" : ""}`}
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
@@ -728,7 +736,7 @@ export function HRAttendanceClient() {
                           <Badge variant="outline" className={`text-[10px] ${st.className}`}>
                             {st.label}
                           </Badge>
-                          <Pencil className="h-3.5 w-3.5 text-muted-foreground" />
+                          {canUpdate && <Pencil className="h-3.5 w-3.5 text-muted-foreground" />}
                         </div>
                       </div>
 
@@ -756,7 +764,7 @@ export function HRAttendanceClient() {
                       <th className="px-4 py-2.5">In → Out (IST)</th>
                       <th className="px-4 py-2.5">Hours</th>
                       <th className="px-4 py-2.5">Status</th>
-                      <th className="px-4 py-2.5 text-right w-16">Edit</th>
+                      {canUpdate && <th className="px-4 py-2.5 text-right w-16">Edit</th>}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border/50">
@@ -807,18 +815,20 @@ export function HRAttendanceClient() {
                               )}
                             </div>
                           </td>
-                          <td className="px-4 py-2.5 text-right">
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon"
-                              onClick={() => openRegularizeModal(r)}
-                              title="Regularize Attendance"
-                              className="h-7 w-7 text-muted-foreground hover:text-foreground"
-                            >
-                              <Pencil className="h-3.5 w-3.5" />
-                            </Button>
-                          </td>
+                          {canUpdate && (
+                            <td className="px-4 py-2.5 text-right">
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                onClick={() => openRegularizeModal(r)}
+                                title="Regularize Attendance"
+                                className="h-7 w-7 text-muted-foreground hover:text-foreground"
+                              >
+                                <Pencil className="h-3.5 w-3.5" />
+                              </Button>
+                            </td>
+                          )}
                         </tr>
                       );
                     })}

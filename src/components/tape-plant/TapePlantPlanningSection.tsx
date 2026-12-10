@@ -22,6 +22,7 @@ import {
 import dynamic from "next/dynamic";
 import { generateTapePlantPlanningExcel } from "@/lib/tape-plant/planning-export";
 import { parseRecipeQuality } from "@/lib/tape-plant/recipe-format";
+import { useModulePermissions } from "@/components/providers/PermissionsProvider";
 import {
   formatRpModeLabel,
   inferRpModeFromComposition,
@@ -138,6 +139,8 @@ interface TapePlantPlanningSectionProps {
 }
 
 export function TapePlantPlanningSection({ date, shiftId, shiftName, shifts }: TapePlantPlanningSectionProps) {
+  const { canWrite, canDelete } = useModulePermissions(["TAPE_PLANT", "PRODUCTION"]);
+  const isReadOnly = !canWrite;
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [autoSaving, setAutoSaving] = useState(false);
@@ -507,7 +510,7 @@ export function TapePlantPlanningSection({ date, shiftId, shiftName, shifts }: T
 
   // Debounced Auto-Save
   useEffect(() => {
-    if (!isInitialLoadedRef.current || !date || !shiftId) return;
+    if (isReadOnly || !isInitialLoadedRef.current || !date || !shiftId) return;
 
     const hasValidRecipe = recipePlans.some((p) => p.recipeQuality && p.recipeQuality.trim() !== "");
     if (!hasValidRecipe) return;
@@ -592,9 +595,10 @@ export function TapePlantPlanningSection({ date, shiftId, shiftName, shifts }: T
     }, 2500);
 
     return () => clearTimeout(timer);
-  }, [recipePlans, date, shiftId, status, realtime]);
+  }, [recipePlans, date, shiftId, status, realtime, isReadOnly]);
 
   const handleSave = async (submitStatus: "SAVED" | "SUBMITTED") => {
+    if (isReadOnly) return;
     // Validate each recipe
     for (let i = 0; i < recipePlans.length; i++) {
       const p = recipePlans[i];
@@ -1013,10 +1017,12 @@ export function TapePlantPlanningSection({ date, shiftId, shiftName, shifts }: T
           </div>
 
           <div className="flex items-center justify-end gap-2 whitespace-nowrap shrink-0">
-            <button type="button" onClick={handleAddRecipe}
-              className="inline-flex items-center justify-center gap-1.5 px-3 py-1 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-semibold rounded-lg transition-all h-8.5 cursor-pointer active:scale-95">
-              <Plus className="h-3.5 w-3.5" /> Add Quality
-            </button>
+            {!isReadOnly && (
+              <button type="button" onClick={handleAddRecipe}
+                className="inline-flex items-center justify-center gap-1.5 px-3 py-1 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-semibold rounded-lg transition-all h-8.5 cursor-pointer active:scale-95">
+                <Plus className="h-3.5 w-3.5" /> Add Quality
+              </button>
+            )}
             <button type="button" onClick={() => setShowPrintModal(true)}
               className="inline-flex items-center justify-center gap-1.5 px-3 py-1 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-semibold rounded-lg transition-all h-8.5 cursor-pointer active:scale-95">
               <Eye className="h-3.5 w-3.5 text-slate-500" /> Print
@@ -1025,11 +1031,13 @@ export function TapePlantPlanningSection({ date, shiftId, shiftName, shifts }: T
               className="inline-flex items-center justify-center gap-1.5 px-3 py-1 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-semibold rounded-lg transition-all h-8.5 cursor-pointer active:scale-95">
               <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" /> Excel
             </button>
-            <button type="button" disabled={saving} onClick={() => handleSave("SUBMITTED")}
-              className="inline-flex items-center justify-center gap-2 px-3.5 py-1 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-lg shadow-sm transition-all disabled:opacity-50 h-8.5 cursor-pointer active:scale-95">
-              {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle className="h-3.5 w-3.5" />}
-              Submit
-            </button>
+            {!isReadOnly && (
+              <button type="button" disabled={saving} onClick={() => handleSave("SUBMITTED")}
+                className="inline-flex items-center justify-center gap-2 px-3.5 py-1 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-lg shadow-sm transition-all disabled:opacity-50 h-8.5 cursor-pointer active:scale-95">
+                {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle className="h-3.5 w-3.5" />}
+                Submit
+              </button>
+            )}
           </div>
         </div>
 
@@ -1067,15 +1075,17 @@ export function TapePlantPlanningSection({ date, shiftId, shiftName, shifts }: T
           </div>
 
           {/* Row 2: Grid of Action Buttons */}
-          <div className="grid grid-cols-4 gap-1.5 pt-2 border-t border-slate-100">
-            <button
-              type="button"
-              onClick={handleAddRecipe}
-              className="inline-flex items-center justify-center gap-1 px-1.5 py-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-[11px] font-semibold rounded-lg transition-all cursor-pointer active:scale-95 shadow-2xs"
-            >
-              <Plus className="h-3.5 w-3.5 text-slate-600" />
-              <span>Add</span>
-            </button>
+          <div className={isReadOnly ? "grid grid-cols-2 gap-1.5 pt-2 border-t border-slate-100" : "grid grid-cols-4 gap-1.5 pt-2 border-t border-slate-100"}>
+            {!isReadOnly && (
+              <button
+                type="button"
+                onClick={handleAddRecipe}
+                className="inline-flex items-center justify-center gap-1 px-1.5 py-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-[11px] font-semibold rounded-lg transition-all cursor-pointer active:scale-95 shadow-2xs"
+              >
+                <Plus className="h-3.5 w-3.5 text-slate-600" />
+                <span>Add</span>
+              </button>
+            )}
 
             <button
               type="button"
@@ -1095,15 +1105,17 @@ export function TapePlantPlanningSection({ date, shiftId, shiftName, shifts }: T
               <span>Excel</span>
             </button>
 
-            <button
-              type="button"
-              disabled={saving}
-              onClick={() => handleSave("SUBMITTED")}
-              className="inline-flex items-center justify-center gap-1 px-1.5 py-2 bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-semibold rounded-lg shadow-sm transition-all disabled:opacity-50 cursor-pointer active:scale-95"
-            >
-              {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle className="h-3.5 w-3.5" />}
-              <span>Submit</span>
-            </button>
+            {!isReadOnly && (
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => handleSave("SUBMITTED")}
+                className="inline-flex items-center justify-center gap-1 px-1.5 py-2 bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-semibold rounded-lg shadow-sm transition-all disabled:opacity-50 cursor-pointer active:scale-95"
+              >
+                {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle className="h-3.5 w-3.5" />}
+                <span>Submit</span>
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -1148,6 +1160,7 @@ export function TapePlantPlanningSection({ date, shiftId, shiftName, shifts }: T
 
         {/* ── Desktop View (Full Excel Spreadsheet Grid - 100% Intact on md+) ── */}
         <div className={isFullscreen ? "hidden md:block overflow-x-auto overflow-y-auto flex-1 border rounded-lg bg-card" : "hidden md:block overflow-x-auto min-h-[380px]"}>
+          <fieldset disabled={isReadOnly} className="border-0 p-0 m-0 min-w-0 block">
           <table className="w-full text-xs border-collapse min-w-[1450px]">
             {/* Column Headers */}
             <thead>
@@ -1421,12 +1434,14 @@ export function TapePlantPlanningSection({ date, shiftId, shiftName, shifts }: T
                             title="Toggle material formula">
                             <FlaskConical className="h-4 w-4" />
                           </button>
-                          <button type="button" onClick={(e) => { e.stopPropagation(); const dup = { ...JSON.parse(JSON.stringify(plan)), id: generateTempId("temp") }; setRecipePlans((prev) => [...prev.slice(0, index + 1), dup, ...prev.slice(index + 1)]); setActiveRecipeIndex(index + 1); toast.info(`Duplicated quality as row #${index + 2}`); }}
-                            className="p-1.5 rounded text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
-                            title="Duplicate row">
-                            <Copy className="h-4 w-4" />
-                          </button>
-                          {recipePlans.length > 1 && (
+                          {!isReadOnly && (
+                            <button type="button" onClick={(e) => { e.stopPropagation(); const dup = { ...JSON.parse(JSON.stringify(plan)), id: generateTempId("temp") }; setRecipePlans((prev) => [...prev.slice(0, index + 1), dup, ...prev.slice(index + 1)]); setActiveRecipeIndex(index + 1); toast.info(`Duplicated quality as row #${index + 2}`); }}
+                              className="p-1.5 rounded text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
+                              title="Duplicate row">
+                              <Copy className="h-4 w-4" />
+                            </button>
+                          )}
+                          {!isReadOnly && recipePlans.length > 1 && (canDelete || !plan.id || String(plan.id).startsWith("temp")) && (
                             <button type="button" onClick={(e) => { e.stopPropagation(); handleRemoveRecipe(index); }}
                               className="p-1.5 rounded text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
                               title="Remove row">
@@ -1507,12 +1522,14 @@ export function TapePlantPlanningSection({ date, shiftId, shiftName, shifts }: T
                                   ))}
                                 </tbody>
                               </table>
-                              <div className="flex items-center gap-2 mt-1.5">
-                                <button type="button" onClick={() => updatePlanAt(index, { materials: [...plan.materials, { material: "", quantity: "", percentage: "" }] })}
-                                  className="text-xs font-semibold text-slate-600 hover:text-slate-800 hover:bg-slate-100 px-2.5 py-1 rounded transition-colors cursor-pointer inline-flex items-center gap-1 border border-slate-200 bg-white shadow-sm">
-                                  <Plus className="h-3 w-3" /> Add Material
-                                </button>
-                              </div>
+                              {!isReadOnly && (
+                                <div className="flex items-center gap-2 mt-1.5">
+                                  <button type="button" onClick={() => updatePlanAt(index, { materials: [...plan.materials, { material: "", quantity: "", percentage: "" }] })}
+                                    className="text-xs font-semibold text-slate-600 hover:text-slate-800 hover:bg-slate-100 px-2.5 py-1 rounded transition-colors cursor-pointer inline-flex items-center gap-1 border border-slate-200 bg-white shadow-sm">
+                                    <Plus className="h-3 w-3" /> Add Material
+                                  </button>
+                                </div>
+                              )}
                             </div>
                           </div>
                         </td>
@@ -1524,22 +1541,26 @@ export function TapePlantPlanningSection({ date, shiftId, shiftName, shifts }: T
             </tbody>
 
             {/* Footer row — Add Quality */}
-            <tfoot>
-              <tr className="border-t border-slate-200 bg-slate-50/50">
-                <td className="sticky left-0 z-20 bg-slate-50 border-r border-slate-200"></td>
-                <td colSpan={18} className="px-3.5 py-2.5">
-                  <button type="button" onClick={handleAddRecipe}
-                    className="text-xs font-semibold text-slate-700 hover:text-slate-900 hover:bg-slate-100 px-3 py-1.5 rounded-lg border border-slate-200 bg-white transition-colors inline-flex items-center gap-1.5 cursor-pointer shadow-sm">
-                    <Plus className="h-3.5 w-3.5" /> Add Quality Row
-                  </button>
-                </td>
-              </tr>
-            </tfoot>
+            {!isReadOnly && (
+              <tfoot>
+                <tr className="border-t border-slate-200 bg-slate-50/50">
+                  <td className="sticky left-0 z-20 bg-slate-50 border-r border-slate-200"></td>
+                  <td colSpan={18} className="px-3.5 py-2.5">
+                    <button type="button" onClick={handleAddRecipe}
+                      className="text-xs font-semibold text-slate-700 hover:text-slate-900 hover:bg-slate-100 px-3 py-1.5 rounded-lg border border-slate-200 bg-white transition-colors inline-flex items-center gap-1.5 cursor-pointer shadow-sm">
+                      <Plus className="h-3.5 w-3.5" /> Add Quality Row
+                    </button>
+                  </td>
+                </tr>
+              </tfoot>
+            )}
           </table>
+          </fieldset>
         </div>
 
         {/* ── Mobile View (App-Like Cards - Dedicated Touch UX on < md) ── */}
         <div className={isFullscreen ? "md:hidden overflow-y-auto flex-1 p-3 space-y-3.5 bg-slate-50/70" : "md:hidden p-3 space-y-3.5 bg-slate-50/70"}>
+          <fieldset disabled={isReadOnly} className="space-y-3.5 border-0 p-0 m-0 min-w-0 block">
           {recipePlans.map((plan, index) => {
             const isActive = activeRecipeIndex === index;
             const isExpanded = expandedRows.has(index);
@@ -1580,29 +1601,31 @@ export function TapePlantPlanningSection({ date, shiftId, shiftName, shifts }: T
                       {plan.isDayNight ? "Both (D+N)" : plan.shiftName?.replace(/Shift/i, "").trim() || "Day"}
                     </span>
 
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        const dup = {
-                          ...JSON.parse(JSON.stringify(plan)),
-                          id: generateTempId("temp"),
-                        };
-                        setRecipePlans((prev) => [
-                          ...prev.slice(0, index + 1),
-                          dup,
-                          ...prev.slice(index + 1),
-                        ]);
-                        setActiveRecipeIndex(index + 1);
-                        toast.info(`Duplicated quality as row #${index + 2}`);
-                      }}
-                      className="p-1.5 rounded text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition-colors"
-                      title="Duplicate Quality"
-                    >
-                      <Copy className="h-3.5 w-3.5" />
-                    </button>
+                    {!isReadOnly && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          const dup = {
+                            ...JSON.parse(JSON.stringify(plan)),
+                            id: generateTempId("temp"),
+                          };
+                          setRecipePlans((prev) => [
+                            ...prev.slice(0, index + 1),
+                            dup,
+                            ...prev.slice(index + 1),
+                          ]);
+                          setActiveRecipeIndex(index + 1);
+                          toast.info(`Duplicated quality as row #${index + 2}`);
+                        }}
+                        className="p-1.5 rounded text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition-colors"
+                        title="Duplicate Quality"
+                      >
+                        <Copy className="h-3.5 w-3.5" />
+                      </button>
+                    )}
 
-                    {recipePlans.length > 1 && (
+                    {!isReadOnly && recipePlans.length > 1 && (canDelete || !plan.id || String(plan.id).startsWith("temp")) && (
                       <button
                         type="button"
                         onClick={(e) => {
@@ -1942,33 +1965,37 @@ export function TapePlantPlanningSection({ date, shiftId, shiftName, shifts }: T
                               />
                             </div>
                             <div className="col-span-1 text-center">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  const newMats = plan.materials.filter((_, i) => i !== mIdx);
-                                  handleMaterialsChangeForRow(index, newMats);
-                                }}
-                                className="text-slate-400 hover:text-red-500 p-1"
-                                title="Delete Material"
-                              >
-                                <Trash2 className="h-3 w-3" />
-                              </button>
+                              {!isReadOnly && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const newMats = plan.materials.filter((_, i) => i !== mIdx);
+                                    handleMaterialsChangeForRow(index, newMats);
+                                  }}
+                                  className="text-slate-400 hover:text-red-500 p-1"
+                                  title="Delete Material"
+                                >
+                                  <Trash2 className="h-3 w-3" />
+                                </button>
+                              )}
                             </div>
                           </div>
                         ))}
 
-                        <button
-                          type="button"
-                          onClick={() =>
-                            updatePlanAt(index, {
-                              materials: [...plan.materials, { material: "", quantity: "", percentage: "" }],
-                            })
-                          }
-                          className="w-full py-1.5 text-xs font-semibold text-slate-700 bg-slate-50 hover:bg-slate-100 rounded-lg border border-dashed border-slate-300 flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-                        >
-                          <Plus className="h-3.5 w-3.5" />
-                          Add Material Item
-                        </button>
+                        {!isReadOnly && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updatePlanAt(index, {
+                                materials: [...plan.materials, { material: "", quantity: "", percentage: "" }],
+                              })
+                            }
+                            className="w-full py-1.5 text-xs font-semibold text-slate-700 bg-slate-50 hover:bg-slate-100 rounded-lg border border-dashed border-slate-300 flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                          >
+                            <Plus className="h-3.5 w-3.5" />
+                            Add Material Item
+                          </button>
+                        )}
                       </div>
                     )}
                   </div>
@@ -1976,17 +2003,20 @@ export function TapePlantPlanningSection({ date, shiftId, shiftName, shifts }: T
               </div>
             );
           })}
+          </fieldset>
 
           {/* Mobile Add Quality Button & Summary Card */}
           <div className="p-3 bg-white rounded-xl border border-slate-200 shadow-xs flex flex-col gap-2">
-            <button
-              type="button"
-              onClick={handleAddRecipe}
-              className="w-full py-2.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold flex items-center justify-center gap-2 shadow-xs transition-colors cursor-pointer active:scale-98"
-            >
-              <Plus className="h-4 w-4" />
-              Add Quality Row
-            </button>
+            {!isReadOnly && (
+              <button
+                type="button"
+                onClick={handleAddRecipe}
+                className="w-full py-2.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold flex items-center justify-center gap-2 shadow-xs transition-colors cursor-pointer active:scale-98"
+              >
+                <Plus className="h-4 w-4" />
+                Add Quality Row
+              </button>
+            )}
             <div className="flex items-center justify-between text-xs text-slate-500 px-1 pt-1 border-t border-slate-100">
               <span>Total Plans: <strong className="text-slate-800">{recipePlans.length}</strong></span>
               <span>Total Target: <strong className="text-slate-900">{totalShiftPlannedKg.toLocaleString()} KG</strong></span>

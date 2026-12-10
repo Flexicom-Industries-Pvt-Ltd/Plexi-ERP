@@ -39,6 +39,7 @@ import { exportRpProductionExcel } from "@/lib/recycling/rp-export";
 import { useProductionRealtime } from "@/hooks/useProductionRealtime";
 import { RealtimeSyncBadge } from "@/components/production/RealtimeSyncBadge";
 import { NumericCellInput } from "./NumericCellInput";
+import { useModulePermissions } from "@/components/providers/PermissionsProvider";
 
 const RpPrintPreviewModal = dynamic(
   () => import("./RpPrintPreviewModal").then((m) => m.RpPrintPreviewModal),
@@ -46,6 +47,8 @@ const RpPrintPreviewModal = dynamic(
 );
 
 export function RpProductionSheet() {
+  const { canWrite, canDelete } = useModulePermissions(["RECYCLING_PLANT", "PRODUCTION"]);
+  const isReadOnly = !canWrite;
   const searchParams = useSearchParams();
   const initialDate = searchParams.get("date") || format(new Date(), "yyyy-MM-dd");
 
@@ -166,7 +169,7 @@ export function RpProductionSheet() {
 
   // Debounced auto-save (1500ms)
   useEffect(() => {
-    if (!isInitialLoadedRef.current || migrationPending || isLoading) return;
+    if (isReadOnly || !isInitialLoadedRef.current || migrationPending || isLoading) return;
 
     const calculated = recalculateRpProductionReport(report, report.shiftNames);
     const payloadStr = JSON.stringify(calculated);
@@ -200,7 +203,7 @@ export function RpProductionSheet() {
     return () => {
       if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
     };
-  }, [report, migrationPending, isLoading, selectedDate, realtime]);
+  }, [report, migrationPending, isLoading, selectedDate, realtime, isReadOnly]);
 
   const markEdited = () => {
     lastUserEditTimeRef.current = Date.now();
@@ -317,6 +320,7 @@ export function RpProductionSheet() {
       ? "SUBMITTED"
       : "DRAFT"
   ) => {
+    if (isReadOnly) return;
     if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
     setIsSaving(true);
     try {
@@ -428,19 +432,21 @@ export function RpProductionSheet() {
             <span className="sm:hidden">Print</span>
           </Button>
 
-          <Button
-            size="sm"
-            disabled={isSaving || isLoading}
-            onClick={() => handleSave("SUBMITTED")}
-            className="h-9 text-xs bg-sky-600 hover:bg-sky-700 text-white shadow-xs touch-manipulation"
-          >
-            {isSaving ? (
-              <Loader2 className="h-4 w-4 mr-1.5 animate-spin" />
-            ) : (
-              <CheckCircle2 className="h-4 w-4 mr-1.5" />
-            )}
-            Submit Report
-          </Button>
+          {!isReadOnly && (
+            <Button
+              size="sm"
+              disabled={isSaving || isLoading}
+              onClick={() => handleSave("SUBMITTED")}
+              className="h-9 text-xs bg-sky-600 hover:bg-sky-700 text-white shadow-xs touch-manipulation"
+            >
+              {isSaving ? (
+                <Loader2 className="h-4 w-4 mr-1.5 animate-spin" />
+              ) : (
+                <CheckCircle2 className="h-4 w-4 mr-1.5" />
+              )}
+              Submit Report
+            </Button>
+          )}
         </div>
       </div>
 
@@ -499,6 +505,7 @@ export function RpProductionSheet() {
             <Input
               type="number"
               min={1}
+              disabled={isReadOnly}
               value={report.serialNo}
               onChange={(e) => {
                 markEdited();
@@ -507,7 +514,7 @@ export function RpProductionSheet() {
                   serialNo: Math.max(1, parseInt(e.target.value, 10) || 1),
                 }));
               }}
-              className="h-9 text-xs font-mono font-bold text-rose-600"
+              className="h-9 text-xs font-mono font-bold text-rose-600 disabled:opacity-60"
             />
           </div>
 
@@ -517,6 +524,7 @@ export function RpProductionSheet() {
               Operator
             </label>
             <UniversalPersonnelInput
+              disabled={isReadOnly}
               value={report.operatorName}
               onChange={(name, item) => {
                 markEdited();
@@ -624,14 +632,16 @@ export function RpProductionSheet() {
                     </>
                   )}
                 </Button>
-                <Button
-                  size="sm"
-                  onClick={handleAddBlankRow}
-                  className="h-8 text-xs bg-sky-600 hover:bg-sky-700 text-white flex items-center gap-1.5 cursor-pointer touch-manipulation"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  <span>Add Row</span>
-                </Button>
+                {!isReadOnly && (
+                  <Button
+                    size="sm"
+                    onClick={handleAddBlankRow}
+                    className="h-8 text-xs bg-sky-600 hover:bg-sky-700 text-white flex items-center gap-1.5 cursor-pointer touch-manipulation"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>Add Row</span>
+                  </Button>
+                )}
               </div>
               <span className="text-[11px] text-slate-400">
                 Closing Stock = Opening + Production − Issued to Tape Plant − Dispatch
@@ -639,6 +649,7 @@ export function RpProductionSheet() {
             </div>
 
             <div className={cn("overflow-x-auto", isFullscreen && "flex-1 overflow-auto")}>
+              <fieldset disabled={isReadOnly} className="border-0 p-0 m-0 min-w-0 block">
               <table className="w-full text-xs border-collapse min-w-[1150px]">
                 <thead>
                   <tr className="bg-slate-50 border-b border-slate-200 text-[10px] font-bold text-slate-600 uppercase tracking-wider">
@@ -766,14 +777,16 @@ export function RpProductionSheet() {
                             }
                             className="w-full h-7 px-1.5 text-xs font-semibold text-slate-800 placeholder:text-slate-300 placeholder:font-normal bg-slate-50/60 rounded border border-transparent focus:bg-white focus:border-slate-300 focus:outline-none"
                           />
-                          <button
-                            type="button"
-                            onClick={() => handleRemoveRow(row.id)}
-                            className="opacity-0 group-hover:opacity-100 text-slate-400 hover:text-rose-600 transition-opacity cursor-pointer shrink-0"
-                            title="Remove row"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
+                          {!isReadOnly && canDelete && (
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveRow(row.id)}
+                              className="opacity-0 group-hover:opacity-100 text-slate-400 hover:text-rose-600 transition-opacity cursor-pointer shrink-0"
+                              title="Remove row"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
                         </div>
                       </td>
                       <td className="py-1 px-2 border-r border-slate-100">
@@ -952,17 +965,22 @@ export function RpProductionSheet() {
                   </tr>
                 </tfoot>
               </table>
+              </fieldset>
             </div>
 
             <div className="px-3 py-2 border-t border-slate-200 bg-slate-50/70 flex items-center justify-between">
-              <button
-                type="button"
-                onClick={handleAddBlankRow}
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-sky-600 hover:text-sky-800 transition-colors cursor-pointer"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                <span>Add Row</span>
-              </button>
+              {!isReadOnly ? (
+                <button
+                  type="button"
+                  onClick={handleAddBlankRow}
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-sky-600 hover:text-sky-800 transition-colors cursor-pointer"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>Add Row</span>
+                </button>
+              ) : (
+                <span className="text-[11px] text-slate-500 font-medium">Read-only preview</span>
+              )}
               <span className="text-[11px] text-slate-400">
                 Closing Stock = Opening + Production − Issued to Tape Plant − Dispatch
               </span>
@@ -971,6 +989,7 @@ export function RpProductionSheet() {
 
           {/* MOBILE / PWA VIEW: Touch-First Card Layout (shown on < md) */}
           <div className="md:hidden space-y-3">
+            <fieldset disabled={isReadOnly} className="space-y-3 border-0 p-0 m-0 min-w-0 block">
             {report.rows.map((row) => (
               <div
                 key={row.id}
@@ -998,14 +1017,16 @@ export function RpProductionSheet() {
                       className="h-9 text-xs w-28"
                     />
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => handleRemoveRow(row.id)}
-                    className="p-2 text-slate-400 hover:text-rose-600 cursor-pointer touch-manipulation"
-                    title="Remove row"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
+                  {!isReadOnly && canDelete && (
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveRow(row.id)}
+                      className="p-2 text-slate-400 hover:text-rose-600 cursor-pointer touch-manipulation"
+                      title="Remove row"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  )}
                 </div>
 
                 <div className="grid grid-cols-2 gap-2.5 text-xs">
@@ -1090,15 +1111,18 @@ export function RpProductionSheet() {
                 />
               </div>
             ))}
+            </fieldset>
 
-            <Button
-              variant="outline"
-              onClick={handleAddBlankRow}
-              className="w-full h-10 text-xs font-semibold text-sky-600 border-sky-200 bg-white hover:bg-sky-50 touch-manipulation"
-            >
-              <Plus className="h-4 w-4 mr-1.5" />
-              Add Row
-            </Button>
+            {!isReadOnly && (
+              <Button
+                variant="outline"
+                onClick={handleAddBlankRow}
+                className="w-full h-10 text-xs font-semibold text-sky-600 border-sky-200 bg-white hover:bg-sky-50 touch-manipulation"
+              >
+                <Plus className="h-4 w-4 mr-1.5" />
+                Add Row
+              </Button>
+            )}
           </div>
         </>
       )}

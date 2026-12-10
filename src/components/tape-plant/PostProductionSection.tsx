@@ -23,6 +23,7 @@ import { OperatorSelect } from "./OperatorSelect";
 import dynamic from "next/dynamic";
 import { useProductionRealtime } from "@/hooks/useProductionRealtime";
 import { RealtimeSyncBadge } from "@/components/production/RealtimeSyncBadge";
+import { useModulePermissions } from "@/components/providers/PermissionsProvider";
 
 const PostProductionPrintPreviewModal = dynamic(
   () => import("./PostProductionPrintPreviewModal").then((m) => m.PostProductionPrintPreviewModal),
@@ -49,6 +50,8 @@ interface PostProductionSectionProps {
 }
 
 export function PostProductionSection({ date, shiftId, shiftName }: PostProductionSectionProps) {
+  const { canWrite } = useModulePermissions(["TAPE_PLANT", "PRODUCTION"]);
+  const isReadOnly = !canWrite;
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -161,7 +164,7 @@ export function PostProductionSection({ date, shiftId, shiftName }: PostProducti
 
   // Debounced Auto-Save
   useEffect(() => {
-    if (!isInitialLoadedRef.current || !date || !shiftId || entries.length === 0) return;
+    if (isReadOnly || !isInitialLoadedRef.current || !date || !shiftId || entries.length === 0) return;
 
     const payload = {
       date,
@@ -197,7 +200,7 @@ export function PostProductionSection({ date, shiftId, shiftName }: PostProducti
     }, 1000);
 
     return () => clearTimeout(timer);
-  }, [entries, operatorName, operatorId, date, shiftId, status, realtime]);
+  }, [entries, operatorName, operatorId, date, shiftId, status, realtime, isReadOnly]);
 
   const updateEntryField = (index: number, field: keyof RecipePostProductionEntry, value: any) => {
     realtime.markLocalEdit();
@@ -251,6 +254,7 @@ export function PostProductionSection({ date, shiftId, shiftName }: PostProducti
   const overallEfficiency = totalPlannedKg > 0 ? ((totalDoneKg / totalPlannedKg) * 100).toFixed(1) : "0";
 
   const handleSave = async (submitStatus: "SAVED" | "SUBMITTED") => {
+    if (isReadOnly) return;
     if (entries.length === 0) {
       toast.error("No recipe plans found for this shift. Please add plans first.");
       return;
@@ -338,6 +342,7 @@ export function PostProductionSection({ date, shiftId, shiftName }: PostProducti
         <div className="hidden sm:flex items-center gap-2 sm:gap-2.5 flex-wrap w-full sm:w-auto">
           <div className="flex-1 sm:flex-none min-w-[200px]">
             <OperatorSelect
+              disabled={isReadOnly}
               value={operatorName}
               operatorId={operatorId}
               onChange={(name, id) => {
@@ -395,15 +400,17 @@ export function PostProductionSection({ date, shiftId, shiftName }: PostProducti
             <span>Print Sheet</span>
           </button>
 
-          <button
-            type="button"
-            disabled={saving || entries.length === 0}
-            onClick={() => handleSave("SUBMITTED")}
-            className="inline-flex items-center gap-1.5 px-4 py-2 bg-primary hover:bg-primary/90 text-white text-xs font-semibold rounded-lg shadow-sm transition-all active:scale-95 disabled:opacity-50 h-8 cursor-pointer"
-          >
-            {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle className="h-3.5 w-3.5" />}
-            <span>Submit Output</span>
-          </button>
+          {!isReadOnly && (
+            <button
+              type="button"
+              disabled={saving || entries.length === 0}
+              onClick={() => handleSave("SUBMITTED")}
+              className="inline-flex items-center gap-1.5 px-4 py-2 bg-primary hover:bg-primary/90 text-white text-xs font-semibold rounded-lg shadow-sm transition-all active:scale-95 disabled:opacity-50 h-8 cursor-pointer"
+            >
+              {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle className="h-3.5 w-3.5" />}
+              <span>Submit Output</span>
+            </button>
+          )}
         </div>
 
         {/* ── Mobile Streamlined Header (< sm) — No Redundant Heading ── */}
@@ -411,6 +418,7 @@ export function PostProductionSection({ date, shiftId, shiftName }: PostProducti
           {/* Row 1: Operator Selector */}
           <div className="w-full">
             <OperatorSelect
+              disabled={isReadOnly}
               value={operatorName}
               operatorId={operatorId}
               onChange={(name, id) => {
@@ -458,15 +466,17 @@ export function PostProductionSection({ date, shiftId, shiftName }: PostProducti
                 <span>Print</span>
               </button>
 
-              <button
-                type="button"
-                disabled={saving || entries.length === 0}
-                onClick={() => handleSave("SUBMITTED")}
-                className="inline-flex items-center gap-1 px-3.5 py-1.5 bg-primary hover:bg-primary/90 text-white text-xs font-semibold rounded-lg shadow-sm transition-all active:scale-95 disabled:opacity-50 cursor-pointer"
-              >
-                {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle className="h-3.5 w-3.5" />}
-                <span>Submit</span>
-              </button>
+              {!isReadOnly && (
+                <button
+                  type="button"
+                  disabled={saving || entries.length === 0}
+                  onClick={() => handleSave("SUBMITTED")}
+                  className="inline-flex items-center gap-1 px-3.5 py-1.5 bg-primary hover:bg-primary/90 text-white text-xs font-semibold rounded-lg shadow-sm transition-all active:scale-95 disabled:opacity-50 cursor-pointer"
+                >
+                  {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle className="h-3.5 w-3.5" />}
+                  <span>Submit</span>
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -639,6 +649,7 @@ export function PostProductionSection({ date, shiftId, shiftName }: PostProducti
 
                   {/* Card Body (When expanded) */}
                   {isExpanded && (
+                    <fieldset disabled={isReadOnly} className="border-0 p-0 m-0 min-w-0 block">
                     <div className="p-3.5 space-y-3 bg-white">
                       {/* Section 1: Target vs Actual Output */}
                       <div className="rounded-xl border border-blue-200/80 bg-blue-50/20 p-3 space-y-2">
@@ -740,6 +751,7 @@ export function PostProductionSection({ date, shiftId, shiftName }: PostProducti
                         </div>
                       </div>
                     </div>
+                    </fieldset>
                   )}
                 </div>
               );
@@ -747,7 +759,7 @@ export function PostProductionSection({ date, shiftId, shiftName }: PostProducti
           </div>
 
           {/* ── Desktop Dense Per-Recipe Output Cards (md+) ── */}
-          <div className="hidden md:flex md:flex-col md:space-y-4">
+          <fieldset disabled={isReadOnly} className="hidden md:flex md:flex-col md:space-y-4 border-0 p-0 m-0 min-w-0">
             {entries.map((entry, index) => {
               const planned = Number(entry.plannedProductionKg) || 0;
               const done = Number(entry.productionDoneKg) || 0;
@@ -861,7 +873,7 @@ export function PostProductionSection({ date, shiftId, shiftName }: PostProducti
                 </div>
               );
             })}
-          </div>
+          </fieldset>
         </>
       )}
 

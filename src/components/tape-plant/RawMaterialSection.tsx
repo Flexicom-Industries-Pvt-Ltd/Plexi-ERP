@@ -25,6 +25,7 @@ import { useProductionRealtime } from "@/hooks/useProductionRealtime";
 import { RealtimeSyncBadge } from "@/components/production/RealtimeSyncBadge";
 import { AutoSaveStatusPill } from "@/components/production/AutoSaveStatusPill";
 import { getClientSession } from "@/lib/client-session";
+import { useModulePermissions } from "@/components/providers/PermissionsProvider";
 import {
   normalizeTapeMaterialName,
   TAPE_MATERIAL_LDPE_040,
@@ -185,6 +186,8 @@ export function reconcileServerRawMaterialRows(
 }
 
 export function RawMaterialSection({ date, shiftId, shiftName }: RawMaterialSectionProps) {
+  const { canWrite, canDelete } = useModulePermissions(["TAPE_PLANT", "PRODUCTION"]);
+  const isReadOnly = !canWrite;
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [autoSaving, setAutoSaving] = useState(false);
@@ -363,7 +366,7 @@ export function RawMaterialSection({ date, shiftId, shiftName }: RawMaterialSect
 
   // Debounced Auto-Save (only fires when local user made changes; avoids echo loops)
   useEffect(() => {
-    if (!isInitialLoadedRef.current || !date || !shiftId) return;
+    if (isReadOnly || !isInitialLoadedRef.current || !date || !shiftId) return;
     if (!hasUnsavedLocalEditsRef.current) return;
 
     const hasData = records.some((r) => r.material && r.material.trim() !== "");
@@ -409,9 +412,10 @@ export function RawMaterialSection({ date, shiftId, shiftName }: RawMaterialSect
     }, 1000);
 
     return () => clearTimeout(timer);
-  }, [records, operatorName, operatorId, date, shiftId, realtime]);
+  }, [records, operatorName, operatorId, date, shiftId, realtime, isReadOnly]);
 
   const handleSave = async () => {
+    if (isReadOnly) return;
     setSaving(true);
     try {
       const deletedMaterials = Array.from(deletedMaterialsRef.current);
@@ -490,6 +494,7 @@ export function RawMaterialSection({ date, shiftId, shiftName }: RawMaterialSect
   };
 
   const handleDeleteRow = (idx: number) => {
+    if (isReadOnly || !canDelete) return;
     realtime.markLocalEdit();
     hasUnsavedLocalEditsRef.current = true;
     lastUserEditTimeRef.current = Date.now();
@@ -509,6 +514,7 @@ export function RawMaterialSection({ date, shiftId, shiftName }: RawMaterialSect
   };
 
   const handleAddRow = () => {
+    if (isReadOnly) return;
     realtime.markLocalEdit();
     hasUnsavedLocalEditsRef.current = true;
     lastUserEditTimeRef.current = Date.now();
@@ -708,6 +714,7 @@ export function RawMaterialSection({ date, shiftId, shiftName }: RawMaterialSect
           <div className="flex items-center justify-end gap-2 whitespace-nowrap shrink-0">
             <div className="min-w-[200px]">
               <OperatorSelect
+                disabled={isReadOnly}
                 value={operatorName}
                 operatorId={operatorId}
                 onChange={(name, id) => {
@@ -731,15 +738,17 @@ export function RawMaterialSection({ date, shiftId, shiftName }: RawMaterialSect
               <span>Print</span>
             </button>
 
-            <button
-              type="button"
-              disabled={saving}
-              onClick={handleSave}
-              className="inline-flex items-center gap-1.5 px-4 py-2 bg-primary hover:bg-primary/90 text-white text-xs font-semibold rounded-lg shadow-xs transition-all active:scale-95 disabled:opacity-50 h-8 cursor-pointer"
-            >
-              {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
-              Save Log
-            </button>
+            {!isReadOnly && (
+              <button
+                type="button"
+                disabled={saving}
+                onClick={handleSave}
+                className="inline-flex items-center gap-1.5 px-4 py-2 bg-primary hover:bg-primary/90 text-white text-xs font-semibold rounded-lg shadow-xs transition-all active:scale-95 disabled:opacity-50 h-8 cursor-pointer"
+              >
+                {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+                Save Log
+              </button>
+            )}
           </div>
         </div>
 
@@ -748,6 +757,7 @@ export function RawMaterialSection({ date, shiftId, shiftName }: RawMaterialSect
           {/* Row 1: Operator Selector */}
           <div className="w-full">
             <OperatorSelect
+              disabled={isReadOnly}
               value={operatorName}
               operatorId={operatorId}
               onChange={(name, id) => {
@@ -790,15 +800,17 @@ export function RawMaterialSection({ date, shiftId, shiftName }: RawMaterialSect
                 <span>Print</span>
               </button>
 
-              <button
-                type="button"
-                disabled={saving}
-                onClick={handleSave}
-                className="inline-flex items-center gap-1 px-3.5 py-1.5 bg-primary hover:bg-primary/90 text-white text-xs font-semibold rounded-lg shadow-xs transition-all active:scale-95 disabled:opacity-50 cursor-pointer"
-              >
-                {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
-                <span>Save</span>
-              </button>
+              {!isReadOnly && (
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={handleSave}
+                  className="inline-flex items-center gap-1 px-3.5 py-1.5 bg-primary hover:bg-primary/90 text-white text-xs font-semibold rounded-lg shadow-xs transition-all active:scale-95 disabled:opacity-50 cursor-pointer"
+                >
+                  {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+                  <span>Save</span>
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -888,6 +900,7 @@ export function RawMaterialSection({ date, shiftId, shiftName }: RawMaterialSect
 
               {/* Card Body */}
               {isExpanded && (
+                <fieldset disabled={isReadOnly} className="border-0 p-0 m-0 min-w-0 block">
                 <div className="p-3.5 space-y-3.5 bg-white">
                   {/* Material Controls (Photo Evidence, Delete) */}
                   <div className="flex items-center justify-between gap-2 p-2 rounded-lg bg-slate-50 border border-slate-200 flex-wrap">
@@ -921,7 +934,7 @@ export function RawMaterialSection({ date, shiftId, shiftName }: RawMaterialSect
                       </button>
 
                       {/* Delete Material Row */}
-                      {records.length > 1 && (
+                      {!isReadOnly && canDelete && records.length > 1 && (
                         <button
                           type="button"
                           onClick={() => handleDeleteRow(idx)}
@@ -1128,25 +1141,30 @@ export function RawMaterialSection({ date, shiftId, shiftName }: RawMaterialSect
                     </div>
                   </div>
                 </div>
+                </fieldset>
               )}
             </div>
           );
         })}
 
         {/* Mobile Add Material Button */}
-        <button
-          type="button"
-          onClick={handleAddRow}
-          className="flex items-center justify-center gap-2 p-3.5 bg-white hover:bg-slate-50 border-2 border-dashed border-emerald-300 text-emerald-700 rounded-xl text-xs font-bold transition-all active:scale-[0.99] cursor-pointer shadow-xs"
-        >
-          <Plus className="h-4 w-4 text-emerald-600" />
-          <span>+ Add Raw Material Row</span>
-        </button>
+        {!isReadOnly && (
+          <button
+            type="button"
+            onClick={handleAddRow}
+            className="flex items-center justify-center gap-2 p-3.5 bg-white hover:bg-slate-50 border-2 border-dashed border-emerald-300 text-emerald-700 rounded-xl text-xs font-bold transition-all active:scale-[0.99] cursor-pointer shadow-xs"
+          >
+            <Plus className="h-4 w-4 text-emerald-600" />
+            <span>+ Add Raw Material Row</span>
+          </button>
+        )}
       </div>
 
       {/* ── Desktop Spreadsheet Table (md+) ── */}
       <div className="hidden md:block">
         <SpreadsheetTable<RawMaterialRow>
+          readOnly={isReadOnly}
+          allowClearRow={!isReadOnly}
           title="Raw Material Consumption & Inventory Position"
           columns={materialColumns}
           data={records}
@@ -1164,9 +1182,9 @@ export function RawMaterialSection({ date, shiftId, shiftName }: RawMaterialSect
           onCellBlur={() => {
             activeFocusedCellRef.current = null;
           }}
-          allowAddRow={true}
+          allowAddRow={!isReadOnly}
           onAddRow={handleAddRow}
-          allowDeleteRow={true}
+          allowDeleteRow={!isReadOnly && canDelete}
           onDeleteRow={handleDeleteRow}
           actions={
             <div className="flex items-center gap-4 text-xs font-bold text-slate-700 mr-2">
@@ -1193,6 +1211,7 @@ export function RawMaterialSection({ date, shiftId, shiftName }: RawMaterialSect
           currentPhotoUrl={activePhotoRow.photoUrl}
           allowUpload={canUploadPhoto}
           allowCapture={canCapturePhoto}
+          disabled={isReadOnly}
           onSavePhoto={(url) => {
             handleUpdateRowPhoto(photoModalRowIdx, url);
             setPhotoModalRowIdx(null);

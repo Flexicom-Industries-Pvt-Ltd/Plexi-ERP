@@ -14,6 +14,7 @@ type UserTableProps = {
   onEdit: (user: any) => void;
   onDelete?: (user: any) => void;
   currentUserId?: string | null;
+  canUpdate?: boolean;
   canDelete?: boolean;
 };
 
@@ -24,8 +25,10 @@ export function UserTable({
   onEdit,
   onDelete,
   currentUserId,
+  canUpdate = true,
   canDelete = true,
 }: UserTableProps) {
+  const showActionsColumn = canUpdate || (canDelete && Boolean(onDelete));
   const getInitials = (name: string) => {
     return name ? name.split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase() : 'US';
   };
@@ -47,15 +50,17 @@ export function UserTable({
             <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 py-2.5">
               Status
             </TableHead>
-            <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 text-right pr-5 py-2.5">
-              Actions
-            </TableHead>
+            {showActionsColumn && (
+              <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 text-right pr-5 py-2.5">
+                Actions
+              </TableHead>
+            )}
           </TableRow>
         </TableHeader>
         <TableBody className="divide-y divide-slate-100">
           {users.length === 0 && (
             <TableRow>
-              <TableCell colSpan={5} className="text-center text-slate-500 py-14">
+              <TableCell colSpan={showActionsColumn ? 5 : 4} className="text-center text-slate-500 py-14">
                 <div className="flex flex-col items-center justify-center gap-2">
                   <div className="p-3 rounded-lg bg-slate-100 border border-slate-200">
                     <ShieldCheck className="w-6 h-6 text-slate-400" />
@@ -132,7 +137,7 @@ export function UserTable({
                   <Switch
                     checked={user.isActive}
                     onCheckedChange={() => onToggleStatus(user.id, user.isActive)}
-                    disabled={isPending}
+                    disabled={isPending || !canUpdate}
                     className="data-[state=checked]:bg-slate-900 scale-90"
                   />
                   <Badge
@@ -147,33 +152,37 @@ export function UserTable({
                   </Badge>
                 </div>
               </TableCell>
-              <TableCell className="text-right pr-5 py-3">
-                <div className="inline-flex items-center justify-end gap-1">
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="h-8 px-2.5 text-xs text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-md cursor-pointer"
-                    onClick={() => onEdit(user)}
-                    disabled={isPending}
-                  >
-                    <UserCog className="w-3.5 h-3.5 mr-1" />
-                    Edit
-                  </Button>
-                  {canDelete && onDelete && (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="h-8 w-8 p-0 text-slate-400 hover:bg-rose-50 hover:text-rose-600 rounded-md disabled:opacity-30 cursor-pointer"
-                      onClick={() => onDelete(user)}
-                      disabled={isPending || isSelf}
-                      title={isSelf ? "You cannot delete your own account" : `Delete ${user.name || user.email || "user"}`}
-                      aria-label={`Delete ${user.name || user.email || "user"}`}
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </Button>
-                  )}
-                </div>
-              </TableCell>
+              {showActionsColumn && (
+                <TableCell className="text-right pr-5 py-3">
+                  <div className="inline-flex items-center justify-end gap-1">
+                    {canUpdate && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="h-8 px-2.5 text-xs text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-md cursor-pointer"
+                        onClick={() => onEdit(user)}
+                        disabled={isPending}
+                      >
+                        <UserCog className="w-3.5 h-3.5 mr-1" />
+                        Edit
+                      </Button>
+                    )}
+                    {canDelete && onDelete && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="h-8 w-8 p-0 text-slate-400 hover:bg-rose-50 hover:text-rose-600 rounded-md disabled:opacity-30 cursor-pointer"
+                        onClick={() => onDelete(user)}
+                        disabled={isPending || isSelf}
+                        title={isSelf ? "You cannot delete your own account" : `Delete ${user.name || user.email || "user"}`}
+                        aria-label={`Delete ${user.name || user.email || "user"}`}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </Button>
+                    )}
+                  </div>
+                </TableCell>
+              )}
             </TableRow>
             );
           })}

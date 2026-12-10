@@ -101,7 +101,7 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  const authResult = await requirePrintingApiPermission("canCreate");
+  const authResult = await requirePrintingApiPermission("canWrite");
   if (!authResult.ok) {
     return NextResponse.json({ error: authResult.error }, { status: authResult.status });
   }

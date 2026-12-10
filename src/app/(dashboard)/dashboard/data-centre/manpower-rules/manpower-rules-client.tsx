@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Loader2, Users } from "lucide-react";
+import { useModulePermissions } from "@/components/providers/PermissionsProvider";
 
 type ManpowerRules = {
   loomsPerOperator: number;
@@ -10,6 +11,7 @@ type ManpowerRules = {
 };
 
 export function ManpowerRulesClient() {
+  const { canUpdate } = useModulePermissions("DATA_CENTRE");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState<ManpowerRules>({
@@ -82,8 +84,9 @@ export function ManpowerRulesClient() {
             type="number"
             min={1}
             max={20}
-            className="h-10 rounded-lg border border-slate-200 bg-slate-50 px-3"
+            className="h-10 rounded-lg border border-slate-200 bg-slate-50 px-3 disabled:opacity-60"
             value={form.loomsPerOperator}
+            disabled={!canUpdate}
             onChange={(e) =>
               setForm({ ...form, loomsPerOperator: Number(e.target.value) || 1 })
             }
@@ -102,8 +105,9 @@ export function ManpowerRulesClient() {
             type="number"
             min={0}
             max={10}
-            className="h-10 rounded-lg border border-slate-200 bg-slate-50 px-3"
+            className="h-10 rounded-lg border border-slate-200 bg-slate-50 px-3 disabled:opacity-60"
             value={form.printingHelpersPerOperator}
+            disabled={!canUpdate}
             onChange={(e) =>
               setForm({ ...form, printingHelpersPerOperator: Number(e.target.value) || 0 })
             }
@@ -114,14 +118,16 @@ export function ManpowerRulesClient() {
           </span>
         </label>
 
-        <button
-          type="submit"
-          disabled={saving}
-          className="inline-flex h-10 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold text-white disabled:opacity-60"
-        >
-          {saving && <Loader2 className="size-4 animate-spin" />}
-          Save rules
-        </button>
+        {canUpdate && (
+          <button
+            type="submit"
+            disabled={saving}
+            className="inline-flex h-10 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold text-white disabled:opacity-60"
+          >
+            {saving && <Loader2 className="size-4 animate-spin" />}
+            Save rules
+          </button>
+        )}
       </form>
     </div>
   );

@@ -20,8 +20,15 @@ import {
   Scale,
 } from "lucide-react";
 import { PrintingRawMaterialMasterItem } from "@/lib/printing/printing-types";
+import { useModulePermissions } from "@/components/providers/PermissionsProvider";
 
 export function PrintingRawMaterialsClient() {
+  const { canCreate, canUpdate, canDelete } = useModulePermissions([
+    "DATA_CENTRE",
+    "PRINTING",
+    "PRODUCTION",
+    "SETTINGS",
+  ]);
   const [items, setItems] = useState<PrintingRawMaterialMasterItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -268,13 +275,15 @@ export function PrintingRawMaterialsClient() {
             Show Inactive
           </label>
 
-          <button
-            onClick={openAddModal}
-            className="inline-flex items-center gap-1.5 bg-slate-900 hover:bg-slate-800 text-white px-3.5 py-2 rounded-md text-sm font-semibold shadow-xs transition-colors"
-          >
-            <Plus className="w-4 h-4" />
-            Add Raw Material
-          </button>
+          {canCreate && (
+            <button
+              onClick={openAddModal}
+              className="inline-flex items-center gap-1.5 bg-slate-900 hover:bg-slate-800 text-white px-3.5 py-2 rounded-md text-sm font-semibold shadow-xs transition-colors"
+            >
+              <Plus className="w-4 h-4" />
+              Add Raw Material
+            </button>
+          )}
         </div>
       </div>
 
@@ -372,20 +381,24 @@ export function PrintingRawMaterialsClient() {
                       )}
                     </td>
                     <td className="px-4 py-3 text-right space-x-1 whitespace-nowrap">
-                      <button
-                        onClick={() => openEditModal(item)}
-                        className="p-1.5 hover:bg-slate-100 rounded-md text-slate-600 hover:text-slate-900 transition-colors"
-                        title="Edit material"
-                      >
-                        <Edit2 className="w-4 h-4" />
-                      </button>
-                      <button
-                        onClick={() => handleDelete(item.id, item.name)}
-                        className="p-1.5 hover:bg-red-50 rounded-md text-slate-400 hover:text-red-600 transition-colors"
-                        title="Delete material"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+                      {canUpdate && (
+                        <button
+                          onClick={() => openEditModal(item)}
+                          className="p-1.5 hover:bg-slate-100 rounded-md text-slate-600 hover:text-slate-900 transition-colors"
+                          title="Edit material"
+                        >
+                          <Edit2 className="w-4 h-4" />
+                        </button>
+                      )}
+                      {canDelete && (
+                        <button
+                          onClick={() => handleDelete(item.id, item.name)}
+                          className="p-1.5 hover:bg-red-50 rounded-md text-slate-400 hover:text-red-600 transition-colors"
+                          title="Delete material"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      )}
                     </td>
                   </tr>
                 ))

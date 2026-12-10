@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useMemo, useCallback } from "react";
 import { toast } from "sonner";
+import { useModulePermissions } from "@/components/providers/PermissionsProvider";
 import {
   Users,
   UserPlus,
@@ -62,6 +63,12 @@ export function getSectionMeta(sectionValue: string) {
 }
 
 export function OperatorsClient() {
+  const { canCreate, canUpdate, canDelete } = useModulePermissions([
+    "DATA_CENTRE",
+    "PRODUCTION",
+    "SETTINGS",
+  ]);
+  const seedPerm = useModulePermissions(["DATA_CENTRE", "SETTINGS"]);
   const [operators, setOperators] = useState<OperatorItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [seeding, setSeeding] = useState(false);
@@ -333,24 +340,28 @@ export function OperatorsClient() {
 
           {/* Action Buttons */}
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              disabled={seeding}
-              onClick={handleSeedDefaults}
-              className="text-xs px-3 py-2 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 font-semibold inline-flex items-center gap-1.5 transition-colors shadow-xs"
-            >
-              <Sparkles className="h-3.5 w-3.5 text-amber-500" />
-              <span>{seeding ? "Seeding..." : "Seed Plant Operators"}</span>
-            </button>
+            {seedPerm.canCreate && (
+              <button
+                type="button"
+                onClick={handleSeedDefaults}
+                disabled={seeding}
+                className="text-xs px-3 py-2 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 font-semibold inline-flex items-center gap-1.5 transition-colors shadow-xs"
+              >
+                <Sparkles className="h-3.5 w-3.5 text-amber-500" />
+                <span>{seeding ? "Seeding..." : "Seed Plant Operators"}</span>
+              </button>
+            )}
 
-            <button
-              type="button"
-              onClick={handleOpenCreateModal}
-              className="text-xs px-3.5 py-2 rounded-lg bg-primary hover:bg-primary/90 text-white font-bold inline-flex items-center gap-1.5 transition-all shadow-xs"
-            >
-              <UserPlus className="h-4 w-4" />
-              <span>Register Operator</span>
-            </button>
+            {canCreate && (
+              <button
+                type="button"
+                onClick={handleOpenCreateModal}
+                className="text-xs px-3.5 py-2 rounded-lg bg-primary hover:bg-primary/90 text-white font-bold inline-flex items-center gap-1.5 transition-all shadow-xs"
+              >
+                <UserPlus className="h-4 w-4" />
+                <span>Register Operator</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -390,18 +401,22 @@ export function OperatorsClient() {
               No operators match your current filter. You can register new operators or seed the standard plant catalog.
             </p>
             <div className="pt-2 flex items-center justify-center gap-2">
-              <button
-                onClick={handleSeedDefaults}
-                className="text-xs px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 font-semibold text-slate-700"
-              >
-                Seed Default Operators
-              </button>
-              <button
-                onClick={handleOpenCreateModal}
-                className="text-xs px-3 py-1.5 rounded-lg bg-primary text-white font-bold"
-              >
-                Register First Operator
-              </button>
+              {seedPerm.canCreate && (
+                <button
+                  onClick={handleSeedDefaults}
+                  className="text-xs px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 font-semibold text-slate-700"
+                >
+                  Seed Default Operators
+                </button>
+              )}
+              {canCreate && (
+                <button
+                  onClick={handleOpenCreateModal}
+                  className="text-xs px-3 py-1.5 rounded-lg bg-primary text-white font-bold"
+                >
+                  Register First Operator
+                </button>
+              )}
             </div>
           </div>
         ) : (
@@ -416,7 +431,9 @@ export function OperatorsClient() {
                   <th className="py-3 px-4">Shift Pref</th>
                   <th className="py-3 px-4">Contact</th>
                   <th className="py-3 px-4">Status</th>
-                  <th className="py-3 px-4 text-right">Actions</th>
+                  {(canUpdate || canDelete) && (
+                    <th className="py-3 px-4 text-right">Actions</th>
+                  )}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -485,26 +502,32 @@ export function OperatorsClient() {
                           </span>
                         )}
                       </td>
-                      <td className="py-3 px-4 text-right">
-                        <div className="flex items-center justify-end gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => handleOpenEditModal(op)}
-                            className="p-1.5 rounded-lg text-slate-600 hover:text-primary hover:bg-slate-100 transition-colors"
-                            title="Edit Operator"
-                          >
-                            <Edit2 className="h-3.5 w-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteOperator(op)}
-                            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors"
-                            title="Delete Operator"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      </td>
+                      {(canUpdate || canDelete) && (
+                        <td className="py-3 px-4 text-right">
+                          <div className="flex items-center justify-end gap-1.5">
+                            {canUpdate && (
+                              <button
+                                type="button"
+                                onClick={() => handleOpenEditModal(op)}
+                                className="p-1.5 rounded-lg text-slate-600 hover:text-primary hover:bg-slate-100 transition-colors"
+                                title="Edit Operator"
+                              >
+                                <Edit2 className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                            {canDelete && (
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteOperator(op)}
+                                className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors"
+                                title="Delete Operator"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      )}
                     </tr>
                   );
                 })}

@@ -3,8 +3,10 @@
 import React, { useState, useEffect } from "react";
 import { Clock, Loader2 } from "lucide-react";
 import { toast } from "sonner";
+import { useModulePermissions } from "@/components/providers/PermissionsProvider";
 
 export function ShiftSettingsProvisionCard() {
+  const { canUpdate } = useModulePermissions("SETTINGS");
   const [allowDayNight, setAllowDayNight] = useState<boolean>(true);
   const [loading, setLoading] = useState<boolean>(true);
   const [saving, setSaving] = useState<boolean>(false);
@@ -88,7 +90,7 @@ export function ShiftSettingsProvisionCard() {
         <div className="flex items-center gap-3 shrink-0 self-end sm:self-center">
           <button
             type="button"
-            disabled={loading || saving}
+            disabled={loading || saving || !canUpdate}
             onClick={handleToggle}
             className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-slate-900 focus:ring-offset-2 disabled:opacity-50 ${
               allowDayNight ? "bg-slate-900" : "bg-slate-200"

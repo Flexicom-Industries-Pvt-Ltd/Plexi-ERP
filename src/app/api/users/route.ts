@@ -7,7 +7,7 @@ import { Module } from "@/generated/prisma";
 
 export async function GET(request: NextRequest) {
   const auth = await requireApiAuth({
-    module: [Module.USERS, Module.SETTINGS],
+    module: Module.USERS,
     action: "canRead",
   });
   if (!auth.ok) return auth.response;
@@ -41,7 +41,7 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   const auth = await requireApiAuth({
-    module: [Module.USERS, Module.SETTINGS],
+    module: Module.USERS,
     action: "canCreate",
   });
   if (!auth.ok) return auth.response;

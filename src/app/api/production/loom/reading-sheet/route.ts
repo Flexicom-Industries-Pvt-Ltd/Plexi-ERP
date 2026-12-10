@@ -416,7 +416,7 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  const authResult = await requireLoomApiPermission("canCreate");
+  const authResult = await requireLoomApiPermission("canWrite");
   if (!authResult.ok) {
     return NextResponse.json({ error: authResult.error }, { status: authResult.status });
   }
@@ -1118,6 +1118,10 @@ export async function POST(request: NextRequest) {
     // ACTION 3: RESET_SHEET
     // -------------------------------------------------------------
     if (action === "RESET_SHEET") {
+      const delAuth = await requireLoomApiPermission("canDelete");
+      if (!delAuth.ok) {
+        return NextResponse.json({ error: delAuth.error }, { status: delAuth.status });
+      }
       const candidateShiftNames = getNormalizedShiftCandidates(shiftName);
       const existing = await db.loomReadingSheet.findFirst({
         where: {
