@@ -303,27 +303,29 @@ export function LogsClient() {
   return (
     <div className="space-y-4">
       {/* ── Main Tab Switcher ── */}
-      <div className="flex gap-2 p-1 bg-slate-100 rounded-lg w-max mb-6">
+      <div className="inline-flex gap-1 p-1 bg-slate-50/80 border border-slate-200 rounded-lg w-max">
         <button
+          type="button"
           onClick={() => setActiveMainTab("logs")}
-          className={`flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-md transition-colors ${
+          className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${
             activeMainTab === "logs"
-              ? "bg-white text-slate-800 shadow-sm"
-              : "text-slate-500 hover:text-slate-700"
+              ? "bg-white text-slate-900 border border-slate-200/80 shadow-2xs"
+              : "text-slate-600 hover:text-slate-900 border border-transparent"
           }`}
         >
-          <Activity className="h-4 w-4" />
+          <Activity className="h-3.5 w-3.5" />
           Live Logs Table
         </button>
         <button
+          type="button"
           onClick={() => setActiveMainTab("telemetry")}
-          className={`flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-md transition-colors ${
+          className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${
             activeMainTab === "telemetry"
-              ? "bg-white text-slate-800 shadow-sm"
-              : "text-slate-500 hover:text-slate-700"
+              ? "bg-white text-slate-900 border border-slate-200/80 shadow-2xs"
+              : "text-slate-600 hover:text-slate-900 border border-transparent"
           }`}
         >
-          <Activity className="h-4 w-4" />
+          <Activity className="h-3.5 w-3.5" />
           System Telemetry
         </button>
       </div>

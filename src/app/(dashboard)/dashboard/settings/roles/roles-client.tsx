@@ -1,9 +1,20 @@
 "use client";
 
-import { useState } from "react";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { PlusCircle, Shield, Trash2, Edit, Camera, Upload, AlertCircle, Unlock } from "lucide-react";
+import {
+  Plus,
+  Search,
+  Shield,
+  Trash2,
+  Edit2,
+  Camera,
+  Upload,
+  AlertCircle,
+  Unlock,
+  Ban,
+  X,
+} from "lucide-react";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
@@ -27,6 +38,7 @@ export function RolesClient({ roles, modules }: Props) {
   const [isPending, setIsPending] = useState(false);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [editingRole, setEditingRole] = useState<any | null>(null);
+  const [search, setSearch] = useState("");
 
   // Delete modal state
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string } | null>(null);
@@ -156,96 +168,212 @@ export function RolesClient({ roles, modules }: Props) {
     }
   };
 
+  const filteredRoles = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return roles;
+    return roles.filter(
+      (r) =>
+        String(r.name || "").toLowerCase().includes(q) ||
+        String(r.description || "").toLowerCase().includes(q)
+    );
+  }, [roles, search]);
+
   return (
     <>
-      <Card>
-        <CardHeader className="flex flex-row items-center justify-between">
+      <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+        <div className="px-5 py-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <CardTitle>System Roles</CardTitle>
-            <CardDescription>Configure roles, evidence media access, and feature permissions.</CardDescription>
+            <div className="flex items-center gap-2">
+              <h2 className="text-base font-semibold tracking-tight text-slate-900">
+                System Roles
+              </h2>
+              <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200/80 text-[11px] font-mono font-medium text-slate-600 tabular-nums">
+                {filteredRoles.length}
+              </span>
+            </div>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Configure RBAC roles, evidence capture policies, and module-level access permissions.
+            </p>
           </div>
-          <Button onClick={() => handleOpenDialog()} className="bg-[#e64132] hover:bg-[#e64132]/90">
-            <PlusCircle className="w-4 h-4 mr-2" />
-            Add Role
-          </Button>
-        </CardHeader>
-        <CardContent>
+
+          <div className="flex items-center gap-2 w-full sm:w-auto">
+            <div className="relative flex-1 sm:w-56">
+              <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search roles..."
+                className="w-full h-9 pl-8 pr-8 text-xs bg-slate-50/70 border border-slate-200 rounded-lg text-slate-900 placeholder:text-slate-400 focus:outline-none focus:bg-white focus:border-slate-900 transition-colors"
+              />
+              {search && (
+                <button
+                  type="button"
+                  onClick={() => setSearch("")}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                  aria-label="Clear search"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+
+            <Button
+              size="sm"
+              onClick={() => handleOpenDialog()}
+              className="h-9 px-3.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium rounded-lg gap-1.5 shrink-0 cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Add Role</span>
+            </Button>
+          </div>
+        </div>
+
+        <div className="overflow-x-auto">
           <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Role Name</TableHead>
-                <TableHead>Description</TableHead>
-                <TableHead>Photo & Media Policy</TableHead>
-                <TableHead>Users Assigned</TableHead>
-                <TableHead className="text-right">Actions</TableHead>
+            <TableHeader className="bg-slate-50/80">
+              <TableRow className="hover:bg-transparent border-slate-200">
+                <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 pl-5 py-2.5">
+                  Role
+                </TableHead>
+                <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 py-2.5">
+                  Description
+                </TableHead>
+                <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 py-2.5">
+                  Media &amp; Override Policy
+                </TableHead>
+                <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 py-2.5">
+                  Coverage
+                </TableHead>
+                <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 py-2.5">
+                  Users
+                </TableHead>
+                <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 text-right pr-5 py-2.5">
+                  Actions
+                </TableHead>
               </TableRow>
             </TableHeader>
-            <TableBody>
-              {roles.length === 0 && (
+            <TableBody className="divide-y divide-slate-100">
+              {filteredRoles.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={5} className="text-center text-muted-foreground py-8">
+                  <TableCell colSpan={6} className="text-center text-slate-500 py-12 text-xs">
                     No roles found.
                   </TableCell>
                 </TableRow>
               )}
-              {roles.map((role) => (
-                <TableRow key={role.id}>
-                  <TableCell>
-                    <div className="flex items-center gap-2">
-                      <Shield className="w-4 h-4 text-[#2d2f83]" />
-                      <span className="font-medium">{role.name}</span>
-                    </div>
-                  </TableCell>
-                  <TableCell className="text-muted-foreground">{role.description || "-"}</TableCell>
-                  <TableCell>
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      {role.canUploadPhoto && role.canCapturePhoto ? (
-                        <Badge variant="outline" className="text-[11px] font-medium bg-slate-50 text-slate-700 border-slate-200">
-                          📷 Camera + 📁 Upload
-                        </Badge>
-                      ) : role.canCapturePhoto ? (
-                        <Badge variant="outline" className="text-[11px] font-medium bg-blue-50 text-blue-700 border-blue-200">
-                          📷 Live Camera Only
-                        </Badge>
-                      ) : role.canUploadPhoto ? (
-                        <Badge variant="outline" className="text-[11px] font-medium bg-purple-50 text-purple-700 border-purple-200">
-                          📁 Upload Only
-                        </Badge>
-                      ) : (
-                        <Badge variant="outline" className="text-[11px] font-medium bg-red-50 text-red-600 border-red-200">
-                          ⛔ No Photo Access
-                        </Badge>
-                      )}
-                      {role.canUnlockTimeSlots && (
-                        <Badge variant="outline" className="text-[11px] font-medium bg-emerald-50 text-emerald-700 border-emerald-200">
-                          🔓 Time Slot Unlock
-                        </Badge>
-                      )}
-                    </div>
-                  </TableCell>
-                  <TableCell>
-                    <Badge variant="secondary">{role._count?.users || 0} Users</Badge>
-                  </TableCell>
-                  <TableCell className="text-right">
-                    <Button variant="ghost" size="icon" onClick={() => handleOpenDialog(role)}>
-                      <Edit className="w-4 h-4" />
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      onClick={() => setDeleteTarget({ id: role.id, name: role.name })}
-                      disabled={isPending || role._count?.users > 0}
-                      title={role._count?.users > 0 ? "Cannot delete role with assigned users" : "Delete role"}
-                    >
-                      <Trash2 className="w-4 h-4 text-red-500" />
-                    </Button>
-                  </TableCell>
-                </TableRow>
-              ))}
+              {filteredRoles.map((role) => {
+                const enabledModules = (role.permissions || []).filter(
+                  (p: any) => p.canRead || p.canCreate || p.canUpdate || p.canDelete
+                ).length;
+
+                return (
+                  <TableRow
+                    key={role.id}
+                    className="border-slate-100 hover:bg-slate-50/70 transition-colors"
+                  >
+                    <TableCell className="pl-5 py-3">
+                      <div className="flex items-center gap-2.5">
+                        <div className="h-7 w-7 rounded-md bg-slate-100 border border-slate-200 flex items-center justify-center shrink-0">
+                          <Shield className="w-3.5 h-3.5 text-slate-700" />
+                        </div>
+                        <span className="font-semibold text-sm text-slate-900">
+                          {role.name}
+                        </span>
+                      </div>
+                    </TableCell>
+                    <TableCell className="py-3 text-xs text-slate-500 max-w-xs truncate">
+                      {role.description || "—"}
+                    </TableCell>
+                    <TableCell className="py-3">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        {role.canUploadPhoto && role.canCapturePhoto ? (
+                          <Badge
+                            variant="outline"
+                            className="rounded-md text-[11px] font-medium bg-slate-50 text-slate-700 border-slate-200 gap-1"
+                          >
+                            <Camera className="w-3 h-3 text-slate-500" />
+                            <span>Camera + Upload</span>
+                          </Badge>
+                        ) : role.canCapturePhoto ? (
+                          <Badge
+                            variant="outline"
+                            className="rounded-md text-[11px] font-medium bg-sky-50 text-sky-700 border-sky-200/80 gap-1"
+                          >
+                            <Camera className="w-3 h-3" />
+                            <span>Live Camera</span>
+                          </Badge>
+                        ) : role.canUploadPhoto ? (
+                          <Badge
+                            variant="outline"
+                            className="rounded-md text-[11px] font-medium bg-violet-50 text-violet-700 border-violet-200/80 gap-1"
+                          >
+                            <Upload className="w-3 h-3" />
+                            <span>Upload Only</span>
+                          </Badge>
+                        ) : (
+                          <Badge
+                            variant="outline"
+                            className="rounded-md text-[11px] font-medium bg-rose-50 text-rose-700 border-rose-200/80 gap-1"
+                          >
+                            <Ban className="w-3 h-3" />
+                            <span>No Media</span>
+                          </Badge>
+                        )}
+                        {role.canUnlockTimeSlots && (
+                          <Badge
+                            variant="outline"
+                            className="rounded-md text-[11px] font-medium bg-emerald-50 text-emerald-700 border-emerald-200/80 gap-1"
+                          >
+                            <Unlock className="w-3 h-3" />
+                            <span>Slot Unlock</span>
+                          </Badge>
+                        )}
+                      </div>
+                    </TableCell>
+                    <TableCell className="py-3">
+                      <span className="font-mono text-[11px] text-slate-600 bg-slate-100 border border-slate-200/70 px-2 py-0.5 rounded-md">
+                        {enabledModules} / {modules.length} modules
+                      </span>
+                    </TableCell>
+                    <TableCell className="py-3">
+                      <span className="font-mono text-xs font-medium text-slate-700 tabular-nums">
+                        {role._count?.users || 0}
+                      </span>
+                    </TableCell>
+                    <TableCell className="text-right pr-5 py-3">
+                      <div className="inline-flex items-center justify-end gap-1">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="h-8 w-8 p-0 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-md cursor-pointer"
+                          onClick={() => handleOpenDialog(role)}
+                          title="Edit role permissions"
+                        >
+                          <Edit2 className="w-3.5 h-3.5" />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="h-8 w-8 p-0 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-md disabled:opacity-30 cursor-pointer"
+                          onClick={() => setDeleteTarget({ id: role.id, name: role.name })}
+                          disabled={isPending || role._count?.users > 0}
+                          title={
+                            role._count?.users > 0
+                              ? "Cannot delete role with assigned users"
+                              : "Delete role"
+                          }
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </Button>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
             </TableBody>
           </Table>
-        </CardContent>
-      </Card>
+        </div>
+      </div>
 
       <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
         <DialogContent className="sm:max-w-2xl md:max-w-3xl max-h-[90vh] flex flex-col">
@@ -415,10 +543,10 @@ export function RolesClient({ roles, modules }: Props) {
             </div>
 
             <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setIsDialogOpen(false)}>
+              <Button type="button" variant="outline" onClick={() => setIsDialogOpen(false)} className="h-9 text-xs">
                 Cancel
               </Button>
-              <Button type="submit" disabled={isPending} className="bg-[#e64132] hover:bg-[#e64132]/90">
+              <Button type="submit" disabled={isPending} className="h-9 bg-slate-900 hover:bg-slate-800 text-white text-xs">
                 {isPending ? "Saving..." : editingRole ? "Save Changes" : "Create Role"}
               </Button>
             </DialogFooter>
