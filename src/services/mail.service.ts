@@ -4,6 +4,11 @@ import { db } from "@/lib/db";
 import cache from "@/lib/cache";
 import { ApiError } from "@/lib/exceptions";
 import { decryptSecret, encryptSecret } from "@/lib/crypto/secret-box";
+import {
+  INLINE_LOGO_CID,
+  buildSmtpTestEmail,
+  getInlineLogoAttachment,
+} from "@/lib/mail/email-templates";
 
 export const SMTP_KEYS = {
   ENABLED: "SMTP_ENABLED",
@@ -110,6 +115,24 @@ export interface MailAttachment {
   filename: string;
   content: Buffer;
   contentType?: string;
+  cid?: string;
+  contentDisposition?: "inline" | "attachment";
+}
+
+function buildNodemailerAttachments(
+  html: string,
+  customAttachments?: MailAttachment[]
+): MailAttachment[] | undefined {
+  const list: MailAttachment[] = customAttachments ? [...customAttachments] : [];
+  const needsInlineLogo =
+    html.includes(INLINE_LOGO_CID) && !list.some((a) => a.cid === INLINE_LOGO_CID);
+
+  if (needsInlineLogo) {
+    const logo = getInlineLogoAttachment();
+    if (logo) list.push(logo);
+  }
+
+  return list.length > 0 ? list : undefined;
 }
 
 const KEY_DESCRIPTIONS: Record<string, string> = {
@@ -351,6 +374,7 @@ export class MailService {
       : fromAddress;
 
     try {
+      const attachments = buildNodemailerAttachments(params.html, params.attachments);
       const info = await transporter.sendMail({
         from: fromHeader,
         to: params.to,
@@ -358,9 +382,7 @@ export class MailService {
         subject: params.subject,
         text: params.text,
         html: params.html,
-        ...(params.attachments && params.attachments.length > 0
-          ? { attachments: params.attachments }
-          : {}),
+        ...(attachments ? { attachments } : {}),
       });
 
       return { ok: true, messageId: info.messageId };
@@ -393,22 +415,22 @@ export class MailService {
         ? `"${cfg.fromName.replace(/"/g, "")}" <${fromAddress}>`
         : fromAddress;
 
+      const rendered = buildSmtpTestEmail({
+        host: cfg.host,
+        port: cfg.port,
+        secure: cfg.secure,
+        senderEmail: fromAddress,
+      });
+
       const info = await transporter.sendMail({
         from: fromHeader,
         to: toEmail,
         subject: "Flexicom ERP — SMTP Connection Verified",
-        text: `SMTP test succeeded from ${cfg.host}:${cfg.port} at ${new Date().toISOString()}.`,
-        html: `
-          <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; max-width: 520px; padding: 20px; border: 1px solid #e2e8f0; border-radius: 10px;">
-            <h2 style="margin: 0 0 8px; font-size: 16px; color: #0f172a;">Flexicom ERP SMTP Test Passed</h2>
-            <p style="margin: 0 0 12px; font-size: 13px; color: #475569;">
-              Outgoing mail is active and ready for password reset links and system alerts.
-            </p>
-            <p style="margin: 0; font-size: 12px; color: #64748b;">
-              Server: <strong>${cfg.host}:${cfg.port}</strong> (${cfg.secure ? "TLS/SSL" : "STARTTLS"})
-            </p>
-          </div>
-        `,
+        text: rendered.text,
+        html: rendered.html,
+        ...(rendered.inlineAttachments.length > 0
+          ? { attachments: rendered.inlineAttachments }
+          : {}),
       });
 
       return { messageId: info.messageId };
