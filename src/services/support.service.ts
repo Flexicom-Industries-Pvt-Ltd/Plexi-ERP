@@ -2,6 +2,7 @@ import { randomBytes } from "crypto";
 import { ApiError } from "@/lib/exceptions";
 import { logEvent } from "@/lib/logging";
 import { MailService } from "@/services/mail.service";
+import { buildSupportTicketEmail } from "@/lib/mail/email-templates";
 
 export const MAX_SUPPORT_ATTACHMENT_BYTES = 3 * 1024 * 1024; // 3 MB
 
@@ -9,14 +10,6 @@ export interface ValidatedAttachment {
   filename: string;
   content: Buffer;
   contentType: string;
-}
-
-function escapeHtml(val: string): string {
-  return val
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
 }
 
 function sanitizeHeaderName(val: string): string {
@@ -133,53 +126,25 @@ export class SupportService {
       );
     }
 
-    const textLines = [
-      `Ticket Ref: ${ticketRef}`,
-      `From User: ${cleanName} <${cleanEmail}>`,
-      params.userRole ? `Role: ${params.userRole}` : null,
-      params.pageUrl ? `Page: ${params.pageUrl}` : null,
-      params.ip ? `Client IP: ${params.ip}` : null,
-      `Attachment: ${params.attachment ? params.attachment.filename : "None"}`,
-      "",
-      "Message:",
-      params.message,
-    ].filter((line): line is string => line !== null);
-
-    const htmlBody = `
-      <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; max-width: 600px; padding: 24px; border: 1px solid #e2e8f0; border-radius: 12px; color: #0f172a;">
-        <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #e2e8f0; padding-bottom: 12px; margin-bottom: 16px;">
-          <h2 style="margin: 0; font-size: 16px;">IT Support Ticket • ${escapeHtml(ticketRef)}</h2>
-        </div>
-        <p style="margin: 0 0 8px; font-size: 13px; color: #334155;">
-          <strong>Reporter:</strong> ${escapeHtml(cleanName)} (&lt;${escapeHtml(cleanEmail)}&gt;)
-        </p>
-        ${
-          params.userRole
-            ? `<p style="margin: 0 0 8px; font-size: 13px; color: #334155;"><strong>Role:</strong> ${escapeHtml(params.userRole)}</p>`
-            : ""
-        }
-        ${
-          params.pageUrl
-            ? `<p style="margin: 0 0 8px; font-size: 13px; color: #334155;"><strong>Page:</strong> ${escapeHtml(params.pageUrl)}</p>`
-            : ""
-        }
-        <div style="margin-top: 14px; padding: 14px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; font-size: 13px; color: #0f172a; white-space: pre-wrap; line-height: 1.55;">
-${escapeHtml(params.message)}
-        </div>
-        <p style="margin: 14px 0 0; font-size: 11px; color: #64748b;">
-          Hit Reply in your inbox to respond directly to ${escapeHtml(cleanEmail)}.
-          ${params.attachment ? ` Screenshot attached: ${escapeHtml(params.attachment.filename)}.` : ""}
-        </p>
-      </div>
-    `;
+    const rendered = buildSupportTicketEmail({
+      ticketRef,
+      reporterName: cleanName,
+      reporterEmail: cleanEmail,
+      userRole: params.userRole,
+      pageUrl: params.pageUrl,
+      ipAddress: params.ip,
+      subject: params.subject.trim(),
+      message: params.message,
+      attachmentFilename: params.attachment?.filename,
+    });
 
     try {
       await MailService.sendMail({
         to: recipientEmail,
         replyTo: replyToHeader,
         subject: `[${ticketRef}] ${params.subject.trim()}`,
-        text: textLines.join("\n"),
-        html: htmlBody,
+        text: rendered.text,
+        html: rendered.html,
         attachments: params.attachment ? [params.attachment] : undefined,
       });
     } catch (err) {
