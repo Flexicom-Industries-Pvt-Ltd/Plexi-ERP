@@ -900,7 +900,7 @@ export function LaminationRawMaterialEntryClient() {
                     percentageDrafts[rowKey] ?? String(Number(entry.percentage ?? 0));
                   return (
                     <div
-                      key={rowKey}
+                      key={idx}
                       className="flex items-center justify-between p-2 rounded bg-slate-50/80 border border-slate-100 text-xs gap-2"
                     >
                       <div className="min-w-0 flex-1 flex items-center justify-between gap-2">
@@ -1445,7 +1445,7 @@ export function LaminationRawMaterialEntryClient() {
             {entries.map((entry, idx) => {
               const rowKey = getRawMaterialRowKey(entry, idx);
               return (
-                <div key={rowKey} className="bg-white p-3 rounded-xl border border-slate-200 flex items-center justify-between text-xs gap-2">
+                <div key={idx} className="bg-white p-3 rounded-xl border border-slate-200 flex items-center justify-between text-xs gap-2">
                   <h4 className="font-semibold text-slate-900 truncate flex-1">{entry.materialName}</h4>
                   <div className="relative w-[70px] shrink-0">
                     <Input

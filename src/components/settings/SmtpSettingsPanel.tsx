@@ -83,11 +83,27 @@ export function SmtpSettingsPanel() {
     };
   }, []);
 
-  const applyPreset = (preset: "hostinger" | "gmail") => {
+  const applyPreset = (
+    preset: "hostinger" | "gmail" | "zoho-in" | "zoho-com"
+  ) => {
     if (preset === "hostinger") {
       setForm((prev) => ({
         ...prev,
         host: "smtp.hostinger.com",
+        port: 465,
+        secure: true,
+      }));
+    } else if (preset === "zoho-in") {
+      setForm((prev) => ({
+        ...prev,
+        host: "smtp.zoho.in",
+        port: 465,
+        secure: true,
+      }));
+    } else if (preset === "zoho-com") {
+      setForm((prev) => ({
+        ...prev,
+        host: "smtp.zoho.com",
         port: 465,
         secure: true,
       }));
@@ -225,6 +241,24 @@ export function SmtpSettingsPanel() {
               onClick={() => applyPreset("gmail")}
             >
               Google Workspace / Gmail (587)
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-7 text-[11px]"
+              onClick={() => applyPreset("zoho-in")}
+            >
+              Zoho Mail .in (465 SSL)
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-7 text-[11px]"
+              onClick={() => applyPreset("zoho-com")}
+            >
+              Zoho Mail .com (465 SSL)
             </Button>
           </div>
 
