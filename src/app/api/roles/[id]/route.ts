@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { requireApiAuth } from "@/lib/api-auth";
+import { isSuperAdminRole, requireApiAuth } from "@/lib/api-auth";
 import { apiSuccess, apiError } from "@/lib/api-response";
 import { RoleService } from "@/services/role.service";
 import { invalidateAuthUserCache } from "@/lib/auth-user-cache";
@@ -58,19 +58,32 @@ export async function PATCH(
     const currentRole = await RoleService.getRoleById(id);
     if (!currentRole) return apiError("Role not found", 404);
 
-    const updatedRole = await RoleService.updateRole(id, {
-      name: parsed.data.name ?? currentRole.name,
-      description: parsed.data.description ?? (currentRole.description || undefined),
-      canUploadPhoto: parsed.data.canUploadPhoto !== undefined ? parsed.data.canUploadPhoto : (currentRole as any).canUploadPhoto,
-      canCapturePhoto: parsed.data.canCapturePhoto !== undefined ? parsed.data.canCapturePhoto : (currentRole as any).canCapturePhoto,
-      canUnlockTimeSlots: parsed.data.canUnlockTimeSlots !== undefined ? parsed.data.canUnlockTimeSlots : (currentRole as any).canUnlockTimeSlots,
-      permissions: parsed.data.permissions ?? (currentRole.permissions as any),
-    });
+    const updatedRole = await RoleService.updateRole(
+      id,
+      {
+        name: parsed.data.name ?? currentRole.name,
+        description: parsed.data.description ?? (currentRole.description || undefined),
+        canUploadPhoto:
+          parsed.data.canUploadPhoto !== undefined
+            ? parsed.data.canUploadPhoto
+            : (currentRole as any).canUploadPhoto,
+        canCapturePhoto:
+          parsed.data.canCapturePhoto !== undefined
+            ? parsed.data.canCapturePhoto
+            : (currentRole as any).canCapturePhoto,
+        canUnlockTimeSlots:
+          parsed.data.canUnlockTimeSlots !== undefined
+            ? parsed.data.canUnlockTimeSlots
+            : (currentRole as any).canUnlockTimeSlots,
+        permissions: parsed.data.permissions ?? (currentRole.permissions as any),
+      },
+      { actorIsSuperAdmin: isSuperAdminRole(auth.user.role) }
+    );
 
     invalidateAuthUserCache();
     return apiSuccess(updatedRole);
   } catch (error: any) {
-    const status = error.message?.includes("not found") ? 404 : 400;
+    const status = error?.statusCode || (error.message?.includes("not found") ? 404 : 400);
     return apiError(error.message || "Failed to update role", status);
   }
 }
@@ -84,11 +97,13 @@ export async function DELETE(
 
   try {
     const { id } = await context.params;
-    const result = await RoleService.deleteRole(id);
+    const result = await RoleService.deleteRole(id, {
+      actorIsSuperAdmin: isSuperAdminRole(auth.user.role),
+    });
     invalidateAuthUserCache();
     return apiSuccess(result);
   } catch (error: any) {
-    const status = error.message?.includes("not found") ? 404 : 400;
+    const status = error?.statusCode || (error.message?.includes("not found") ? 404 : 400);
     return apiError(error.message || "Failed to delete role", status);
   }
 }

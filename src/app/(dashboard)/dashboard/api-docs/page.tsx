@@ -1,4 +1,6 @@
 import { Metadata } from "next";
+import { Module } from "@/generated/prisma";
+import { requirePermission } from "@/lib/permissions";
 import { ApiDocsClient } from "./api-docs-client";
 
 export const metadata: Metadata = {
@@ -8,6 +10,7 @@ export const metadata: Metadata = {
 
 export const dynamic = "force-dynamic";
 
-export default function ApiDocsPage() {
+export default async function ApiDocsPage() {
+  await requirePermission(Module.SETTINGS, "canRead");
   return <ApiDocsClient />;
 }

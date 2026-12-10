@@ -12,11 +12,7 @@ export const metadata: Metadata = {
 export const dynamic = "force-dynamic";
 
 export default async function ValvomaticWastagePage() {
-  try {
-    await requirePermission(Module.CONVERTEX, "canRead");
-  } catch {
-    await requirePermission(Module.PRODUCTION, "canRead");
-  }
+  await requirePermission([Module.VALVOMATIC, Module.PRODUCTION], "canRead");
 
   return (
     <Suspense

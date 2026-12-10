@@ -25,7 +25,12 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { createRole, updateRole, deleteRole } from "@/actions/roles";
 import { z } from "zod";
 import { RolePermissionSchema } from "@/lib/schemas/roles";
+import { ACTIVE_RBAC_MODULES, RbacModuleDefinition } from "@/lib/rbac-modules";
 import { DeleteConfirmDialog } from "@/components/ui/delete-confirm-dialog";
+
+const MODULE_META_MAP = new Map<string, RbacModuleDefinition>(
+  ACTIVE_RBAC_MODULES.map((m) => [m.module, m])
+);
 
 type RolePermissionInput = z.infer<typeof RolePermissionSchema>;
 
@@ -488,54 +493,69 @@ export function RolesClient({ roles, modules }: Props) {
               )}
             </div>
 
-            <div className="flex-1 flex flex-col min-h-0 border rounded-md">
-              <div className="bg-muted p-2 border-b font-medium text-sm">
-                Module Permissions
+            <div className="flex-1 flex flex-col min-h-0 border border-slate-200 rounded-lg overflow-hidden">
+              <div className="bg-slate-50 px-3 py-2 border-b border-slate-200 flex items-center justify-between">
+                <span className="font-semibold text-xs text-slate-800 uppercase tracking-wider">
+                  Active Module Permissions ({modules.length})
+                </span>
+                <span className="text-[11px] text-slate-500">
+                  Valvomatic &amp; Convertex are governed independently
+                </span>
               </div>
               <div className="flex-1 overflow-y-auto">
                 <div className="overflow-x-auto">
                   <Table>
-                    <TableHeader>
+                    <TableHeader className="bg-slate-50/50">
                       <TableRow>
-                        <TableHead>Module</TableHead>
-                        <TableHead className="text-center w-20">Read</TableHead>
-                        <TableHead className="text-center w-20">Create</TableHead>
-                        <TableHead className="text-center w-20">Update</TableHead>
-                        <TableHead className="text-center w-20">Delete</TableHead>
+                        <TableHead className="text-xs">Module</TableHead>
+                        <TableHead className="text-center w-16 text-xs">Read</TableHead>
+                        <TableHead className="text-center w-16 text-xs">Create</TableHead>
+                        <TableHead className="text-center w-16 text-xs">Update</TableHead>
+                        <TableHead className="text-center w-16 text-xs">Delete</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {modules.map((module) => (
-                        <TableRow key={module}>
-                          <TableCell className="font-medium">
-                            {module.replace(/_/g, " ")}
-                          </TableCell>
-                          <TableCell className="text-center">
-                            <Checkbox 
-                              checked={permissions[module]?.canRead} 
-                              onCheckedChange={(c) => handleCheckboxChange(module, "canRead", !!c)} 
-                            />
-                          </TableCell>
-                          <TableCell className="text-center">
-                            <Checkbox 
-                              checked={permissions[module]?.canCreate} 
-                              onCheckedChange={(c) => handleCheckboxChange(module, "canCreate", !!c)} 
-                            />
-                          </TableCell>
-                          <TableCell className="text-center">
-                            <Checkbox 
-                              checked={permissions[module]?.canUpdate} 
-                              onCheckedChange={(c) => handleCheckboxChange(module, "canUpdate", !!c)} 
-                            />
-                          </TableCell>
-                          <TableCell className="text-center">
-                            <Checkbox 
-                              checked={permissions[module]?.canDelete} 
-                              onCheckedChange={(c) => handleCheckboxChange(module, "canDelete", !!c)} 
-                            />
-                          </TableCell>
-                        </TableRow>
-                      ))}
+                      {modules.map((module) => {
+                        const meta = MODULE_META_MAP.get(module);
+                        return (
+                          <TableRow key={module} className="hover:bg-slate-50/60">
+                            <TableCell className="py-2">
+                              <div className="font-medium text-xs text-slate-900">
+                                {meta?.label || module.replace(/_/g, " ")}
+                              </div>
+                              {meta?.description && (
+                                <div className="text-[10px] text-slate-500">
+                                  {meta.description}
+                                </div>
+                              )}
+                            </TableCell>
+                            <TableCell className="text-center py-2">
+                              <Checkbox
+                                checked={permissions[module]?.canRead}
+                                onCheckedChange={(c) => handleCheckboxChange(module, "canRead", !!c)}
+                              />
+                            </TableCell>
+                            <TableCell className="text-center py-2">
+                              <Checkbox
+                                checked={permissions[module]?.canCreate}
+                                onCheckedChange={(c) => handleCheckboxChange(module, "canCreate", !!c)}
+                              />
+                            </TableCell>
+                            <TableCell className="text-center py-2">
+                              <Checkbox
+                                checked={permissions[module]?.canUpdate}
+                                onCheckedChange={(c) => handleCheckboxChange(module, "canUpdate", !!c)}
+                              />
+                            </TableCell>
+                            <TableCell className="text-center py-2">
+                              <Checkbox
+                                checked={permissions[module]?.canDelete}
+                                onCheckedChange={(c) => handleCheckboxChange(module, "canDelete", !!c)}
+                              />
+                            </TableCell>
+                          </TableRow>
+                        );
+                      })}
                     </TableBody>
                   </Table>
                 </div>

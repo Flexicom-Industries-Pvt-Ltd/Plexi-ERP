@@ -7,6 +7,8 @@ import { DashboardMain } from "@/components/layout/DashboardMain";
 import { getAuthenticatedUserWithRole } from "@/lib/permissions";
 import { redirect } from "next/navigation";
 
+import { isActiveRbacModule } from "@/lib/rbac-modules";
+
 export default async function DashboardLayout({
   children,
 }: {
@@ -20,7 +22,9 @@ export default async function DashboardLayout({
   const allowedModules: Record<string, boolean> = {};
   if (user.role?.permissions) {
     (user.role.permissions as any[]).forEach((p: any) => {
-      allowedModules[p.module] = p.canRead;
+      if (p.module === "ALL" || isActiveRbacModule(String(p.module))) {
+        allowedModules[p.module] = Boolean(p.canRead);
+      }
     });
   }
 

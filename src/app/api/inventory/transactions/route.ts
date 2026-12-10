@@ -1,23 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
-import { auth } from "@/auth";
+import { Module } from "@/generated/prisma";
+import { requireApiAuth } from "@/lib/api-auth";
 import { db } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(request: NextRequest) {
-  const session = await auth();
-  if (!session?.user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-
-  const permissions = session.user.permissions || [];
-  const hasAccess =
-    session.user.role === "SUPERADMIN" ||
-    permissions.some((p: any) => p.module === "INVENTORY" && p.canRead);
-
-  if (!hasAccess) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+  const authResult = await requireApiAuth({
+    module: Module.INVENTORY,
+    action: "canRead",
+  });
+  if (!authResult.ok) return authResult.response;
 
   const { searchParams } = new URL(request.url);
   const type = searchParams.get("type");

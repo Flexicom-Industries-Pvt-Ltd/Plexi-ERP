@@ -1,4 +1,6 @@
 import { Metadata } from "next";
+import { Module } from "@/generated/prisma";
+import { requirePermission } from "@/lib/permissions";
 import { PartyPrintingClient } from "./party-printing-client";
 
 export const metadata: Metadata = {
@@ -6,7 +8,10 @@ export const metadata: Metadata = {
   description: "Register and manage customer parties, units, grades, and cylinder drum sizes for flexo printing.",
 };
 
-export default function PartyPrintingPage() {
+export const dynamic = "force-dynamic";
+
+export default async function PartyPrintingPage() {
+  await requirePermission([Module.DATA_CENTRE, Module.PRINTING, Module.PRODUCTION, Module.SETTINGS], "canRead");
   return (
     <div className="flex-1 space-y-4 p-4 md:p-8 pt-6">
       <div className="flex items-center justify-between space-y-2">
