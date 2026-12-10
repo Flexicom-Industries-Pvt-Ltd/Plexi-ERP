@@ -1,3 +1,5 @@
+import { Module } from "@/generated/prisma";
+import { requirePermission } from "@/lib/permissions";
 import { masterDataConfig } from "@/lib/config/master-data";
 import { DynamicMasterTable } from "@/components/settings/DynamicMasterTable";
 
@@ -5,7 +7,10 @@ export const metadata = {
   title: "Units | Data Centre",
 };
 
-export default function UnitsPage() {
+export const dynamic = "force-dynamic";
+
+export default async function UnitsPage() {
+  await requirePermission([Module.DATA_CENTRE, Module.INVENTORY], "canRead");
   const unitsConfig = masterDataConfig.unitOfMeasurement;
 
   if (!unitsConfig) {

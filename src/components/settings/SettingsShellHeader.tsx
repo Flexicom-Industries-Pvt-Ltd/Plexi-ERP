@@ -9,21 +9,25 @@ const SETTINGS_TABS = [
     href: "/dashboard/settings/organization",
     label: "General & Master Data",
     icon: Building2,
+    requiresSettings: true,
   },
   {
     href: "/dashboard/settings/users",
     label: "Users",
     icon: Users,
+    requiresSettings: false,
   },
   {
     href: "/dashboard/settings/roles",
     label: "Roles & Permissions",
     icon: Shield,
+    requiresSettings: true,
   },
   {
     href: "/dashboard/settings/logs",
     label: "Audit Logs",
     icon: Activity,
+    requiresSettings: true,
   },
 ] as const;
 
@@ -38,8 +42,20 @@ const PAGE_DESCRIPTIONS: Record<string, string> = {
     "Real-time enterprise audit trail, request traces, diffs, and system telemetry.",
 };
 
-export function SettingsShellHeader() {
+interface SettingsShellHeaderProps {
+  hasSettingsAccess?: boolean;
+  hasUsersAccess?: boolean;
+}
+
+export function SettingsShellHeader({
+  hasSettingsAccess = true,
+  hasUsersAccess = true,
+}: SettingsShellHeaderProps) {
   const pathname = usePathname() || "/dashboard/settings/organization";
+
+  const visibleTabs = SETTINGS_TABS.filter((tab) =>
+    tab.requiresSettings ? hasSettingsAccess : hasSettingsAccess || hasUsersAccess
+  );
 
   const matchedDescription =
     Object.entries(PAGE_DESCRIPTIONS).find(([prefix]) =>
@@ -63,7 +79,7 @@ export function SettingsShellHeader() {
           aria-label="Settings sections"
           className="inline-flex items-center gap-1 p-1 rounded-lg border border-slate-200 bg-slate-50/80 overflow-x-auto max-w-full shrink-0"
         >
-          {SETTINGS_TABS.map((tab) => {
+          {visibleTabs.map((tab) => {
             const Icon = tab.icon;
             const active = pathname.startsWith(tab.href);
             return (

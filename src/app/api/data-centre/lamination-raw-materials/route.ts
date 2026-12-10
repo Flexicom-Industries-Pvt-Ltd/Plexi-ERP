@@ -1,16 +1,25 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import { requireLaminationApiPermission } from "@/lib/lamination/permissions";
+import { Module } from "@/generated/prisma";
+import { requireApiAuth } from "@/lib/api-auth";
 import { logEvent } from "@/lib/logging";
+
+const LAMINATION_DC_MODULES = [
+  Module.DATA_CENTRE,
+  Module.LAMINATION,
+  Module.PRODUCTION,
+  Module.SETTINGS,
+];
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
 export async function GET(request: NextRequest) {
-  const authResult = await requireLaminationApiPermission("canRead");
-  if (!authResult.ok) {
-    return NextResponse.json({ error: authResult.error }, { status: authResult.status });
-  }
+  const authResult = await requireApiAuth({
+    module: LAMINATION_DC_MODULES,
+    action: "canRead",
+  });
+  if (!authResult.ok) return authResult.response;
 
   const { searchParams } = new URL(request.url);
   const activeOnly = searchParams.get("activeOnly") === "true";
@@ -49,10 +58,11 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  const authResult = await requireLaminationApiPermission("canCreate");
-  if (!authResult.ok) {
-    return NextResponse.json({ error: authResult.error }, { status: authResult.status });
-  }
+  const authResult = await requireApiAuth({
+    module: LAMINATION_DC_MODULES,
+    action: "canCreate",
+  });
+  if (!authResult.ok) return authResult.response;
 
   try {
     const body = await request.json();
@@ -101,10 +111,11 @@ export async function POST(request: NextRequest) {
 }
 
 export async function PUT(request: NextRequest) {
-  const authResult = await requireLaminationApiPermission("canUpdate");
-  if (!authResult.ok) {
-    return NextResponse.json({ error: authResult.error }, { status: authResult.status });
-  }
+  const authResult = await requireApiAuth({
+    module: LAMINATION_DC_MODULES,
+    action: "canUpdate",
+  });
+  if (!authResult.ok) return authResult.response;
 
   try {
     const body = await request.json();
@@ -150,10 +161,11 @@ export async function PUT(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
-  const authResult = await requireLaminationApiPermission("canDelete");
-  if (!authResult.ok) {
-    return NextResponse.json({ error: authResult.error }, { status: authResult.status });
-  }
+  const authResult = await requireApiAuth({
+    module: LAMINATION_DC_MODULES,
+    action: "canDelete",
+  });
+  if (!authResult.ok) return authResult.response;
 
   const { searchParams } = new URL(request.url);
   const id = searchParams.get("id");

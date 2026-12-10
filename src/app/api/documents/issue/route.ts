@@ -36,7 +36,7 @@ function resolveAllowedSourceModules(sourceModule: string): Module[] {
     case "CONVERTEX":
       return [Module.CONVERTEX, Module.PRODUCTION, Module.DOCUMENT_CONTROL];
     case "VALVOMATIC":
-      return [Module.CONVERTEX, Module.PRODUCTION, Module.DOCUMENT_CONTROL];
+      return [Module.VALVOMATIC, Module.PRODUCTION, Module.DOCUMENT_CONTROL];
     case "RECYCLING_PLANT":
       return [Module.RECYCLING_PLANT, Module.PRODUCTION, Module.DOCUMENT_CONTROL];
     case "PRODUCTION":
@@ -47,6 +47,7 @@ function resolveAllowedSourceModules(sourceModule: string): Module[] {
         Module.LAMINATION,
         Module.PRINTING,
         Module.CONVERTEX,
+        Module.VALVOMATIC,
         Module.TAPE_PLANT,
         Module.RECYCLING_PLANT,
         Module.DOCUMENT_CONTROL,

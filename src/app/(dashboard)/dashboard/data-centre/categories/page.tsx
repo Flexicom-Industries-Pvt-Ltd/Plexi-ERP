@@ -1,3 +1,5 @@
+import { Module } from "@/generated/prisma";
+import { requirePermission } from "@/lib/permissions";
 import { masterDataConfig } from "@/lib/config/master-data";
 import { DynamicMasterTable } from "@/components/settings/DynamicMasterTable";
 
@@ -5,7 +7,10 @@ export const metadata = {
   title: "Item Categories | Data Centre",
 };
 
-export default function CategoriesPage() {
+export const dynamic = "force-dynamic";
+
+export default async function CategoriesPage() {
+  await requirePermission([Module.DATA_CENTRE, Module.INVENTORY], "canRead");
   const categoryConfig = masterDataConfig.category;
 
   if (!categoryConfig) {

@@ -1,24 +1,16 @@
 import { NextResponse } from "next/server";
-import { auth } from "@/auth";
+import { Module } from "@/generated/prisma";
+import { requireApiAuth } from "@/lib/api-auth";
 import { getGateStats } from "@/lib/gate/get-gate-stats";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  const session = await auth();
-  if (!session?.user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-
-  const permissions = (session.user as { permissions?: { module: string; canRead: boolean }[] }).permissions || [];
-  const hasAccess =
-    (session.user as { role?: string }).role === "SUPERADMIN" ||
-    (session.user as { role?: string }).role === "Super Admin" ||
-    permissions.some((p) => p.module === "SECURITY_GATE" && p.canRead);
-
-  if (!hasAccess) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+  const authResult = await requireApiAuth({
+    module: Module.SECURITY_GATE,
+    action: "canRead",
+  });
+  if (!authResult.ok) return authResult.response;
 
   try {
     const stats = await getGateStats();

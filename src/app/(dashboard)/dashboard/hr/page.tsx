@@ -1,5 +1,7 @@
 import { Suspense } from "react";
 import { Metadata } from "next";
+import { Module } from "@/generated/prisma";
+import { requirePermission } from "@/lib/permissions";
 import { HRAttendanceClient } from "@/components/hr/HRAttendanceClient";
 
 export const metadata: Metadata = {
@@ -7,7 +9,11 @@ export const metadata: Metadata = {
   description: "Biometric attendance, shift schedules, and workforce headcount",
 };
 
-export default function HRAttendancePage() {
+export const dynamic = "force-dynamic";
+
+export default async function HRAttendancePage() {
+  await requirePermission(Module.HR, "canRead");
+
   return (
     <Suspense
       fallback={

@@ -1,3 +1,5 @@
+import { Module } from "@/generated/prisma";
+import { requirePermission } from "@/lib/permissions";
 import { masterDataConfig } from "@/lib/config/master-data";
 import { DynamicMasterTable } from "@/components/settings/DynamicMasterTable";
 
@@ -5,7 +7,10 @@ export const metadata = {
   title: "Drivers | Data Centre",
 };
 
-export default function DriversPage() {
+export const dynamic = "force-dynamic";
+
+export default async function DriversPage() {
+  await requirePermission(Module.DATA_CENTRE, "canRead");
   const driverConfig = masterDataConfig.driver;
 
   if (!driverConfig) {
