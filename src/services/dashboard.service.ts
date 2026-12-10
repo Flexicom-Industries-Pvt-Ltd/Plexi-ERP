@@ -183,10 +183,17 @@ export class DashboardService {
       const showLoom = canProd(Module.LOOM);
       const showLam = canProd(Module.LAMINATION);
       const showPrint = canProd(Module.PRINTING);
+      const showValvomatic = canProd(Module.VALVOMATIC);
       const showConvertex = canProd(Module.CONVERTEX);
       const showRp = canProd(Module.RECYCLING_PLANT);
       const showProduction =
-        showTape || showLoom || showLam || showPrint || showConvertex || showRp;
+        showTape ||
+        showLoom ||
+        showLam ||
+        showPrint ||
+        showValvomatic ||
+        showConvertex ||
+        showRp;
       const showHr = canRead(Module.HR);
       const showDocs = canRead(Module.DOCUMENT_CONTROL);
       const showAudit = canRead(Module.SETTINGS);
@@ -323,7 +330,7 @@ export class DashboardService {
           : Promise.resolve(null),
 
         // 3e. Valvomatic
-        showConvertex
+        showValvomatic
           ? db.valvomaticDailyReport.aggregate({
               where: { date: dateKey },
               _sum: {
@@ -659,7 +666,7 @@ export class DashboardService {
         });
       }
 
-      if (showConvertex && valvoData) {
+      if (showValvomatic && valvoData) {
         const pcs = Math.round(valvoData._sum.totalProductionPcs || 0);
         const kg = round1(valvoData._sum.totalProductionKg || 0);
         const waste = round1(valvoData._sum.totalWastageKg || 0);
@@ -669,7 +676,7 @@ export class DashboardService {
         stages.push({
           key: "valvomatic",
           label: "Valvomatic",
-          module: Module.CONVERTEX,
+          module: Module.VALVOMATIC,
           href: "/dashboard/production/valvomatic/summary",
           primaryMetric: pcs > 0 ? pcs.toLocaleString("en-IN") : "0",
           primaryUnit: "pcs",

@@ -80,7 +80,19 @@ function formatStatus(status: string | null | undefined): string {
   return status.replace(/_/g, " ");
 }
 
-export function GateDetailsClient({ entryId }: { entryId: string }) {
+type GateDetailsPermissions = {
+  canCreate: boolean;
+  canUpdate: boolean;
+  canDelete: boolean;
+};
+
+export function GateDetailsClient({
+  entryId,
+  permissions = { canCreate: false, canUpdate: false, canDelete: false },
+}: {
+  entryId: string;
+  permissions?: GateDetailsPermissions;
+}) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [entry, setEntry] = useState<any>(null);
@@ -408,7 +420,7 @@ export function GateDetailsClient({ entryId }: { entryId: string }) {
             <span>Transport Slip (PDF)</span>
           </button>
 
-          {nextStatus && entry.status !== "GATE_OUT" && entry.status !== "CANCELLED" && (
+          {permissions.canUpdate && nextStatus && entry.status !== "GATE_OUT" && entry.status !== "CANCELLED" && (
             <button 
               onClick={() => updateStatus(nextStatus)}
               disabled={updating}
@@ -418,7 +430,7 @@ export function GateDetailsClient({ entryId }: { entryId: string }) {
             </button>
           )}
           
-          {entry.status !== "GATE_OUT" && entry.status !== "CANCELLED" && (
+          {permissions.canUpdate && entry.status !== "GATE_OUT" && entry.status !== "CANCELLED" && (
             <div className="relative">
               <button 
                 onClick={() => setShowStatusMenu(!showStatusMenu)}
@@ -514,7 +526,7 @@ export function GateDetailsClient({ entryId }: { entryId: string }) {
           </div>
 
           {/* Mobile Big Action Button */}
-          {nextStatus && entry.status !== "GATE_OUT" && entry.status !== "CANCELLED" && (
+          {permissions.canUpdate && nextStatus && entry.status !== "GATE_OUT" && entry.status !== "CANCELLED" && (
             <div className="pt-2">
               <button
                 onClick={() => updateStatus(nextStatus)}
@@ -528,7 +540,7 @@ export function GateDetailsClient({ entryId }: { entryId: string }) {
           )}
 
           {/* Status Override Trigger */}
-          {entry.status !== "GATE_OUT" && entry.status !== "CANCELLED" && (
+          {permissions.canUpdate && entry.status !== "GATE_OUT" && entry.status !== "CANCELLED" && (
             <div className="relative pt-1">
               <button
                 onClick={() => setShowStatusMenu(!showStatusMenu)}
@@ -746,7 +758,7 @@ export function GateDetailsClient({ entryId }: { entryId: string }) {
                     <ShieldCheck className="h-4 w-4 text-slate-400" />
                     Arrival Information
                   </h3>
-                  {entry.status !== "GATE_OUT" && (
+                  {permissions.canUpdate && entry.status !== "GATE_OUT" && (
                     <button
                       type="button"
                       onClick={() => {
@@ -837,8 +849,8 @@ export function GateDetailsClient({ entryId }: { entryId: string }) {
                         value={entry.parkingLocation || ""}
                         onChange={(e) => setEntry({ ...entry, parkingLocation: e.target.value })}
                         placeholder="e.g. Bay A-3, Waiting Zone 2"
-                        className="w-full px-3 py-2.5 text-sm border border-slate-200 rounded-lg bg-white focus:ring-2 focus:ring-primary/20 outline-none"
-                        disabled={entry.status === "GATE_OUT"}
+                        className="w-full px-3 py-2.5 text-sm border border-slate-200 rounded-lg bg-white focus:ring-2 focus:ring-primary/20 outline-none disabled:bg-slate-100 disabled:text-slate-600"
+                        disabled={!permissions.canUpdate || entry.status === "GATE_OUT"}
                       />
                     </div>
                     <div>
@@ -848,11 +860,11 @@ export function GateDetailsClient({ entryId }: { entryId: string }) {
                         onChange={(e) => setEntry({ ...entry, waitingReason: e.target.value })}
                         placeholder="Reason for waiting or hold..."
                         rows={2}
-                        className="w-full px-3 py-2.5 text-sm border border-slate-200 rounded-lg bg-white resize-none focus:ring-2 focus:ring-primary/20 outline-none"
-                        disabled={entry.status === "GATE_OUT"}
+                        className="w-full px-3 py-2.5 text-sm border border-slate-200 rounded-lg bg-white resize-none focus:ring-2 focus:ring-primary/20 outline-none disabled:bg-slate-100 disabled:text-slate-600"
+                        disabled={!permissions.canUpdate || entry.status === "GATE_OUT"}
                       />
                     </div>
-                    {entry.status !== "GATE_OUT" && (
+                    {permissions.canUpdate && entry.status !== "GATE_OUT" && (
                       <button
                         onClick={saveParkingDetails}
                         disabled={updating}
@@ -874,18 +886,20 @@ export function GateDetailsClient({ entryId }: { entryId: string }) {
                 <h3 className="text-xs sm:text-sm font-bold text-slate-500 uppercase tracking-wider">
                   Stock Items ({entry.stockDetails?.length || 0})
                 </h3>
-                <button 
-                  onClick={() => setShowStockModal(true)}
-                  disabled={entry.status === "GATE_OUT"}
-                  title={entry.status === "GATE_OUT" ? "Cannot add stock after Gate Out" : ""}
-                  className={`inline-flex items-center gap-1.5 text-xs font-bold px-3 py-2 rounded-lg transition-colors shadow-xs ${
-                    entry.status === "GATE_OUT" 
-                      ? "text-slate-400 bg-slate-100 cursor-not-allowed" 
-                      : "text-white bg-primary hover:bg-primary/90 active:scale-95"
-                  }`}
-                >
-                  <Plus className="h-4 w-4" /> Add Stock Item
-                </button>
+                {permissions.canUpdate && (
+                  <button 
+                    onClick={() => setShowStockModal(true)}
+                    disabled={entry.status === "GATE_OUT"}
+                    title={entry.status === "GATE_OUT" ? "Cannot add stock after Gate Out" : ""}
+                    className={`inline-flex items-center gap-1.5 text-xs font-bold px-3 py-2 rounded-lg transition-colors shadow-xs ${
+                      entry.status === "GATE_OUT" 
+                        ? "text-slate-400 bg-slate-100 cursor-not-allowed" 
+                        : "text-white bg-primary hover:bg-primary/90 active:scale-95"
+                    }`}
+                  >
+                    <Plus className="h-4 w-4" /> Add Stock Item
+                  </button>
+                )}
               </div>
 
               {entry.stockDetails?.length > 0 ? (
@@ -988,30 +1002,32 @@ export function GateDetailsClient({ entryId }: { entryId: string }) {
                     Truck photos, weighbridge slips & challans with 3-day retention policy
                   </p>
                 </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setDefaultDocType("Truck / Vehicle Photo");
-                      setShowDocModal(true);
-                    }}
-                    className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-700 bg-white hover:bg-slate-50 border border-slate-300 px-3 py-2 rounded-xl shadow-2xs active:scale-95 transition-all cursor-pointer"
-                  >
-                    <Camera className="h-4 w-4 text-primary" />
-                    <span>Take Photo</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setDefaultDocType("Gross Weighbridge Slip");
-                      setShowDocModal(true);
-                    }}
-                    className="inline-flex items-center gap-1.5 text-xs font-bold text-white bg-primary hover:bg-primary/90 px-3.5 py-2 rounded-xl shadow-xs active:scale-95 transition-all cursor-pointer"
-                  >
-                    <Upload className="h-4 w-4" />
-                    <span>Attach Document</span>
-                  </button>
-                </div>
+                {permissions.canUpdate && (
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDefaultDocType("Truck / Vehicle Photo");
+                        setShowDocModal(true);
+                      }}
+                      className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-700 bg-white hover:bg-slate-50 border border-slate-300 px-3 py-2 rounded-xl shadow-2xs active:scale-95 transition-all cursor-pointer"
+                    >
+                      <Camera className="h-4 w-4 text-primary" />
+                      <span>Take Photo</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDefaultDocType("Gross Weighbridge Slip");
+                        setShowDocModal(true);
+                      }}
+                      className="inline-flex items-center gap-1.5 text-xs font-bold text-white bg-primary hover:bg-primary/90 px-3.5 py-2 rounded-xl shadow-xs active:scale-95 transition-all cursor-pointer"
+                    >
+                      <Upload className="h-4 w-4" />
+                      <span>Attach Document</span>
+                    </button>
+                  </div>
+                )}
               </div>
 
               {entry.documents?.length > 0 ? (
@@ -1078,7 +1094,7 @@ export function GateDetailsClient({ entryId }: { entryId: string }) {
                                 >
                                   {doc.status}
                                 </span>
-                                {entry.status !== "GATE_OUT" && (
+                                {permissions.canDelete && entry.status !== "GATE_OUT" && (
                                   <button
                                     type="button"
                                     onClick={() => handleDeleteDocument(doc.id, doc.documentType)}
@@ -1123,32 +1139,36 @@ export function GateDetailsClient({ entryId }: { entryId: string }) {
                         {/* Inline Verification Controls */}
                         {entry.status !== "GATE_OUT" && (
                           <div className="flex items-center justify-between gap-1.5 pt-2 border-t border-slate-100">
-                            {doc.status !== "VERIFIED" && doc.status !== "REJECTED" ? (
-                              <div className="flex flex-wrap gap-1.5">
-                                <button
-                                  type="button"
-                                  onClick={() => updateDocumentStatus(doc.id, "VERIFIED")}
-                                  className="text-[11px] px-2.5 py-1 bg-emerald-100 text-emerald-800 rounded-lg font-bold hover:bg-emerald-200 active:scale-95 transition-all cursor-pointer"
-                                >
-                                  Verify
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => updateDocumentStatus(doc.id, "REJECTED")}
-                                  className="text-[11px] px-2.5 py-1 bg-red-100 text-red-800 rounded-lg font-bold hover:bg-red-200 active:scale-95 transition-all cursor-pointer"
-                                >
-                                  Reject
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => updateDocumentStatus(doc.id, "UNDER_VERIFICATION")}
-                                  className="text-[11px] px-2.5 py-1 bg-amber-100 text-amber-800 rounded-lg font-bold hover:bg-amber-200 active:scale-95 transition-all cursor-pointer"
-                                >
-                                  Reviewing
-                                </button>
-                              </div>
+                            {permissions.canUpdate ? (
+                              doc.status !== "VERIFIED" && doc.status !== "REJECTED" ? (
+                                <div className="flex flex-wrap gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => updateDocumentStatus(doc.id, "VERIFIED")}
+                                    className="text-[11px] px-2.5 py-1 bg-emerald-100 text-emerald-800 rounded-lg font-bold hover:bg-emerald-200 active:scale-95 transition-all cursor-pointer"
+                                  >
+                                    Verify
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => updateDocumentStatus(doc.id, "REJECTED")}
+                                    className="text-[11px] px-2.5 py-1 bg-red-100 text-red-800 rounded-lg font-bold hover:bg-red-200 active:scale-95 transition-all cursor-pointer"
+                                  >
+                                    Reject
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => updateDocumentStatus(doc.id, "UNDER_VERIFICATION")}
+                                    className="text-[11px] px-2.5 py-1 bg-amber-100 text-amber-800 rounded-lg font-bold hover:bg-amber-200 active:scale-95 transition-all cursor-pointer"
+                                  >
+                                    Reviewing
+                                  </button>
+                                </div>
+                              ) : (
+                                <span className="text-[11px] text-slate-400 font-medium">Status finalized</span>
+                              )
                             ) : (
-                              <span className="text-[11px] text-slate-400 font-medium">Status finalized</span>
+                              <span />
                             )}
 
                             <button
@@ -1174,18 +1194,20 @@ export function GateDetailsClient({ entryId }: { entryId: string }) {
                   <p className="text-xs text-slate-400 max-w-sm">
                     Snap a photo of the truck license plate, gross weighbridge slip, or attach the delivery challan.
                   </p>
-                  <div className="flex gap-2 pt-1">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setDefaultDocType("Truck / Vehicle Photo");
-                        setShowDocModal(true);
-                      }}
-                      className="px-4 py-2 bg-primary text-white text-xs font-bold rounded-xl shadow-xs hover:bg-primary/90 transition-all cursor-pointer flex items-center gap-1.5"
-                    >
-                      <Camera className="h-3.5 w-3.5" /> Take Truck Photo
-                    </button>
-                  </div>
+                  {permissions.canUpdate && (
+                    <div className="flex gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDefaultDocType("Truck / Vehicle Photo");
+                          setShowDocModal(true);
+                        }}
+                        className="px-4 py-2 bg-primary text-white text-xs font-bold rounded-xl shadow-xs hover:bg-primary/90 transition-all cursor-pointer flex items-center gap-1.5"
+                      >
+                        <Camera className="h-3.5 w-3.5" /> Take Truck Photo
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -1513,15 +1535,19 @@ export function GateDetailsClient({ entryId }: { entryId: string }) {
         isOpen={Boolean(selectedLightboxDoc)}
         onClose={() => setSelectedLightboxDoc(null)}
         document={selectedLightboxDoc}
-        canVerify={entry?.status !== "GATE_OUT"}
+        canVerify={permissions.canUpdate && entry?.status !== "GATE_OUT"}
         onUpdateStatus={async (docId, status) => {
           await updateDocumentStatus(docId, status);
           setSelectedLightboxDoc((prev: any) => (prev ? { ...prev, status } : null));
         }}
-        onDelete={async (docId, docType) => {
-          await handleDeleteDocument(docId, docType);
-          setSelectedLightboxDoc(null);
-        }}
+        onDelete={
+          permissions.canDelete
+            ? async (docId, docType) => {
+                await handleDeleteDocument(docId, docType);
+                setSelectedLightboxDoc(null);
+              }
+            : undefined
+        }
       />
 
       {/* ========================================================================= */}
