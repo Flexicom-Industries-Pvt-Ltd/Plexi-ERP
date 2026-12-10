@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
-import { auth } from "@/auth";
+import { Module } from "@/generated/prisma";
+import { isSuperAdminRole, requireApiAuth } from "@/lib/api-auth";
+import { hasModulePermission } from "@/lib/rbac-modules";
 import {
   emitProductionSync,
   getLatestSheetState,
@@ -13,6 +15,23 @@ import {
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+const REALTIME_READ_MODULES: Module[] = [
+  Module.PRODUCTION,
+  Module.TAPE_PLANT,
+  Module.LOOM,
+  Module.LAMINATION,
+  Module.PRINTING,
+  Module.CONVERTEX,
+  Module.VALVOMATIC,
+  Module.RECYCLING_PLANT,
+];
+
+function resolveRealtimeModules(rawMod: string): Module[] {
+  const upper = rawMod.trim().toUpperCase();
+  const matched = REALTIME_READ_MODULES.find((m) => m === upper);
+  return matched ? [matched, Module.PRODUCTION] : REALTIME_READ_MODULES;
+}
+
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const moduleParam = searchParams.get("module");
@@ -25,6 +44,12 @@ export async function GET(request: Request) {
   if (!moduleParam) {
     return NextResponse.json({ error: "module parameter is required" }, { status: 400 });
   }
+
+  const authResult = await requireApiAuth({
+    module: resolveRealtimeModules(moduleParam),
+    action: "canRead",
+  });
+  if (!authResult.ok) return authResult.response;
 
   // 1. Authoritative Neon PostgreSQL Database check (cross-serverless shared truth)
   const dbUpdate = await getLatestDatabaseSheetUpdate(
@@ -98,13 +123,27 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  const authResult = await requireApiAuth();
+  if (!authResult.ok) return authResult.response;
+
   try {
-    const session = await auth();
     const body = await request.json();
 
     const { module: mod, sheet, action, date, shift, metadata, clientId } = body;
     if (!mod || !sheet) {
       return NextResponse.json({ error: "module and sheet are required" }, { status: 400 });
+    }
+
+    const { user } = authResult;
+    const roleName = user.role || (user as { roleName?: string }).roleName;
+    if (!isSuperAdminRole(roleName)) {
+      const permissions = (user.permissions as Array<{ module: string }>) || [];
+      if (!hasModulePermission(permissions, resolveRealtimeModules(String(mod)), "canWrite")) {
+        return NextResponse.json(
+          { error: "Forbidden: Insufficient production write permissions" },
+          { status: 403 }
+        );
+      }
     }
 
     const event: ProductionSyncEvent = {
@@ -113,12 +152,12 @@ export async function POST(request: Request) {
       action: action || "UPDATE",
       date,
       shift,
-      clientId: clientId || body.user?.clientId || null,
+      clientId: clientId || null,
       metadata,
       user: {
-        name: session?.user?.name || body.user?.name || "Production Operator",
-        email: session?.user?.email || body.user?.email,
-        role: (session?.user as any)?.roleName || (session?.user as any)?.role || body.user?.role || "Staff",
+        name: user.name || "Production Operator",
+        email: user.email || undefined,
+        role: roleName || "Staff",
       },
       timestamp: Date.now(),
     };

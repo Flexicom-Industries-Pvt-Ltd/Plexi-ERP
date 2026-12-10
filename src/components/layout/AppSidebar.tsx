@@ -42,6 +42,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { DesktopDownloadButton } from "@/components/desktop/DesktopDownloadButton";
+import { isSuperAdminRole } from "@/lib/rbac-utils";
 
 const navItems = [
   { title: "Dashboard", url: "/dashboard", icon: LayoutDashboard, module: null },
@@ -170,38 +171,40 @@ export function AppSidebar({ user, allowedModules }: AppSidebarProps) {
 
   const activeTabInUrl = (currentSearch ? new URLSearchParams(currentSearch).get("tab") : null) || "planning";
 
-  // Super Admin bypass
   const roleName = user?.role?.name || user?.role;
-  const isSuperAdmin = Boolean(
-    roleName &&
-    (roleName === "Super Admin" ||
-      roleName === "SuperAdmin" ||
-      roleName === "SUPER_ADMIN" ||
-      roleName === "SUPERADMIN")
-  );
-  const hasInventoryAccess = isSuperAdmin || Boolean(allowedModules["INVENTORY"]);
-  const hasHrAccess = isSuperAdmin || Boolean(allowedModules["HR"]);
-  const hasSettingsAccess = isSuperAdmin || Boolean(allowedModules["SETTINGS"]);
-  const hasDataCentreAccess = isSuperAdmin || Boolean(allowedModules["DATA_CENTRE"]);
-  const hasTapePlantAccess = isSuperAdmin || Boolean(allowedModules["TAPE_PLANT"]);
-  const hasLoomAccess = isSuperAdmin || Boolean(allowedModules["LOOM"]);
-  const hasLaminationAccess = isSuperAdmin || Boolean(allowedModules["LAMINATION"]) || Boolean(allowedModules["PRODUCTION"]);
-  const hasPrintingAccess = isSuperAdmin || Boolean(allowedModules["PRINTING"]) || Boolean(allowedModules["PRODUCTION"]);
-  const hasConvertexAccess = isSuperAdmin || Boolean(allowedModules["CONVERTEX"]) || Boolean(allowedModules["PRODUCTION"]);
-  const hasValvomaticAccess = isSuperAdmin || Boolean(allowedModules["VALVOMATIC"]) || Boolean(allowedModules["CONVERTEX"]) || Boolean(allowedModules["PRODUCTION"]);
-  const hasRecyclingPlantAccess = isSuperAdmin || Boolean(allowedModules["RECYCLING_PLANT"]) || Boolean(allowedModules["PRODUCTION"]);
+  const isSuperAdmin = isSuperAdminRole(roleName);
+  const canReadMod = (mod: string) =>
+    isSuperAdmin || Boolean(allowedModules["ALL"]) || Boolean(allowedModules[mod]);
+
+  const hasInventoryAccess = canReadMod("INVENTORY");
+  const hasHrAccess = canReadMod("HR");
+  const hasSettingsAccess = canReadMod("SETTINGS");
+  const hasUsersAccess = canReadMod("USERS");
+  const hasDataCentreAccess = canReadMod("DATA_CENTRE");
+  const hasTapePlantAccess = canReadMod("TAPE_PLANT") || canReadMod("PRODUCTION");
+  const hasLoomAccess = canReadMod("LOOM");
+  const hasLaminationAccess = canReadMod("LAMINATION") || canReadMod("PRODUCTION");
+  const hasPrintingAccess = canReadMod("PRINTING") || canReadMod("PRODUCTION");
+  const hasConvertexAccess = canReadMod("CONVERTEX") || canReadMod("PRODUCTION");
+  const hasValvomaticAccess = canReadMod("VALVOMATIC") || canReadMod("PRODUCTION");
+  const hasRecyclingPlantAccess = canReadMod("RECYCLING_PLANT") || canReadMod("PRODUCTION");
   const hasRollTraceAccess =
-    isSuperAdmin ||
-    Boolean(allowedModules["ROLL_TRACE"]) ||
-    Boolean(allowedModules["PRODUCTION"]) ||
-    Boolean(allowedModules["LOOM"]) ||
-    Boolean(allowedModules["LAMINATION"]) ||
-    Boolean(allowedModules["PRINTING"]) ||
-    Boolean(allowedModules["CONVERTEX"]);
-  const hasDocumentControlAccess = isSuperAdmin || Boolean(allowedModules["DOCUMENT_CONTROL"]);
+    canReadMod("ROLL_TRACE") ||
+    canReadMod("PRODUCTION") ||
+    canReadMod("LOOM") ||
+    canReadMod("LAMINATION") ||
+    canReadMod("PRINTING") ||
+    canReadMod("CONVERTEX") ||
+    canReadMod("VALVOMATIC");
+  const hasDocumentControlAccess = canReadMod("DOCUMENT_CONTROL");
 
   const visibleNavItems = navItems.filter(
-    (item) => (!item.module || isSuperAdmin || allowedModules[item.module]),
+    (item) => !item.module || canReadMod(item.module)
+  );
+  const visibleSettingsItems = settingsItems.filter((item) =>
+    item.url === "/dashboard/settings/users"
+      ? hasSettingsAccess || hasUsersAccess
+      : hasSettingsAccess
   );
 
   return (
@@ -559,7 +562,7 @@ export function AppSidebar({ user, allowedModules }: AppSidebarProps) {
             </Collapsible>
           )}
 
-          {hasSettingsAccess && (
+          {(hasSettingsAccess || hasUsersAccess) && (
             <Collapsible open={settingsOpen} onOpenChange={setSettingsOpen} className="group/collapsible">
               <SidebarMenuItem>
                 <CollapsibleTrigger render={<SidebarMenuButton tooltip="Settings" />}>
@@ -569,7 +572,7 @@ export function AppSidebar({ user, allowedModules }: AppSidebarProps) {
                 </CollapsibleTrigger>
                 <CollapsibleContent>
                   <SidebarMenuSub>
-                    {settingsItems.map((subItem) => (
+                    {visibleSettingsItems.map((subItem) => (
                       <SidebarMenuSubItem key={subItem.url}>
                         <SidebarMenuSubButton
                           render={<Link href={subItem.url} />}

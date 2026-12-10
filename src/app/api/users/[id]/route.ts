@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { requireApiAuth } from "@/lib/api-auth";
+import { isSuperAdminRole, requireApiAuth } from "@/lib/api-auth";
 import { apiSuccess, apiError } from "@/lib/api-response";
 import { UserService } from "@/services/user.service";
 import { invalidateAuthUserCache } from "@/lib/auth-user-cache";
@@ -22,7 +22,10 @@ export async function GET(
   request: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
-  const auth = await requireApiAuth({ module: Module.USERS, action: "canRead" });
+  const auth = await requireApiAuth({
+    module: [Module.USERS, Module.SETTINGS],
+    action: "canRead",
+  });
   if (!auth.ok) return auth.response;
 
   try {
@@ -43,7 +46,10 @@ export async function PATCH(
   request: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
-  const auth = await requireApiAuth({ module: Module.USERS, action: "canUpdate" });
+  const auth = await requireApiAuth({
+    module: [Module.USERS, Module.SETTINGS],
+    action: "canUpdate",
+  });
   if (!auth.ok) return auth.response;
 
   try {
@@ -57,11 +63,18 @@ export async function PATCH(
       });
     }
 
-    const updatedUser = await UserService.updateUser(id, parsed.data);
+    const updatedUser = await UserService.updateUser(id, parsed.data, {
+      actorIsSuperAdmin: isSuperAdminRole(auth.user.role),
+    });
     invalidateAuthUserCache(id);
     return apiSuccess(updatedUser);
   } catch (error: any) {
-    const status = error.message?.includes("not found") ? 404 : 400;
+    const status =
+      error instanceof ApiError
+        ? error.statusCode
+        : error.message?.includes("not found")
+        ? 404
+        : 400;
     return apiError(error.message || "Failed to update user", status);
   }
 }
@@ -78,7 +91,9 @@ export async function DELETE(
 
   try {
     const { id } = await context.params;
-    const result = await UserService.deleteUser(id, auth.user.id);
+    const result = await UserService.deleteUser(id, auth.user.id, {
+      actorIsSuperAdmin: isSuperAdminRole(auth.user.role),
+    });
     invalidateAuthUserCache(id);
     return apiSuccess(result);
   } catch (error: any) {

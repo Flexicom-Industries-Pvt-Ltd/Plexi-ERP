@@ -15,6 +15,11 @@ vi.mock("next/cache", () => ({
 
 vi.mock("@/lib/permissions", () => ({
   requirePermission: vi.fn().mockResolvedValue(true),
+  getAuthenticatedUserWithRole: vi.fn().mockResolvedValue({
+    id: "u-super",
+    isActive: true,
+    role: { name: "Super Admin" },
+  }),
 }));
 
 describe("Role Actions", () => {

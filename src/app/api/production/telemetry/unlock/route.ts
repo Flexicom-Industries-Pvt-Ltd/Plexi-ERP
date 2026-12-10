@@ -1,14 +1,26 @@
 import { NextRequest, NextResponse } from "next/server";
-import { auth } from "@/auth";
 import { db } from "@/lib/db";
 import { logEvent } from "@/lib/logging";
 import { Module } from "@/generated/prisma";
+import { requireApiAuth } from "@/lib/api-auth";
+
+const TELEMETRY_UNLOCK_MODULES = [
+  Module.PRODUCTION,
+  Module.TAPE_PLANT,
+  Module.LOOM,
+  Module.LAMINATION,
+  Module.PRINTING,
+  Module.CONVERTEX,
+  Module.VALVOMATIC,
+  Module.RECYCLING_PLANT,
+];
 
 export async function GET(request: NextRequest) {
-  const session = await auth();
-  if (!session?.user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+  const authResult = await requireApiAuth({
+    module: TELEMETRY_UNLOCK_MODULES,
+    action: "canRead",
+  });
+  if (!authResult.ok) return authResult.response;
 
   const { searchParams } = new URL(request.url);
   const moduleParam = searchParams.get("module");
@@ -54,10 +66,9 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  const session = await auth();
-  if (!session?.user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+  const authResult = await requireApiAuth();
+  if (!authResult.ok) return authResult.response;
+  const session = authResult.session;
 
   const canUnlock = Boolean((session.user as any).canUnlockTimeSlots);
   if (!canUnlock) {
@@ -133,10 +144,9 @@ export async function POST(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
-  const session = await auth();
-  if (!session?.user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+  const authResult = await requireApiAuth();
+  if (!authResult.ok) return authResult.response;
+  const session = authResult.session;
 
   const canUnlock = Boolean((session.user as any).canUnlockTimeSlots);
   if (!canUnlock) {
