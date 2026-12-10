@@ -1,27 +1,20 @@
 import { NextRequest, NextResponse } from "next/server";
+import { Module } from "@/generated/prisma";
 import { db } from "@/lib/db";
-import { auth } from "@/auth";
+import { requireApiAuth } from "@/lib/api-auth";
 import { fetchNeonStorageTelemetry } from "@/lib/telemetry/neon-storage";
 import { triggerOpportunisticLogPrune } from "@/lib/retention/log-retention";
 
 export const dynamic = "force-dynamic";
 
-function checkTelemetryPermission(session: any) {
-  const permissions = session?.user?.permissions || [];
-  if (session?.user?.role === "SUPERADMIN") return true;
-  return permissions.some((p: any) => p.module === "SETTINGS" && Boolean(p.canRead));
-}
-
 export async function GET(request: NextRequest) {
-  triggerOpportunisticLogPrune();
-  const session = await auth();
-  if (!session?.user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+  const authResult = await requireApiAuth({
+    module: Module.SETTINGS,
+    action: "canRead",
+  });
+  if (!authResult.ok) return authResult.response;
 
-  if (!checkTelemetryPermission(session)) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+  triggerOpportunisticLogPrune();
 
   const forceRefresh = new URL(request.url).searchParams.get("refresh") === "1";
 

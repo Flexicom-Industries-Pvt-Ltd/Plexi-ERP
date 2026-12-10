@@ -1,26 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { Module } from '@/generated/prisma';
 import { db } from '@/lib/db';
-import { getAuthenticatedUserWithRole } from '@/lib/permissions';
+import { requireApiAuth } from '@/lib/api-auth';
 import { triggerOpportunisticLogPrune } from '@/lib/retention/log-retention';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: NextRequest) {
+  const authResult = await requireApiAuth({ module: Module.SETTINGS, action: 'canRead' });
+  if (!authResult.ok) return authResult.response;
   triggerOpportunisticLogPrune();
-  const user = await getAuthenticatedUserWithRole();
-  if (!user) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  }
-
-  const hasAccess =
-    user.role?.name === 'SUPERADMIN' ||
-    user.role?.permissions.some(
-      (p) => p.module === 'SETTINGS' && p.canRead
-    );
-
-  if (!hasAccess) {
-    return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
-  }
 
   const { searchParams } = new URL(request.url);
   const page = Math.max(1, parseInt(searchParams.get('page') || '1'));

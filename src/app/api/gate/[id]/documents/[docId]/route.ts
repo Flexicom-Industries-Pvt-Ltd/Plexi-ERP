@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { auth } from "@/auth";
+import { Module } from "@/generated/prisma";
+import { requireApiAuth } from "@/lib/api-auth";
 import { db } from "@/lib/db";
 import { logEvent } from "@/lib/logging";
 import { gateEntryMatchesRouteParam } from "@/lib/gate/resolve-gate-entry";
@@ -8,15 +9,12 @@ export const dynamic = "force-dynamic";
 
 export async function PATCH(request: NextRequest, { params }: { params: Promise<{ id: string; docId: string }> }) {
   const { id, docId } = await params;
-  const session = await auth();
-  if (!session?.user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-
-  const permissions = (session.user as any).permissions || [];
-  const hasAccess =
-    (session.user as any).role === "SUPERADMIN" ||
-    permissions.some((p: any) => p.module === "SECURITY_GATE" && p.canUpdate);
-
-  if (!hasAccess) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  const authResult = await requireApiAuth({
+    module: Module.SECURITY_GATE,
+    action: "canUpdate",
+  });
+  if (!authResult.ok) return authResult.response;
+  const { session } = authResult;
 
   try {
     const data = await request.json();
@@ -77,15 +75,12 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string; docId: string }> }
 ) {
   const { id, docId } = await params;
-  const session = await auth();
-  if (!session?.user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-
-  const permissions = (session.user as any).permissions || [];
-  const hasAccess =
-    (session.user as any).role === "SUPERADMIN" ||
-    permissions.some((p: any) => p.module === "SECURITY_GATE" && (p.canUpdate || p.canDelete));
-
-  if (!hasAccess) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  const authResult = await requireApiAuth({
+    module: Module.SECURITY_GATE,
+    action: "canDelete",
+  });
+  if (!authResult.ok) return authResult.response;
+  const { session } = authResult;
 
   try {
     const doc = await db.gateDocument.findUnique({

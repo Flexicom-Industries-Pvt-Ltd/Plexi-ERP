@@ -1,15 +1,31 @@
 import { NextRequest, NextResponse } from "next/server";
+import { Module } from "@/generated/prisma";
 import { db } from "@/lib/db";
-import { auth } from "@/auth";
+import { requireApiAuth } from "@/lib/api-auth";
 
 export const dynamic = "force-dynamic";
 
+const STOCK_SEARCH_MODULES = [
+  Module.SECURITY_GATE,
+  Module.INVENTORY,
+  Module.DATA_CENTRE,
+  Module.PRODUCTION,
+  Module.TAPE_PLANT,
+  Module.LOOM,
+  Module.LAMINATION,
+  Module.PRINTING,
+  Module.CONVERTEX,
+  Module.VALVOMATIC,
+  Module.RECYCLING_PLANT,
+];
+
 export async function GET(req: NextRequest) {
   try {
-    const session = await auth();
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
+    const authResult = await requireApiAuth({
+      module: STOCK_SEARCH_MODULES,
+      action: "canRead",
+    });
+    if (!authResult.ok) return authResult.response;
 
     const { searchParams } = new URL(req.url);
     const query = searchParams.get("q") || searchParams.get("name");

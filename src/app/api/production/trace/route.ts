@@ -1,14 +1,26 @@
 import { NextRequest, NextResponse } from "next/server";
-import { auth } from "@/auth";
+import { Module } from "@/generated/prisma";
+import { requireApiAuth } from "@/lib/api-auth";
 import { traceRollByNumber, listRecentRolls } from "@/lib/production/roll-trace";
 
 export const dynamic = "force-dynamic";
 
+const ROLL_TRACE_READ_MODULES = [
+  Module.ROLL_TRACE,
+  Module.PRODUCTION,
+  Module.LOOM,
+  Module.LAMINATION,
+  Module.PRINTING,
+  Module.CONVERTEX,
+  Module.VALVOMATIC,
+];
+
 export async function GET(request: NextRequest) {
-  const session = await auth();
-  if (!session?.user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+  const authResult = await requireApiAuth({
+    module: ROLL_TRACE_READ_MODULES,
+    action: "canRead",
+  });
+  if (!authResult.ok) return authResult.response;
 
   const { searchParams } = new URL(request.url);
   const search = searchParams.get("search");

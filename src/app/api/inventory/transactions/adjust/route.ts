@@ -1,25 +1,18 @@
 import { NextRequest, NextResponse } from "next/server";
-import { auth } from "@/auth";
+import { requireApiAuth } from "@/lib/api-auth";
 import { db } from "@/lib/db";
 import { logEvent } from "@/lib/logging";
-import { TransactionType } from "@/generated/prisma";
+import { Module, TransactionType } from "@/generated/prisma";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(request: NextRequest) {
-  const session = await auth();
-  if (!session?.user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-
-  const permissions = session.user.permissions || [];
-  const hasAccess =
-    session.user.role === "SUPERADMIN" ||
-    permissions.some((p: any) => p.module === "INVENTORY" && p.canUpdate); // Updating stock requires update permission
-
-  if (!hasAccess) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+  const authResult = await requireApiAuth({
+    module: Module.INVENTORY,
+    action: "canUpdate",
+  });
+  if (!authResult.ok) return authResult.response;
+  const { session } = authResult;
 
   try {
     const { itemId, adjustmentQuantity, remarks } = await request.json();
