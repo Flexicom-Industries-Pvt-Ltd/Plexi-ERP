@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useMemo, useCallback } from "react";
 import { toast } from "sonner";
+import { useModulePermissions } from "@/components/providers/PermissionsProvider";
 import {
   Users,
   UserPlus,
@@ -60,6 +61,11 @@ const SHIFTS = [
 ];
 
 export function SupervisorsClient() {
+  const { canCreate, canUpdate, canDelete } = useModulePermissions([
+    "DATA_CENTRE",
+    "PRODUCTION",
+    "SETTINGS",
+  ]);
   const [supervisors, setSupervisors] = useState<SupervisorItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -336,13 +342,15 @@ export function SupervisorsClient() {
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
           </button>
 
-          <button
-            onClick={handleOpenCreateModal}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 transition-colors shadow-xs cursor-pointer"
-          >
-            <UserPlus className="w-3.5 h-3.5" />
-            Add Supervisor
-          </button>
+          {canCreate && (
+            <button
+              onClick={handleOpenCreateModal}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 transition-colors shadow-xs cursor-pointer"
+            >
+              <UserPlus className="w-3.5 h-3.5" />
+              Add Supervisor
+            </button>
+          )}
         </div>
       </div>
 
@@ -430,9 +438,11 @@ export function SupervisorsClient() {
                     </td>
                     <td className="py-3 px-4">
                       <button
+                        type="button"
+                        disabled={!canUpdate}
                         onClick={() => handleToggleActive(sup)}
-                        title="Click to toggle status"
-                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium border cursor-pointer transition-colors ${
+                        title={canUpdate ? "Click to toggle status" : undefined}
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium border transition-colors ${canUpdate ? "cursor-pointer" : "cursor-default"} ${
                           sup.isActive
                             ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20 hover:bg-emerald-500/20"
                             : "bg-muted text-muted-foreground border-border hover:bg-muted/80"
@@ -448,20 +458,24 @@ export function SupervisorsClient() {
                     </td>
                     <td className="py-3 px-4 text-right">
                       <div className="flex items-center justify-end gap-1">
-                        <button
-                          onClick={() => handleOpenEditModal(sup)}
-                          title="Edit Supervisor"
-                          className="p-1.5 rounded-lg border bg-background hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
-                        >
-                          <Edit2 className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          onClick={() => handleDelete(sup)}
-                          title="Delete Supervisor"
-                          className="p-1.5 rounded-lg border bg-background hover:bg-rose-50 dark:hover:bg-rose-950/40 text-rose-600 transition-colors cursor-pointer"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                        {canUpdate && (
+                          <button
+                            onClick={() => handleOpenEditModal(sup)}
+                            title="Edit Supervisor"
+                            className="p-1.5 rounded-lg border bg-background hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+                          >
+                            <Edit2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                        {canDelete && (
+                          <button
+                            onClick={() => handleDelete(sup)}
+                            title="Delete Supervisor"
+                            className="p-1.5 rounded-lg border bg-background hover:bg-rose-50 dark:hover:bg-rose-950/40 text-rose-600 transition-colors cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>

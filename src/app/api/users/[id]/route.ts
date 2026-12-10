@@ -23,7 +23,7 @@ export async function GET(
   context: { params: Promise<{ id: string }> }
 ) {
   const auth = await requireApiAuth({
-    module: [Module.USERS, Module.SETTINGS],
+    module: Module.USERS,
     action: "canRead",
   });
   if (!auth.ok) return auth.response;
@@ -47,7 +47,7 @@ export async function PATCH(
   context: { params: Promise<{ id: string }> }
 ) {
   const auth = await requireApiAuth({
-    module: [Module.USERS, Module.SETTINGS],
+    module: Module.USERS,
     action: "canUpdate",
   });
   if (!auth.ok) return auth.response;
@@ -84,7 +84,7 @@ export async function DELETE(
   context: { params: Promise<{ id: string }> }
 ) {
   const auth = await requireApiAuth({
-    module: [Module.USERS, Module.SETTINGS],
+    module: Module.USERS,
     action: "canDelete",
   });
   if (!auth.ok) return auth.response;

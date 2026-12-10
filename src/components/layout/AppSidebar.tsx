@@ -203,7 +203,7 @@ export function AppSidebar({ user, allowedModules }: AppSidebarProps) {
   );
   const visibleSettingsItems = settingsItems.filter((item) =>
     item.url === "/dashboard/settings/users"
-      ? hasSettingsAccess || hasUsersAccess
+      ? hasUsersAccess
       : hasSettingsAccess
   );
 

@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 
 export async function GET(request: NextRequest) {
   const auth = await requireApiAuth({
-    module: [Module.DATA_CENTRE, Module.PRODUCTION],
+    module: [Module.DATA_CENTRE, Module.LOOM, Module.PRODUCTION],
     action: "canRead",
   });
   if (!auth.ok) return auth.response;

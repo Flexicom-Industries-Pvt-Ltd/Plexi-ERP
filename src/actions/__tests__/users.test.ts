@@ -103,7 +103,7 @@ describe('User Actions', () => {
 
       const result = await deleteUser({ id: 'u-2' });
 
-      expect(requirePermission).toHaveBeenCalledWith([Module.SETTINGS, Module.USERS], 'canDelete');
+      expect(requirePermission).toHaveBeenCalledWith(Module.USERS, 'canDelete');
       expect(db.user.delete).toHaveBeenCalledWith({ where: { id: 'u-2' } });
       expect(result.success).toBe(true);
     });

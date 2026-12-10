@@ -43,6 +43,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { toast } from "sonner";
+import { useModulePermissions } from "@/components/providers/PermissionsProvider";
 
 export interface BiometricDeviceSummary {
   id: string;
@@ -94,6 +95,11 @@ export function BiometricTerminalControl({
   devices: BiometricDeviceSummary[];
   onDevicesChanged?: () => void;
 }) {
+  const { canCreate, canUpdate, canDelete } = useModulePermissions([
+    "HR",
+    "SETTINGS",
+    "DATA_CENTRE",
+  ]);
   const [users, setUsers] = useState<TerminalUserRow[]>([]);
   const [commands, setCommands] = useState<BiometricCommandRow[]>([]);
   const [search, setSearch] = useState("");
@@ -560,53 +566,61 @@ export function BiometricTerminalControl({
                     </p>
                   </div>
 
-                  <DropdownMenu>
-                    <DropdownMenuTrigger
-                      render={
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          className="h-7 w-7 text-muted-foreground shrink-0"
-                        >
-                          <MoreHorizontal className="h-4 w-4" />
-                        </Button>
-                      }
-                    />
-                    <DropdownMenuContent align="end" className="w-48 text-xs">
-                      <DropdownMenuGroup>
-                        <DropdownMenuLabel>{d.name}</DropdownMenuLabel>
-                        <DropdownMenuItem
-                          onClick={() => void handleSyncTime(d.serialNumber)}
-                          className="gap-2 cursor-pointer"
-                        >
-                          <Clock className="h-3.5 w-3.5" />
-                          Sync Device Clock
-                        </DropdownMenuItem>
-                        <DropdownMenuItem
-                          onClick={() => openPullLogsFor([d.serialNumber])}
-                          className="gap-2 cursor-pointer"
-                        >
-                          <DownloadCloud className="h-3.5 w-3.5" />
-                          Pull Logs
-                        </DropdownMenuItem>
-                        <DropdownMenuItem
-                          onClick={() => void handleRefreshUserDetails(d.serialNumber)}
-                          className="gap-2 cursor-pointer"
-                        >
-                          <RefreshCw className="h-3.5 w-3.5" />
-                          Fetch Enrolled Users
-                        </DropdownMenuItem>
-                        <DropdownMenuSeparator />
-                        <DropdownMenuItem
-                          onClick={() => void handleDeleteDevice(d)}
-                          className="gap-2 cursor-pointer text-rose-600 focus:text-rose-600"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                          Remove Device
-                        </DropdownMenuItem>
-                      </DropdownMenuGroup>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
+                  {(canUpdate || canDelete) && (
+                    <DropdownMenu>
+                      <DropdownMenuTrigger
+                        render={
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-7 w-7 text-muted-foreground shrink-0"
+                          >
+                            <MoreHorizontal className="h-4 w-4" />
+                          </Button>
+                        }
+                      />
+                      <DropdownMenuContent align="end" className="w-48 text-xs">
+                        <DropdownMenuGroup>
+                          <DropdownMenuLabel>{d.name}</DropdownMenuLabel>
+                          {canUpdate && (
+                            <>
+                              <DropdownMenuItem
+                                onClick={() => void handleSyncTime(d.serialNumber)}
+                                className="gap-2 cursor-pointer"
+                              >
+                                <Clock className="h-3.5 w-3.5" />
+                                Sync Device Clock
+                              </DropdownMenuItem>
+                              <DropdownMenuItem
+                                onClick={() => openPullLogsFor([d.serialNumber])}
+                                className="gap-2 cursor-pointer"
+                              >
+                                <DownloadCloud className="h-3.5 w-3.5" />
+                                Pull Logs
+                              </DropdownMenuItem>
+                              <DropdownMenuItem
+                                onClick={() => void handleRefreshUserDetails(d.serialNumber)}
+                                className="gap-2 cursor-pointer"
+                              >
+                                <RefreshCw className="h-3.5 w-3.5" />
+                                Fetch Enrolled Users
+                              </DropdownMenuItem>
+                            </>
+                          )}
+                          {canUpdate && canDelete && <DropdownMenuSeparator />}
+                          {canDelete && (
+                            <DropdownMenuItem
+                              onClick={() => void handleDeleteDevice(d)}
+                              className="gap-2 cursor-pointer text-rose-600 focus:text-rose-600"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                              Remove Device
+                            </DropdownMenuItem>
+                          )}
+                        </DropdownMenuGroup>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  )}
                 </div>
 
                 <div className="flex items-center justify-between text-[11px] text-muted-foreground pt-1.5 border-t border-border/50">
@@ -665,15 +679,17 @@ export function BiometricTerminalControl({
               ))}
             </select>
 
-            <Button
-              size="sm"
-              onClick={openAddModal}
-              disabled={submitting}
-              className="h-8 gap-1.5 text-xs font-medium"
-            >
-              <UserPlus className="h-3.5 w-3.5" />
-              Enroll User
-            </Button>
+            {canCreate && (
+              <Button
+                size="sm"
+                onClick={openAddModal}
+                disabled={submitting}
+                className="h-8 gap-1.5 text-xs font-medium"
+              >
+                <UserPlus className="h-3.5 w-3.5" />
+                Enroll User
+              </Button>
+            )}
 
             <DropdownMenu>
               <DropdownMenuTrigger
@@ -692,36 +708,40 @@ export function BiometricTerminalControl({
               />
               <DropdownMenuContent align="end" className="w-56 text-xs">
                 <DropdownMenuGroup>
-                  <DropdownMenuLabel>TimeWatch Operations</DropdownMenuLabel>
-                  <DropdownMenuItem
-                    onClick={() => void handleSyncTime()}
-                    className="gap-2 cursor-pointer"
-                  >
-                    <Clock className="h-3.5 w-3.5" />
-                    Sync Clock (Selected/All)
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    onClick={() => openPullLogsFor()}
-                    className="gap-2 cursor-pointer"
-                  >
-                    <DownloadCloud className="h-3.5 w-3.5" />
-                    Pull Historical Logs
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    onClick={() => void handleRefreshUserDetails()}
-                    className="gap-2 cursor-pointer"
-                  >
-                    <RefreshCw className="h-3.5 w-3.5" />
-                    Fetch User Details
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    onClick={() => void handleCheckCommands("False")}
-                    className="gap-2 cursor-pointer"
-                  >
-                    <Terminal className="h-3.5 w-3.5" />
-                    Check Pending HW Commands
-                  </DropdownMenuItem>
-                  <DropdownMenuSeparator />
+                  {canUpdate && (
+                    <>
+                      <DropdownMenuLabel>TimeWatch Operations</DropdownMenuLabel>
+                      <DropdownMenuItem
+                        onClick={() => void handleSyncTime()}
+                        className="gap-2 cursor-pointer"
+                      >
+                        <Clock className="h-3.5 w-3.5" />
+                        Sync Clock (Selected/All)
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        onClick={() => openPullLogsFor()}
+                        className="gap-2 cursor-pointer"
+                      >
+                        <DownloadCloud className="h-3.5 w-3.5" />
+                        Pull Historical Logs
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        onClick={() => void handleRefreshUserDetails()}
+                        className="gap-2 cursor-pointer"
+                      >
+                        <RefreshCw className="h-3.5 w-3.5" />
+                        Fetch User Details
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        onClick={() => void handleCheckCommands("False")}
+                        className="gap-2 cursor-pointer"
+                      >
+                        <Terminal className="h-3.5 w-3.5" />
+                        Check Pending HW Commands
+                      </DropdownMenuItem>
+                      <DropdownMenuSeparator />
+                    </>
+                  )}
                   <DropdownMenuItem
                     onClick={() => setShowDeleted((v) => !v)}
                     className="gap-2 cursor-pointer"
@@ -804,18 +824,20 @@ export function BiometricTerminalControl({
                           <ImageIcon className="h-3.5 w-3.5" />
                         )}
                       </Button>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        disabled={submitting}
-                        onClick={() => openEditModal(u)}
-                        className="h-8 w-8 text-muted-foreground"
-                        title="Edit"
-                      >
-                        <Pencil className="h-3.5 w-3.5" />
-                      </Button>
-                      {!u.isDeleted && (
+                      {canUpdate && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          disabled={submitting}
+                          onClick={() => openEditModal(u)}
+                          className="h-8 w-8 text-muted-foreground"
+                          title="Edit"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </Button>
+                      )}
+                      {canDelete && !u.isDeleted && (
                         <Button
                           type="button"
                           variant="ghost"
@@ -931,18 +953,20 @@ export function BiometricTerminalControl({
                                 <ImageIcon className="h-3.5 w-3.5" />
                               )}
                             </Button>
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon"
-                              onClick={() => openEditModal(u)}
-                              disabled={submitting}
-                              title="Edit Terminal User"
-                              className="h-7 w-7 text-muted-foreground hover:text-foreground"
-                            >
-                              <Pencil className="h-3.5 w-3.5" />
-                            </Button>
-                            {!u.isDeleted && (
+                            {canUpdate && (
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                onClick={() => openEditModal(u)}
+                                disabled={submitting}
+                                title="Edit Terminal User"
+                                className="h-7 w-7 text-muted-foreground hover:text-foreground"
+                              >
+                                <Pencil className="h-3.5 w-3.5" />
+                              </Button>
+                            )}
+                            {canDelete && !u.isDeleted && (
                               <Button
                                 type="button"
                                 variant="ghost"

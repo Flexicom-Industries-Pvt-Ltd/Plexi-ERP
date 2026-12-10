@@ -27,6 +27,7 @@ import { z } from "zod";
 import { RolePermissionSchema } from "@/lib/schemas/roles";
 import { ACTIVE_RBAC_MODULES, RbacModuleDefinition } from "@/lib/rbac-modules";
 import { DeleteConfirmDialog } from "@/components/ui/delete-confirm-dialog";
+import { useModulePermissions } from "@/components/providers/PermissionsProvider";
 
 const MODULE_META_MAP = new Map<string, RbacModuleDefinition>(
   ACTIVE_RBAC_MODULES.map((m) => [m.module, m])
@@ -40,6 +41,8 @@ type Props = {
 };
 
 export function RolesClient({ roles, modules }: Props) {
+  const { canCreate, canUpdate, canDelete } = useModulePermissions("SETTINGS");
+  const showActionsColumn = canUpdate || canDelete;
   const [isPending, setIsPending] = useState(false);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [editingRole, setEditingRole] = useState<any | null>(null);
@@ -57,6 +60,7 @@ export function RolesClient({ roles, modules }: Props) {
   const [permissions, setPermissions] = useState<Record<string, { canRead: boolean; canCreate: boolean; canUpdate: boolean; canDelete: boolean }>>({});
 
   const handleOpenDialog = (role?: any) => {
+    if (role ? !canUpdate : !canCreate) return;
     if (role) {
       setEditingRole(role);
       setName(role.name);
@@ -105,6 +109,7 @@ export function RolesClient({ roles, modules }: Props) {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (editingRole ? !canUpdate : !canCreate) return;
     setIsPending(true);
 
     try {
@@ -156,7 +161,7 @@ export function RolesClient({ roles, modules }: Props) {
   };
 
   const handleConfirmDelete = async () => {
-    if (!deleteTarget) return;
+    if (!deleteTarget || !canDelete) return;
     setIsPending(true);
     try {
       const res = await deleteRole({ id: deleteTarget.id });
@@ -223,14 +228,16 @@ export function RolesClient({ roles, modules }: Props) {
               )}
             </div>
 
-            <Button
-              size="sm"
-              onClick={() => handleOpenDialog()}
-              className="h-9 px-3.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium rounded-lg gap-1.5 shrink-0 cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Add Role</span>
-            </Button>
+            {canCreate && (
+              <Button
+                size="sm"
+                onClick={() => handleOpenDialog()}
+                className="h-9 px-3.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium rounded-lg gap-1.5 shrink-0 cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Add Role</span>
+              </Button>
+            )}
           </div>
         </div>
 
@@ -253,15 +260,17 @@ export function RolesClient({ roles, modules }: Props) {
                 <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 py-2.5">
                   Users
                 </TableHead>
-                <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 text-right pr-5 py-2.5">
-                  Actions
-                </TableHead>
+                {showActionsColumn && (
+                  <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 text-right pr-5 py-2.5">
+                    Actions
+                  </TableHead>
+                )}
               </TableRow>
             </TableHeader>
             <TableBody className="divide-y divide-slate-100">
               {filteredRoles.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={6} className="text-center text-slate-500 py-12 text-xs">
+                  <TableCell colSpan={showActionsColumn ? 6 : 5} className="text-center text-slate-500 py-12 text-xs">
                     No roles found.
                   </TableCell>
                 </TableRow>
@@ -345,33 +354,39 @@ export function RolesClient({ roles, modules }: Props) {
                         {role._count?.users || 0}
                       </span>
                     </TableCell>
-                    <TableCell className="text-right pr-5 py-3">
-                      <div className="inline-flex items-center justify-end gap-1">
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          className="h-8 w-8 p-0 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-md cursor-pointer"
-                          onClick={() => handleOpenDialog(role)}
-                          title="Edit role permissions"
-                        >
-                          <Edit2 className="w-3.5 h-3.5" />
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          className="h-8 w-8 p-0 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-md disabled:opacity-30 cursor-pointer"
-                          onClick={() => setDeleteTarget({ id: role.id, name: role.name })}
-                          disabled={isPending || role._count?.users > 0}
-                          title={
-                            role._count?.users > 0
-                              ? "Cannot delete role with assigned users"
-                              : "Delete role"
-                          }
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </Button>
-                      </div>
-                    </TableCell>
+                    {showActionsColumn && (
+                      <TableCell className="text-right pr-5 py-3">
+                        <div className="inline-flex items-center justify-end gap-1">
+                          {canUpdate && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="h-8 w-8 p-0 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-md cursor-pointer"
+                              onClick={() => handleOpenDialog(role)}
+                              title="Edit role permissions"
+                            >
+                              <Edit2 className="w-3.5 h-3.5" />
+                            </Button>
+                          )}
+                          {canDelete && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="h-8 w-8 p-0 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-md disabled:opacity-30 cursor-pointer"
+                              onClick={() => setDeleteTarget({ id: role.id, name: role.name })}
+                              disabled={isPending || role._count?.users > 0}
+                              title={
+                                role._count?.users > 0
+                                  ? "Cannot delete role with assigned users"
+                                  : "Delete role"
+                              }
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </Button>
+                          )}
+                        </div>
+                      </TableCell>
+                    )}
                   </TableRow>
                 );
               })}
@@ -390,6 +405,10 @@ export function RolesClient({ roles, modules }: Props) {
           </DialogHeader>
 
           <form onSubmit={handleSubmit} className="flex flex-col flex-1 overflow-hidden space-y-4">
+            <fieldset
+              disabled={editingRole ? !canUpdate : !canCreate}
+              className="flex flex-col flex-1 overflow-hidden space-y-4 border-0 p-0 m-0 min-w-0"
+            >
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label htmlFor="name">Role Name</Label>
@@ -566,10 +585,13 @@ export function RolesClient({ roles, modules }: Props) {
               <Button type="button" variant="outline" onClick={() => setIsDialogOpen(false)} className="h-9 text-xs">
                 Cancel
               </Button>
-              <Button type="submit" disabled={isPending} className="h-9 bg-slate-900 hover:bg-slate-800 text-white text-xs">
-                {isPending ? "Saving..." : editingRole ? "Save Changes" : "Create Role"}
-              </Button>
+              {(editingRole ? canUpdate : canCreate) && (
+                <Button type="submit" disabled={isPending} className="h-9 bg-slate-900 hover:bg-slate-800 text-white text-xs">
+                  {isPending ? "Saving..." : editingRole ? "Save Changes" : "Create Role"}
+                </Button>
+              )}
             </DialogFooter>
+            </fieldset>
           </form>
         </DialogContent>
       </Dialog>

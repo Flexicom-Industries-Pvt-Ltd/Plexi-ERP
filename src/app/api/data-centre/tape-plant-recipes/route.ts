@@ -20,7 +20,7 @@ function toNullableNumber(val: unknown): number | null {
 
 export async function GET(request: NextRequest) {
   const auth = await requireApiAuth({
-    module: [Module.DATA_CENTRE, Module.PRODUCTION],
+    module: [Module.DATA_CENTRE, Module.TAPE_PLANT, Module.PRODUCTION],
     action: "canRead",
   });
   if (!auth.ok) return auth.response;

@@ -25,8 +25,15 @@ import {
 } from "@/components/ui/dialog";
 import { toast } from "sonner";
 import { LaminationRawMaterialItem } from "@/lib/lamination/lamination-raw-material-types";
+import { useModulePermissions } from "@/components/providers/PermissionsProvider";
 
 export function LaminationRawMaterialsClient() {
+  const { canCreate, canUpdate, canDelete } = useModulePermissions([
+    "DATA_CENTRE",
+    "LAMINATION",
+    "PRODUCTION",
+    "SETTINGS",
+  ]);
   const [items, setItems] = useState<LaminationRawMaterialItem[]>([]);
   const [totalPercentage, setTotalPercentage] = useState<number>(0);
   const [search, setSearch] = useState("");
@@ -255,14 +262,16 @@ export function LaminationRawMaterialsClient() {
           />
         </div>
 
-        <Button
-          onClick={openAddModal}
-          size="sm"
-          className="h-9 px-3 text-xs bg-sky-600 hover:bg-sky-700 text-white font-medium"
-        >
-          <Plus className="h-3.5 w-3.5 mr-1" />
-          Add Raw Material
-        </Button>
+        {canCreate && (
+          <Button
+            onClick={openAddModal}
+            size="sm"
+            className="h-9 px-3 text-xs bg-sky-600 hover:bg-sky-700 text-white font-medium"
+          >
+            <Plus className="h-3.5 w-3.5 mr-1" />
+            Add Raw Material
+          </Button>
+        )}
       </div>
 
       {/* Raw Materials Master Table */}
@@ -328,22 +337,26 @@ export function LaminationRawMaterialsClient() {
                     </td>
                     <td className="py-2.5 px-3 text-right">
                       <div className="flex items-center justify-end gap-1">
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          onClick={() => openEditModal(item)}
-                          className="h-7 w-7 text-slate-600 hover:text-sky-600"
-                        >
-                          <Edit2 className="h-3.5 w-3.5" />
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          onClick={() => handleDelete(item.id, item.name)}
-                          className="h-7 w-7 text-slate-600 hover:text-rose-600"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </Button>
+                        {canUpdate && (
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            onClick={() => openEditModal(item)}
+                            className="h-7 w-7 text-slate-600 hover:text-sky-600"
+                          >
+                            <Edit2 className="h-3.5 w-3.5" />
+                          </Button>
+                        )}
+                        {canDelete && (
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            onClick={() => handleDelete(item.id, item.name)}
+                            className="h-7 w-7 text-slate-600 hover:text-rose-600"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </Button>
+                        )}
                       </div>
                     </td>
                   </tr>

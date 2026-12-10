@@ -37,6 +37,7 @@ import { exportWastageCollectionExcel } from "@/lib/recycling/rp-export";
 import { useProductionRealtime } from "@/hooks/useProductionRealtime";
 import { RealtimeSyncBadge } from "@/components/production/RealtimeSyncBadge";
 import { NumericCellInput } from "./NumericCellInput";
+import { useModulePermissions } from "@/components/providers/PermissionsProvider";
 
 const RpPrintPreviewModal = dynamic(
   () => import("./RpPrintPreviewModal").then((m) => m.RpPrintPreviewModal),
@@ -44,6 +45,8 @@ const RpPrintPreviewModal = dynamic(
 );
 
 export function WastageCollectionSheet() {
+  const { canWrite, canDelete } = useModulePermissions(["RECYCLING_PLANT", "PRODUCTION"]);
+  const isReadOnly = !canWrite;
   const searchParams = useSearchParams();
   const initialDate = searchParams.get("date") || format(new Date(), "yyyy-MM-dd");
 
@@ -165,7 +168,7 @@ export function WastageCollectionSheet() {
 
   // Debounced auto-save (1500ms)
   useEffect(() => {
-    if (!isInitialLoadedRef.current || migrationPending || isLoading) return;
+    if (isReadOnly || !isInitialLoadedRef.current || migrationPending || isLoading) return;
 
     const calculated = recalculateWastageReport(report, report.shiftNames);
     const payloadStr = JSON.stringify(calculated);
@@ -199,7 +202,7 @@ export function WastageCollectionSheet() {
     return () => {
       if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
     };
-  }, [report, migrationPending, isLoading, selectedDate, realtime]);
+  }, [report, migrationPending, isLoading, selectedDate, realtime, isReadOnly]);
 
   const markEdited = () => {
     lastUserEditTimeRef.current = Date.now();
@@ -415,6 +418,7 @@ export function WastageCollectionSheet() {
       ? "SUBMITTED"
       : "DRAFT"
   ) => {
+    if (isReadOnly) return;
     if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
     setIsSaving(true);
     try {
@@ -526,19 +530,21 @@ export function WastageCollectionSheet() {
             <span className="sm:hidden">Print</span>
           </Button>
 
-          <Button
-            size="sm"
-            disabled={isSaving || isLoading}
-            onClick={() => handleSave("SUBMITTED")}
-            className="h-9 text-xs bg-sky-600 hover:bg-sky-700 text-white shadow-xs touch-manipulation"
-          >
-            {isSaving ? (
-              <Loader2 className="h-4 w-4 mr-1.5 animate-spin" />
-            ) : (
-              <CheckCircle2 className="h-4 w-4 mr-1.5" />
-            )}
-            Submit Report
-          </Button>
+          {!isReadOnly && (
+            <Button
+              size="sm"
+              disabled={isSaving || isLoading}
+              onClick={() => handleSave("SUBMITTED")}
+              className="h-9 text-xs bg-sky-600 hover:bg-sky-700 text-white shadow-xs touch-manipulation"
+            >
+              {isSaving ? (
+                <Loader2 className="h-4 w-4 mr-1.5 animate-spin" />
+              ) : (
+                <CheckCircle2 className="h-4 w-4 mr-1.5" />
+              )}
+              Submit Report
+            </Button>
+          )}
         </div>
       </div>
 
@@ -597,6 +603,7 @@ export function WastageCollectionSheet() {
             <Input
               type="number"
               min={1}
+              disabled={isReadOnly}
               value={report.serialNo}
               onChange={(e) => {
                 markEdited();
@@ -605,7 +612,7 @@ export function WastageCollectionSheet() {
                   serialNo: Math.max(1, parseInt(e.target.value, 10) || 1),
                 }));
               }}
-              className="h-9 text-xs font-mono font-bold text-rose-600"
+              className="h-9 text-xs font-mono font-bold text-rose-600 disabled:opacity-60"
             />
           </div>
 
@@ -615,6 +622,7 @@ export function WastageCollectionSheet() {
               Operator
             </label>
             <UniversalPersonnelInput
+              disabled={isReadOnly}
               value={report.operatorName}
               onChange={(name, item) => {
                 markEdited();
@@ -696,6 +704,7 @@ export function WastageCollectionSheet() {
             </div>
           </div>
 
+          <fieldset disabled={isReadOnly} className="border-0 p-0 m-0 min-w-0 block">
           <div
             className={cn(
               "grid grid-cols-1 xl:grid-cols-12 gap-4 items-start p-3 sm:p-4",
@@ -744,7 +753,7 @@ export function WastageCollectionSheet() {
                           <td className="py-1 px-2.5 font-medium text-slate-700 whitespace-nowrap">
                             <div className="flex items-center justify-between gap-1">
                               <span>{row.label}</span>
-                              {row.isCustom && (
+                              {row.isCustom && !isReadOnly && canDelete && (
                                 <button
                                   type="button"
                                   onClick={() => handleRemoveCustomRow(sec.key, row.id)}
@@ -843,19 +852,21 @@ export function WastageCollectionSheet() {
                   </table>
                 </div>
 
-                <div className="px-2.5 py-1.5 border-t border-slate-100 bg-white">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAddingToSection(sec.key);
-                      setNewRowLabel("");
-                    }}
-                    className="inline-flex items-center gap-1 text-[11px] font-medium text-sky-600 hover:text-sky-800 transition-colors cursor-pointer touch-manipulation"
-                  >
-                    <Plus className="h-3 w-3" />
-                    <span>Add Sub-Row</span>
-                  </button>
-                </div>
+                {!isReadOnly && (
+                  <div className="px-2.5 py-1.5 border-t border-slate-100 bg-white">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAddingToSection(sec.key);
+                        setNewRowLabel("");
+                      }}
+                      className="inline-flex items-center gap-1 text-[11px] font-medium text-sky-600 hover:text-sky-800 transition-colors cursor-pointer touch-manipulation"
+                    >
+                      <Plus className="h-3 w-3" />
+                      <span>Add Sub-Row</span>
+                    </button>
+                  </div>
+                )}
               </div>
             ))}
           </div>
@@ -1085,6 +1096,7 @@ export function WastageCollectionSheet() {
             </div>
           </div>
           </div>
+          </fieldset>
         </div>
       )}
 

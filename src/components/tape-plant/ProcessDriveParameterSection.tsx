@@ -28,6 +28,7 @@ import { useProductionRealtime } from "@/hooks/useProductionRealtime";
 import { RealtimeSyncBadge } from "@/components/production/RealtimeSyncBadge";
 import { AutoSaveStatusPill } from "@/components/production/AutoSaveStatusPill";
 import { getClientSession } from "@/lib/client-session";
+import { useModulePermissions } from "@/components/providers/PermissionsProvider";
 import {
   generateShiftTimeSlots,
   isTimeSlotLocked,
@@ -354,6 +355,8 @@ export function ProcessDriveParameterSection({
   shiftId,
   shiftName,
 }: ProcessDriveParameterSectionProps) {
+  const { canWrite, canDelete } = useModulePermissions(["TAPE_PLANT", "PRODUCTION"]);
+  const isReadOnly = !canWrite;
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [autoSaving, setAutoSaving] = useState(false);
@@ -393,7 +396,7 @@ export function ProcessDriveParameterSection({
   const [canUploadPhoto, setCanUploadPhoto] = useState<boolean>(true);
   const [canCapturePhoto, setCanCapturePhoto] = useState<boolean>(true);
   const [canUnlockTimeSlots, setCanUnlockTimeSlots] = useState<boolean>(false);
-  const canUnlock = Boolean(canUnlockTimeSlots);
+  const canUnlock = Boolean(canUnlockTimeSlots) && !isReadOnly;
 
   // Set of unlocked time slots (persisted global overrides)
   const [unlockedSlots, setUnlockedSlots] = useState<Set<string>>(new Set());
@@ -578,7 +581,7 @@ export function ProcessDriveParameterSection({
 
   // Debounced Auto-Save (only fires when local user made changes; avoids echo loops)
   useEffect(() => {
-    if (!isInitialLoadedRef.current || !date || !shiftId) return;
+    if (isReadOnly || !isInitialLoadedRef.current || !date || !shiftId) return;
     if (!hasUnsavedLocalEditsRef.current) return;
 
     const hasData = records.some((r) => r.time && r.time.trim() !== "");
@@ -624,9 +627,10 @@ export function ProcessDriveParameterSection({
     }, 1000);
 
     return () => clearTimeout(timer);
-  }, [records, operatorName, operatorId, date, shiftId, realtime]);
+  }, [records, operatorName, operatorId, date, shiftId, realtime, isReadOnly]);
 
   const handleSave = async () => {
+    if (isReadOnly) return;
     setSaving(true);
     try {
       const deletedTimes = Array.from(deletedTimesRef.current);
@@ -705,6 +709,7 @@ export function ProcessDriveParameterSection({
   }, [realtime]);
 
   const handleDeleteReading = useCallback((idx: number) => {
+    if (isReadOnly || !canDelete) return;
     realtime.markLocalEdit();
     hasUnsavedLocalEditsRef.current = true;
     lastUserEditTimeRef.current = Date.now();
@@ -723,9 +728,10 @@ export function ProcessDriveParameterSection({
       });
       return next;
     });
-  }, [realtime]);
+  }, [realtime, isReadOnly, canDelete]);
 
   const handleAddReading = useCallback(() => {
+    if (isReadOnly) return;
     realtime.markLocalEdit();
     hasUnsavedLocalEditsRef.current = true;
     lastUserEditTimeRef.current = Date.now();
@@ -848,6 +854,7 @@ export function ProcessDriveParameterSection({
 
   // Update photo for active row with immediate database persistence and cross-device sync
   const handleUpdateRowPhoto = async (idx: number, photoUrl: string | null | undefined) => {
+    if (isReadOnly) return;
     const cleanPhoto = photoUrl?.trim() || null;
     const updated = [...records];
     updated[idx] = { ...updated[idx], photoUrl: cleanPhoto || undefined };
@@ -1176,6 +1183,7 @@ export function ProcessDriveParameterSection({
           <div className="flex items-center justify-end gap-2 whitespace-nowrap shrink-0">
             <div className="min-w-[200px]">
               <OperatorSelect
+                disabled={isReadOnly}
                 value={operatorName}
                 operatorId={operatorId}
                 onChange={(name, id) => {
@@ -1199,15 +1207,17 @@ export function ProcessDriveParameterSection({
               <span>Print</span>
             </button>
 
-            <button
-              type="button"
-              disabled={saving}
-              onClick={handleSave}
-              className="inline-flex items-center gap-1.5 px-4 py-2 bg-primary hover:bg-primary/90 text-white text-xs font-semibold rounded-lg shadow-xs transition-all active:scale-95 disabled:opacity-50 h-8 cursor-pointer"
-            >
-              {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
-              Save Log
-            </button>
+            {!isReadOnly && (
+              <button
+                type="button"
+                disabled={saving}
+                onClick={handleSave}
+                className="inline-flex items-center gap-1.5 px-4 py-2 bg-primary hover:bg-primary/90 text-white text-xs font-semibold rounded-lg shadow-xs transition-all active:scale-95 disabled:opacity-50 h-8 cursor-pointer"
+              >
+                {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+                Save Log
+              </button>
+            )}
           </div>
         </div>
 
@@ -1216,6 +1226,7 @@ export function ProcessDriveParameterSection({
           {/* Row 1: Operator Selector */}
           <div className="w-full">
             <OperatorSelect
+              disabled={isReadOnly}
               value={operatorName}
               operatorId={operatorId}
               onChange={(name, id) => {
@@ -1258,15 +1269,17 @@ export function ProcessDriveParameterSection({
                 <span>Print</span>
               </button>
 
-              <button
-                type="button"
-                disabled={saving}
-                onClick={handleSave}
-                className="inline-flex items-center gap-1 px-3.5 py-1.5 bg-primary hover:bg-primary/90 text-white text-xs font-semibold rounded-lg shadow-xs transition-all active:scale-95 disabled:opacity-50 cursor-pointer"
-              >
-                {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
-                <span>Save</span>
-              </button>
+              {!isReadOnly && (
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={handleSave}
+                  className="inline-flex items-center gap-1 px-3.5 py-1.5 bg-primary hover:bg-primary/90 text-white text-xs font-semibold rounded-lg shadow-xs transition-all active:scale-95 disabled:opacity-50 cursor-pointer"
+                >
+                  {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+                  <span>Save</span>
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -1379,6 +1392,7 @@ export function ProcessDriveParameterSection({
 
               {/* Card Body */}
               {isExpanded && (
+                <fieldset disabled={isReadOnly} className="border-0 p-0 m-0 min-w-0 block">
                 <div className="p-3.5 space-y-3.5 bg-white">
                   {/* Slot Controls (Time Edit, Evidence Photo, Lock/Unlock, Delete) */}
                   <div className="flex items-center justify-between gap-2 p-2 rounded-lg bg-slate-50 border border-slate-200 flex-wrap">
@@ -1456,15 +1470,17 @@ export function ProcessDriveParameterSection({
                     )}
 
                     {/* Delete Reading */}
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteReading(idx)}
-                      disabled={isLocked}
-                      className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded transition-colors disabled:opacity-40 disabled:cursor-not-allowed ml-auto"
-                      title="Delete Reading Slot"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
+                    {!isReadOnly && canDelete && (
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteReading(idx)}
+                        disabled={isLocked}
+                        className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded transition-colors disabled:opacity-40 disabled:cursor-not-allowed ml-auto"
+                        title="Delete Reading Slot"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
                   </div>
 
                   {/* Auto-lock notice banner */}
@@ -1657,25 +1673,30 @@ export function ProcessDriveParameterSection({
                     </div>
                   </div>
                 </div>
+                </fieldset>
               )}
             </div>
           );
         })}
 
         {/* Mobile Add Reading Slot Button */}
-        <button
-          type="button"
-          onClick={handleAddReading}
-          className="flex items-center justify-center gap-2 p-3.5 bg-white hover:bg-slate-50 border-2 border-dashed border-indigo-300 text-indigo-700 rounded-xl text-xs font-bold transition-all active:scale-[0.99] cursor-pointer shadow-xs"
-        >
-          <Plus className="h-4 w-4 text-indigo-600" />
-          <span>+ Add Reading Slot</span>
-        </button>
+        {!isReadOnly && (
+          <button
+            type="button"
+            onClick={handleAddReading}
+            className="flex items-center justify-center gap-2 p-3.5 bg-white hover:bg-slate-50 border-2 border-dashed border-indigo-300 text-indigo-700 rounded-xl text-xs font-bold transition-all active:scale-[0.99] cursor-pointer shadow-xs"
+          >
+            <Plus className="h-4 w-4 text-indigo-600" />
+            <span>+ Add Reading Slot</span>
+          </button>
+        )}
       </div>
 
       {/* ── Desktop Spreadsheet Table with Lock and Evidence integration (md+) ── */}
       <div className="hidden md:block">
         <SpreadsheetTable<DriveParameterReading>
+          readOnly={isReadOnly}
+          allowClearRow={!isReadOnly}
           title="Extruder Line & Process Drive Parameter Spreadsheet"
           columns={driveColumns}
           data={records}
@@ -1694,11 +1715,11 @@ export function ProcessDriveParameterSection({
           onCellBlur={() => {
             activeFocusedCellRef.current = null;
           }}
-          allowAddRow={true}
+          allowAddRow={!isReadOnly}
           onAddRow={handleAddReading}
-          allowDeleteRow={true}
+          allowDeleteRow={!isReadOnly && canDelete}
           onDeleteRow={handleDeleteReading}
-          allowCopyRow={true}
+          allowCopyRow={!isReadOnly}
           onCopyPrevious={handleCopyPrevious}
           isRowDisabled={isRowLocked}
           renderRowBadge={(row, idx) => {
@@ -1802,7 +1823,7 @@ export function ProcessDriveParameterSection({
           currentPhotoUrl={activePhotoRecord.photoUrl}
           allowUpload={canUploadPhoto}
           allowCapture={canCapturePhoto}
-          disabled={isRowLocked(activePhotoRecord, photoModalRowIdx)}
+          disabled={isReadOnly || isRowLocked(activePhotoRecord, photoModalRowIdx)}
           onSavePhoto={(url) => {
             handleUpdateRowPhoto(photoModalRowIdx, url);
             setPhotoModalRowIdx(null);

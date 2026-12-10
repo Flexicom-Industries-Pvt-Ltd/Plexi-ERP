@@ -369,13 +369,15 @@ export function InventoryItemsClient({
                 <th className="px-4 py-3 font-medium text-right">Available</th>
                 <th className="px-4 py-3 font-medium text-right">Consumed</th>
                 <th className="px-4 py-3 font-medium">Location</th>
-                <th className="px-4 py-3 font-medium text-right">Actions</th>
+                {(canUpdate || canDelete) && (
+                  <th className="px-4 py-3 font-medium text-right">Actions</th>
+                )}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {loading ? (
                 <tr>
-                  <td colSpan={6} className="px-4 py-12 text-center text-slate-500">
+                  <td colSpan={canUpdate || canDelete ? 6 : 5} className="px-4 py-12 text-center text-slate-500">
                     <div className="animate-pulse flex flex-col items-center">
                       <Package className="h-8 w-8 text-slate-300 mb-2" />
                       <p>Loading items...</p>
@@ -384,7 +386,7 @@ export function InventoryItemsClient({
                 </tr>
               ) : items.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-4 py-12 text-center text-slate-500">
+                  <td colSpan={canUpdate || canDelete ? 6 : 5} className="px-4 py-12 text-center text-slate-500">
                     No inventory items found.
                   </td>
                 </tr>
@@ -421,37 +423,39 @@ export function InventoryItemsClient({
                       <td className="px-4 py-3 text-slate-600">
                         {item.location?.name || "—"}
                       </td>
-                      <td className="px-4 py-3">
-                        <div className="flex items-center justify-end gap-2">
-                          {canUpdate && (
-                            <button
-                              onClick={() => handleOpenModal("ADJUST", item)}
-                              className="p-1.5 text-slate-400 hover:text-amber-600 rounded-md hover:bg-amber-50 transition-colors"
-                              title="Manual Adjust Stock"
-                            >
-                              <Activity className="h-4 w-4" />
-                            </button>
-                          )}
-                          {canUpdate && (
-                            <button
-                              onClick={() => handleOpenModal("EDIT", item)}
-                              className="p-1.5 text-slate-400 hover:text-primary rounded-md hover:bg-primary/10 transition-colors"
-                              title="Edit"
-                            >
-                              <Edit2 className="h-4 w-4" />
-                            </button>
-                          )}
-                          {canDelete && (
-                            <button
-                              onClick={() => handleOpenDelete({ id: item.id, name: item.name })}
-                              className="p-1.5 text-slate-400 hover:text-red-600 rounded-md hover:bg-red-50 transition-colors"
-                              title="Delete"
-                            >
-                              <Trash2 className="h-4 w-4" />
-                            </button>
-                          )}
-                        </div>
-                      </td>
+                      {(canUpdate || canDelete) && (
+                        <td className="px-4 py-3">
+                          <div className="flex items-center justify-end gap-2">
+                            {canUpdate && (
+                              <button
+                                onClick={() => handleOpenModal("ADJUST", item)}
+                                className="p-1.5 text-slate-400 hover:text-amber-600 rounded-md hover:bg-amber-50 transition-colors"
+                                title="Manual Adjust Stock"
+                              >
+                                <Activity className="h-4 w-4" />
+                              </button>
+                            )}
+                            {canUpdate && (
+                              <button
+                                onClick={() => handleOpenModal("EDIT", item)}
+                                className="p-1.5 text-slate-400 hover:text-primary rounded-md hover:bg-primary/10 transition-colors"
+                                title="Edit"
+                              >
+                                <Edit2 className="h-4 w-4" />
+                              </button>
+                            )}
+                            {canDelete && (
+                              <button
+                                onClick={() => handleOpenDelete({ id: item.id, name: item.name })}
+                                className="p-1.5 text-slate-400 hover:text-red-600 rounded-md hover:bg-red-50 transition-colors"
+                                title="Delete"
+                              >
+                                <Trash2 className="h-4 w-4" />
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      )}
                     </tr>
                   );
                 })
