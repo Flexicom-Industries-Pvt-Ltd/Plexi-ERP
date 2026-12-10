@@ -2,6 +2,7 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import {
+  AlertTriangle,
   CheckCircle2,
   Loader2,
   Maximize2,
@@ -14,6 +15,7 @@ import {
   X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { extractApiError, unwrapApiData } from "@/lib/api-client-utils";
 
 interface ItSupportModalProps {
   open: boolean;
@@ -77,15 +79,19 @@ export function ItSupportModal({
     if (defaultEmail && !reporterEmail) setReporterEmail(defaultEmail);
     if (defaultName && defaultEmail) setEditingSender(false);
 
-    if (!meta) {
-      fetch("/api/public/auth-support")
-        .then((r) => r.json())
-        .then((json) => {
-          if (json?.success && json.data) setMeta(json.data);
-        })
-        .catch(() => {});
-    }
-  }, [open, defaultName, defaultEmail, reporterName, reporterEmail, meta]);
+    let active = true;
+    fetch("/api/public/auth-support", { cache: "no-store" })
+      .then(async (r) => ({ ok: r.ok, json: await r.json() }))
+      .then(({ ok, json }) => {
+        if (!active || !ok) return;
+        const d = unwrapApiData<SupportMeta>(json);
+        if (d) setMeta(d);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [open, defaultName, defaultEmail, reporterName, reporterEmail]);
 
   useEffect(() => {
     if (!open) return;
@@ -188,11 +194,18 @@ export function ItSupportModal({
         body: fd,
       });
       const json = await res.json().catch(() => null);
-      if (!res.ok || json?.success === false) {
-        throw new Error(json?.error?.message || "Failed to send message.");
+      if (!res.ok) {
+        throw new Error(extractApiError(json, "Failed to send support ticket."));
       }
 
-      setResult(json.data as TicketConfirmation);
+      const d = unwrapApiData<TicketConfirmation>(json);
+      if (!d || !d.deliveredByEmail) {
+        throw new Error(
+          "Email was not dispatched because SMTP or IT Support recipient is unconfigured."
+        );
+      }
+
+      setResult(d);
       setSubject("");
       setMessage("");
       attachFile(null);
@@ -205,7 +218,13 @@ export function ItSupportModal({
 
   if (!open) return null;
 
-  const recipientLabel = meta?.supportEmail || "IT Support Team";
+  const recipientLabel = meta?.supportEmail || "Unconfigured (Admin Setup Required)";
+  const configWarning =
+    meta && !meta.smtpEnabled
+      ? "Mail delivery is not configured yet. Ask your System Admin to enable SMTP under Organization Settings → Email & SMTP."
+      : meta && !meta.supportEmail
+        ? "IT Support recipient email is not configured yet. Ask your System Admin to set it under Organization Settings → IT Support Desk."
+        : null;
 
   // Expanded overlay when maximized
   const containerClass = minimized
@@ -402,6 +421,13 @@ export function ItSupportModal({
                   />
                 </div>
               </div>
+
+              {configWarning && (
+                <div className="mx-4 mt-2.5 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-800 leading-relaxed">
+                  <AlertTriangle className="h-3.5 w-3.5 text-amber-600 shrink-0 mt-0.5" />
+                  <span>{configWarning}</span>
+                </div>
+              )}
 
               {/* Clean Spacious Writing Area */}
               <div className="flex-1 flex flex-col px-4 pt-3 pb-2 min-h-0">

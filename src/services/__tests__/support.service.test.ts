@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { detectSafeImageType, SupportService } from "../support.service";
 import { MailService } from "../mail.service";
+import { ApiError } from "@/lib/exceptions";
 import { logEvent } from "@/lib/logging";
 
 vi.mock("@/lib/logging", () => ({
@@ -38,7 +39,7 @@ describe("SupportService.submitTicket", () => {
   it("sends email via system SMTP with Reply-To set to reporting user and attaches screenshot", async () => {
     vi.spyOn(MailService, "getRuntimeConfig").mockResolvedValue({
       enabled: true,
-      host: "smtp.hostinger.com",
+      host: "smtp.zoho.in",
       port: 465,
       secure: true,
       user: "noreply@flexicom.com",
@@ -93,7 +94,7 @@ describe("SupportService.submitTicket", () => {
     );
   });
 
-  it("logs audit entry gracefully when SMTP is disabled", async () => {
+  it("throws 422 SMTP_NOT_CONFIGURED business error when SMTP is not configured", async () => {
     vi.spyOn(MailService, "getRuntimeConfig").mockResolvedValue({
       enabled: false,
       host: "",
@@ -107,22 +108,88 @@ describe("SupportService.submitTicket", () => {
       supportPhone: "+91 9800000000",
     });
 
-    const sendSpy = vi.spyOn(MailService, "sendMail");
-
-    const res = await SupportService.submitTicket({
-      reporterName: "Guard",
-      reporterEmail: "guard@flexicom.com",
-      subject: "Cannot login",
-      message: "Password reset needed on gate desktop.",
+    await expect(
+      SupportService.submitTicket({
+        reporterName: "Guard",
+        reporterEmail: "guard@flexicom.com",
+        subject: "Cannot login",
+        message: "Password reset needed on gate desktop.",
+      })
+    ).rejects.toMatchObject({
+      statusCode: 422,
+      code: "SMTP_NOT_CONFIGURED",
     });
 
-    expect(res.deliveredByEmail).toBe(false);
-    expect(res.supportPhone).toBe("+91 9800000000");
-    expect(sendSpy).not.toHaveBeenCalled();
     expect(logEvent).toHaveBeenCalledWith(
       expect.objectContaining({
         module: "SUPPORT",
-        action: "IT_SUPPORT_TICKET_LOGGED_ONLY",
+        action: "IT_SUPPORT_TICKET_REJECTED_NO_SMTP",
+      })
+    );
+  });
+
+  it("throws 422 SUPPORT_EMAIL_NOT_CONFIGURED business error when IT Support recipient is blank", async () => {
+    vi.spyOn(MailService, "getRuntimeConfig").mockResolvedValue({
+      enabled: true,
+      host: "smtp.zoho.in",
+      port: 465,
+      secure: true,
+      user: "noreply@flexicom.com",
+      pass: "secret",
+      fromName: "Flexicom ERP",
+      fromEmail: "noreply@flexicom.com",
+      supportEmail: "",
+      supportPhone: "",
+    });
+
+    await expect(
+      SupportService.submitTicket({
+        reporterName: "Guard",
+        reporterEmail: "guard@flexicom.com",
+        subject: "Cannot login",
+        message: "Password reset needed on gate desktop.",
+      })
+    ).rejects.toMatchObject({
+      statusCode: 422,
+      code: "SUPPORT_EMAIL_NOT_CONFIGURED",
+    });
+  });
+
+  it("propagates 502 SMTP_DELIVERY_FAILED when transport rejects email", async () => {
+    vi.spyOn(MailService, "getRuntimeConfig").mockResolvedValue({
+      enabled: true,
+      host: "smtp.zoho.in",
+      port: 465,
+      secure: true,
+      user: "noreply@flexicom.com",
+      pass: "bad-pass",
+      fromName: "Flexicom ERP",
+      fromEmail: "noreply@flexicom.com",
+      supportEmail: "it@flexicom.com",
+      supportPhone: "",
+    });
+
+    vi.spyOn(MailService, "sendMail").mockRejectedValue(
+      new ApiError("SMTP authentication failed.", 502, "SMTP_DELIVERY_FAILED")
+    );
+
+    await expect(
+      SupportService.submitTicket({
+        reporterName: "Guard",
+        reporterEmail: "guard@flexicom.com",
+        subject: "Cannot login",
+        message: "Password reset needed on gate desktop.",
+      })
+    ).rejects.toMatchObject({
+      statusCode: 502,
+      code: "SMTP_DELIVERY_FAILED",
+    });
+
+    expect(logEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        module: "SUPPORT",
+        severity: "ERROR",
+        action: "IT_SUPPORT_TICKET_DELIVERY_FAILED",
       })
     );
   });

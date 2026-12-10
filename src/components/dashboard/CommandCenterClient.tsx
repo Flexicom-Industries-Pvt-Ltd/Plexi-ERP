@@ -21,6 +21,7 @@ import {
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { DocumentQrScannerModal } from "@/components/document-control/DocumentQrScannerModal";
+import { unwrapApiData } from "@/lib/api-client-utils";
 import type { ParsedScannedQr } from "@/lib/document-control/qr-helper";
 import type {
   DashboardAlertItem,
@@ -83,8 +84,9 @@ export function CommandCenterClient({
         });
         if (!res.ok) return;
         const json = await res.json();
-        if (json?.success && json.data) {
-          setData(json.data as DashboardOverview);
+        const nextData = unwrapApiData<DashboardOverview>(json);
+        if (nextData?.dateKey) {
+          setData(nextData);
         }
       } catch {
         // Silently preserve last known snapshot on transient network blips

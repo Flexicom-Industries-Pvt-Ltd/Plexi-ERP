@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { z } from "zod";
 import { apiError, apiSuccess } from "@/lib/api-response";
+import { ApiError } from "@/lib/exceptions";
 import { rateLimit } from "@/lib/rate-limit";
 import { PasswordResetService } from "@/services/password-reset.service";
 
@@ -69,6 +70,9 @@ export async function POST(request: NextRequest) {
 
     return apiSuccess(result);
   } catch (error) {
+    if (error instanceof ApiError) {
+      return apiError(error.message, error.statusCode, { code: error.code });
+    }
     console.error("[ForgotPassword API] Failed:", error);
     return apiError("Unable to process password reset right now.", 500);
   }
