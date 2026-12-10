@@ -15,6 +15,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
+import { extractApiError, unwrapApiData } from "@/lib/api-client-utils";
 
 function ResetPasswordInner() {
   const router = useRouter();
@@ -39,13 +40,15 @@ function ResetPasswordInner() {
     }
 
     let active = true;
-    fetch(`/api/auth/reset-password?token=${encodeURIComponent(token)}`)
-      .then((r) => r.json())
-      .then((json) => {
-        if (!active) return;
-        const valid = Boolean(json?.success && json.data?.valid);
-        setTokenValid(valid);
-        setMaskedEmail(json?.data?.maskedEmail || "");
+    fetch(`/api/auth/reset-password?token=${encodeURIComponent(token)}`, {
+      cache: "no-store",
+    })
+      .then(async (r) => ({ ok: r.ok, json: await r.json() }))
+      .then(({ ok, json }) => {
+        if (!active || !ok) return;
+        const d = unwrapApiData<{ valid?: boolean; maskedEmail?: string }>(json);
+        setTokenValid(Boolean(d?.valid));
+        setMaskedEmail(d?.maskedEmail || "");
       })
       .catch(() => {
         if (active) setTokenValid(false);
@@ -80,8 +83,8 @@ function ResetPasswordInner() {
         body: JSON.stringify({ token, newPassword: password }),
       });
       const json = await res.json().catch(() => null);
-      if (!res.ok || json?.success === false) {
-        throw new Error(json?.error?.message || "Failed to update password.");
+      if (!res.ok) {
+        throw new Error(extractApiError(json, "Failed to update password."));
       }
       router.push("/auth/login?reset=success");
     } catch (err) {

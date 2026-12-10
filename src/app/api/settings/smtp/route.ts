@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { z } from "zod";
 import { requireApiAuth } from "@/lib/api-auth";
 import { apiError, apiSuccess } from "@/lib/api-response";
+import { ApiError } from "@/lib/exceptions";
 import { logEvent } from "@/lib/logging";
 import { MailService, SmtpSettingsSchema } from "@/services/mail.service";
 import { Module } from "@/generated/prisma";
@@ -33,9 +34,14 @@ export async function PUT(request: NextRequest) {
     const body = await request.json();
     const parsed = SmtpSettingsSchema.safeParse(body);
     if (!parsed.success) {
-      return apiError("Invalid SMTP configuration", 400, {
-        validationErrors: parsed.error.flatten().fieldErrors as Record<string, string[]>,
-      });
+      return apiError(
+        parsed.error.issues[0]?.message || "Invalid SMTP configuration",
+        400,
+        {
+          code: "VALIDATION_ERROR",
+          validationErrors: parsed.error.flatten().fieldErrors as Record<string, string[]>,
+        }
+      );
     }
 
     const updated = await MailService.saveSettings(parsed.data, auth.user.id);
@@ -62,6 +68,9 @@ export async function PUT(request: NextRequest) {
 
     return apiSuccess(updated);
   } catch (error) {
+    if (error instanceof ApiError) {
+      return apiError(error.message, error.statusCode, { code: error.code });
+    }
     console.error("[SMTP Settings PUT] Failed:", error);
     return apiError("Failed to save SMTP settings", 500);
   }
@@ -99,6 +108,9 @@ export async function POST(request: NextRequest) {
       messageId: result.messageId || null,
     });
   } catch (error) {
+    if (error instanceof ApiError) {
+      return apiError(error.message, error.statusCode, { code: error.code });
+    }
     const message =
       error instanceof Error ? error.message : "Failed to send test email";
     return apiError(message, 400);
