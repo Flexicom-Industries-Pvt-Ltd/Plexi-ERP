@@ -135,35 +135,37 @@ export function DynamicFormModal({ modelConfig, initialData, onClose, onSuccess 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm">
       <div className="bg-white rounded-xl shadow-xl w-full max-w-lg overflow-hidden animate-in fade-in zoom-in-95 duration-200">
-        <div className="px-6 py-4 border-b border-slate-100 flex justify-between items-center bg-slate-50/50">
-          <h3 className="font-semibold text-slate-800">
-            {initialData ? 'Edit' : 'Add'} {modelConfig.title.replace(/s$/, '')}
+        <div className="px-5 py-4 border-b border-slate-200 flex justify-between items-center">
+          <h3 className="text-sm font-semibold text-slate-900">
+            {initialData ? "Edit" : "New"} {modelConfig.title.replace(/s$/, "")}
           </h3>
-          <button onClick={onClose} className="p-1 text-slate-400 hover:text-slate-600 rounded-md hover:bg-slate-100 transition-colors">
-            <X className="h-5 w-5" />
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1 text-slate-400 hover:text-slate-700 rounded-md hover:bg-slate-100 transition-colors cursor-pointer"
+          >
+            <X className="h-4 w-4" />
           </button>
         </div>
-        
-        <form onSubmit={handleSubmit} className="p-6 space-y-4">
-          <div className="grid gap-4">
-            {modelConfig.fields.map(renderField)}
-          </div>
-          
-          <div className="pt-4 flex justify-end gap-3 border-t border-slate-100 mt-6">
+
+        <form onSubmit={handleSubmit} className="p-5 space-y-4">
+          <div className="grid gap-3.5">{modelConfig.fields.map(renderField)}</div>
+
+          <div className="pt-4 flex justify-end gap-2 border-t border-slate-200 mt-5">
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 text-sm font-medium text-slate-600 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors"
+              className="h-9 px-4 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors cursor-pointer"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={loading}
-              className="inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium text-white bg-primary rounded-lg hover:bg-primary/90 transition-colors disabled:opacity-50"
+              className="h-9 inline-flex items-center justify-center gap-2 px-4 text-xs font-medium text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors disabled:opacity-50 cursor-pointer"
             >
-              {loading && <Loader2 className="h-4 w-4 animate-spin" />}
-              {initialData ? 'Save Changes' : 'Create Record'}
+              {loading && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              {initialData ? "Save Changes" : "Create Record"}
             </button>
           </div>
         </form>

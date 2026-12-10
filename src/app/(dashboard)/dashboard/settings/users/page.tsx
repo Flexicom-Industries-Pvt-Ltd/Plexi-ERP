@@ -17,18 +17,18 @@ export default async function UsersPage() {
   const [currentUser, rawUsers, roles, departments] = await Promise.all([
     getAuthenticatedUserWithRole(),
     db.user.findMany({
-      orderBy: { createdAt: 'desc' },
-      include: { 
+      orderBy: { createdAt: "desc" },
+      include: {
         role: true,
-        department: true
-      }
+        department: true,
+      },
     }),
     db.role.findMany({
-      orderBy: { name: 'asc' }
+      orderBy: { name: "asc" },
     }),
     db.department.findMany({
-      orderBy: { name: 'asc' }
-    })
+      orderBy: { name: "asc" },
+    }),
   ]);
 
   const users = rawUsers.map(({ password: _password, ...sanitized }) => sanitized);
@@ -45,21 +45,12 @@ export default async function UsersPage() {
   );
 
   return (
-    <div className="flex flex-col gap-6 p-6 lg:p-8 max-w-7xl mx-auto w-full">
-      <div className="flex flex-col gap-2">
-        <h1 className="text-3xl font-bold tracking-tight bg-gradient-to-r from-primary to-primary/60 bg-clip-text text-transparent">User Management</h1>
-        <p className="text-muted-foreground">
-          Manage system users, their roles, departments, and activation status.
-        </p>
-      </div>
-
-      <UsersClient 
-        users={users}
-        roles={roles}
-        departments={departments}
-        currentUserId={currentUser?.id ?? null}
-        canDelete={canDelete}
-      />
-    </div>
+    <UsersClient
+      users={users}
+      roles={roles}
+      departments={departments}
+      currentUserId={currentUser?.id ?? null}
+      canDelete={canDelete}
+    />
   );
 }
