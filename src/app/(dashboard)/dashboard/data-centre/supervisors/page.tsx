@@ -1,4 +1,6 @@
 import { Metadata } from "next";
+import { Module } from "@/generated/prisma";
+import { requirePermission } from "@/lib/permissions";
 import { SupervisorsClient } from "./supervisors-client";
 
 export const metadata: Metadata = {
@@ -6,7 +8,10 @@ export const metadata: Metadata = {
   description: "Register and manage floor supervisors and shift in-charge personnel across factory production lines.",
 };
 
-export default function SupervisorsPage() {
+export const dynamic = "force-dynamic";
+
+export default async function SupervisorsPage() {
+  await requirePermission([Module.DATA_CENTRE, Module.PRODUCTION, Module.SETTINGS], "canRead");
   return (
     <div className="flex-1 space-y-4 p-4 md:p-8 pt-6">
       <div className="flex items-center justify-between space-y-2">

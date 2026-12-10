@@ -4,6 +4,7 @@ import { getCachedAuthUser } from "@/lib/auth-user-cache";
 import { Module } from "@/generated/prisma";
 import { redirect } from "next/navigation";
 import { isSuperAdminRole } from "@/lib/rbac";
+import { hasModulePermission, PermissionRecord } from "@/lib/rbac-modules";
 
 /**
  * getAuthenticatedUserWithRole
@@ -53,12 +54,8 @@ export async function requirePermission(
     return true;
   }
 
-  const allowedModules = Array.isArray(module) ? module : [module];
-  const permissions = (user.role.permissions as any[]) || [];
-  const hasModulePerm = allowedModules.some((mod) =>
-    permissions.some((p: any) => (p.module === mod || p.module === ("ALL" as any)) && Boolean(p[action]))
-  );
-  if (!hasModulePerm) {
+  const permissions = (user.role.permissions as PermissionRecord[]) || [];
+  if (!hasModulePermission(permissions, module, action)) {
     redirect("/dashboard/unauthorized");
   }
 

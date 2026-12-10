@@ -127,7 +127,32 @@ export class UserService {
   /**
    * Create a new user with password hashing and transaction logging.
    */
-  static async createUser(data: CreateUserInput) {
+  private static async assertCanManageTargetRole(
+    roleId: string | undefined | null,
+    actorIsSuperAdmin: boolean
+  ) {
+    if (actorIsSuperAdmin || !roleId) return;
+    const role = await db.role.findUnique({
+      where: { id: roleId },
+      select: { name: true },
+    });
+    if (role && isSuperAdminRole(role.name)) {
+      throw new ApiError(
+        "Only a Super Administrator can assign a Super Admin role.",
+        403,
+        "PRIVILEGE_ESCALATION_FORBIDDEN"
+      );
+    }
+  }
+
+  static async createUser(
+    data: CreateUserInput,
+    options?: { actorIsSuperAdmin?: boolean }
+  ) {
+    if (options && !options.actorIsSuperAdmin) {
+      await UserService.assertCanManageTargetRole(data.roleId, false);
+    }
+
     if (data.email) {
       const existingEmail = await db.user.findUnique({ where: { email: data.email } });
       if (existingEmail) throw new Error("A user with this email already exists.");
@@ -180,9 +205,27 @@ export class UserService {
   /**
    * Update existing user details or password.
    */
-  static async updateUser(id: string, updateData: UpdateUserInput) {
-    const oldUser = await db.user.findUnique({ where: { id } });
+  static async updateUser(
+    id: string,
+    updateData: UpdateUserInput,
+    options?: { actorIsSuperAdmin?: boolean }
+  ) {
+    const oldUser = await db.user.findUnique({
+      where: { id },
+      include: { role: { select: { name: true } } },
+    });
     if (!oldUser) throw new Error("User not found.");
+
+    if (options && !options.actorIsSuperAdmin) {
+      if (isSuperAdminRole(oldUser.role?.name)) {
+        throw new ApiError(
+          "Only a Super Administrator can modify a Super Admin account.",
+          403,
+          "PRIVILEGE_ESCALATION_FORBIDDEN"
+        );
+      }
+      await UserService.assertCanManageTargetRole(updateData.roleId, false);
+    }
 
     if (updateData.email && updateData.email !== oldUser.email) {
       const existingEmail = await db.user.findUnique({ where: { email: updateData.email } });
@@ -230,9 +273,24 @@ export class UserService {
   /**
    * Toggle user active status.
    */
-  static async toggleStatus(id: string, isActive: boolean) {
-    const oldUser = await db.user.findUnique({ where: { id } });
+  static async toggleStatus(
+    id: string,
+    isActive: boolean,
+    options?: { actorIsSuperAdmin?: boolean }
+  ) {
+    const oldUser = await db.user.findUnique({
+      where: { id },
+      include: { role: { select: { name: true } } },
+    });
     if (!oldUser) throw new NotFoundError("User not found.");
+
+    if (options && !options.actorIsSuperAdmin && isSuperAdminRole(oldUser.role?.name)) {
+      throw new ApiError(
+        "Only a Super Administrator can enable or deactivate a Super Admin account.",
+        403,
+        "PRIVILEGE_ESCALATION_FORBIDDEN"
+      );
+    }
 
     const result = await withTransaction(
       {
@@ -260,7 +318,11 @@ export class UserService {
   /**
    * Delete a user permanently if safety and referential-integrity checks pass.
    */
-  static async deleteUser(id: string, actorId?: string) {
+  static async deleteUser(
+    id: string,
+    actorId?: string,
+    options?: { actorIsSuperAdmin?: boolean }
+  ) {
     const user = await db.user.findUnique({
       where: { id },
       include: { role: true },
@@ -268,6 +330,14 @@ export class UserService {
 
     if (!user) {
       throw new NotFoundError("User not found.");
+    }
+
+    if (options && !options.actorIsSuperAdmin && isSuperAdminRole(user.role?.name)) {
+      throw new ApiError(
+        "Only a Super Administrator can delete a Super Admin account.",
+        403,
+        "PRIVILEGE_ESCALATION_FORBIDDEN"
+      );
     }
 
     if (actorId && actorId === id) {

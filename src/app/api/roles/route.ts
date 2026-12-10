@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { requireApiAuth } from "@/lib/api-auth";
+import { isSuperAdminRole, requireApiAuth } from "@/lib/api-auth";
 import { apiSuccess, apiError } from "@/lib/api-response";
 import { RoleService } from "@/services/role.service";
 import { CreateRoleSchema } from "@/lib/schemas/roles";
@@ -31,9 +31,12 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    const newRole = await RoleService.createRole(parsed.data);
+    const newRole = await RoleService.createRole(parsed.data, {
+      actorIsSuperAdmin: isSuperAdminRole(auth.user.role),
+    });
     return apiSuccess(newRole, { status: 201 });
   } catch (error: any) {
-    return apiError(error.message || "Failed to create role", 400);
+    const status = error?.statusCode || 400;
+    return apiError(error.message || "Failed to create role", status);
   }
 }

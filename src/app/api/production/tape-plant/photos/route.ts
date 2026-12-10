@@ -1,14 +1,27 @@
 import { NextRequest, NextResponse } from "next/server";
-import { auth } from "@/auth";
+import { Module } from "@/generated/prisma";
+import { isSuperAdminRole, requireApiAuth } from "@/lib/api-auth";
 import path from "path";
 import { writeFile, mkdir } from "fs/promises";
 import { randomUUID } from "crypto";
 import { triggerOpportunisticPhotoPrune } from "@/lib/production/photo-retention";
 
 export async function POST(request: NextRequest) {
-  const session = await auth();
-  if (!session?.user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const authResult = await requireApiAuth({
+    module: [Module.TAPE_PLANT, Module.PRODUCTION],
+    action: "canWrite",
+  });
+  if (!authResult.ok) return authResult.response;
+
+  const user = authResult.user as any;
+  const isSuperAdmin = isSuperAdminRole(user.role);
+  const canUpload = Boolean(user.canUploadPhoto);
+  const canCapture = user.canCapturePhoto !== undefined ? Boolean(user.canCapturePhoto) : true;
+  if (!isSuperAdmin && !canUpload && !canCapture) {
+    return NextResponse.json(
+      { error: "Forbidden: Your role has no photo capture or upload permissions" },
+      { status: 403 }
+    );
   }
 
   // Trigger non-blocking opportunistic cleanup of expired photos (> 3 days old)

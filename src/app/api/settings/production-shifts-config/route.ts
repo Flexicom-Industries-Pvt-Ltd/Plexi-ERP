@@ -1,15 +1,31 @@
 import { NextResponse } from "next/server";
+import { Module } from "@/generated/prisma";
 import { db } from "@/lib/db";
-import { auth } from "@/auth";
+import { requireApiAuth } from "@/lib/api-auth";
 import { logEvent } from "@/lib/logging";
 
 const CONFIG_KEY = "PRODUCTION_ENABLE_DAY_NIGHT_SHIFT";
 
+const SHIFT_CONFIG_READ_MODULES = [
+  Module.SETTINGS,
+  Module.PRODUCTION,
+  Module.TAPE_PLANT,
+  Module.LOOM,
+  Module.LAMINATION,
+  Module.PRINTING,
+  Module.CONVERTEX,
+  Module.VALVOMATIC,
+  Module.RECYCLING_PLANT,
+  Module.HR,
+  Module.DATA_CENTRE,
+];
+
 export async function GET() {
-  const session = await auth();
-  if (!session?.user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+  const authResult = await requireApiAuth({
+    module: SHIFT_CONFIG_READ_MODULES,
+    action: "canRead",
+  });
+  if (!authResult.ok) return authResult.response;
 
   try {
     const config = await db.configParameter.findUnique({
@@ -31,19 +47,12 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
-  const session = await auth();
-  if (!session?.user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-
-  const user = session.user as any;
-  const permissions = user.permissions || [];
-  const isSuperAdmin = user.role === "SUPERADMIN";
-  const hasSettingsWrite = permissions.some((p: any) => p.module === "SETTINGS" && (p.canCreate || p.canUpdate));
-
-  if (!isSuperAdmin && !hasSettingsWrite) {
-    return NextResponse.json({ error: "Forbidden: requires Settings permission" }, { status: 403 });
-  }
+  const authResult = await requireApiAuth({
+    module: Module.SETTINGS,
+    action: "canWrite",
+  });
+  if (!authResult.ok) return authResult.response;
+  const user = authResult.user as any;
 
   try {
     const body = await request.json();

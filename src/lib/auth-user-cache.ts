@@ -1,4 +1,5 @@
 import { db } from "@/lib/db";
+import { isActiveRbacModule } from "@/lib/rbac-modules";
 
 export interface CachedPermission {
   module: string;
@@ -136,13 +137,15 @@ export async function getCachedAuthUser(
                       ? Boolean(user.role.canCapturePhoto)
                       : true,
                   canUnlockTimeSlots: Boolean(user.role.canUnlockTimeSlots),
-                  permissions: (user.role.permissions || []).map((p) => ({
-                    module: String(p.module),
-                    canRead: Boolean(p.canRead),
-                    canCreate: Boolean(p.canCreate),
-                    canUpdate: Boolean(p.canUpdate),
-                    canDelete: Boolean(p.canDelete),
-                  })),
+                  permissions: (user.role.permissions || [])
+                    .filter((p) => isActiveRbacModule(String(p.module)))
+                    .map((p) => ({
+                      module: String(p.module),
+                      canRead: Boolean(p.canRead),
+                      canCreate: Boolean(p.canCreate),
+                      canUpdate: Boolean(p.canUpdate),
+                      canDelete: Boolean(p.canDelete),
+                    })),
                 }
               : null,
           }
