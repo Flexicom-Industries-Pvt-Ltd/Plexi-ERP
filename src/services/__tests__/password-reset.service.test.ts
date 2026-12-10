@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { db } from "../../../test/prisma-mock";
 import { PasswordResetService } from "../password-reset.service";
 import { MailService } from "../mail.service";
+import { ApiError } from "@/lib/exceptions";
 import { invalidateAuthUserCache } from "@/lib/auth-user-cache";
 
 vi.mock("@/lib/db", () => ({ db }));
@@ -56,7 +57,39 @@ describe("PasswordResetService", () => {
     });
   });
 
-  it("returns identical generic response without leaking unknown accounts in admin fallback mode", async () => {
+  it("cleans up token and throws 502 business error if SMTP fails to deliver reset link", async () => {
+    vi.spyOn(MailService, "getSupportContact").mockResolvedValue({
+      smtpEnabled: true,
+      supportEmail: "it@flexicom.com",
+      supportPhone: "",
+    });
+    vi.spyOn(MailService, "sendMail").mockRejectedValue(
+      new ApiError("SMTP authentication failed.", 502, "SMTP_DELIVERY_FAILED")
+    );
+
+    db.user.findUnique.mockResolvedValue({
+      id: "usr-1",
+      email: "supervisor@flexicom.com",
+      name: "Anil Kumar",
+      isActive: true,
+    } as any);
+    db.verificationToken.deleteMany.mockResolvedValue({ count: 1 } as any);
+    db.verificationToken.create.mockResolvedValue({} as any);
+
+    await expect(
+      PasswordResetService.requestReset({
+        email: "supervisor@flexicom.com",
+        originUrl: "https://erp.flexicom.com",
+      })
+    ).rejects.toMatchObject({
+      statusCode: 502,
+      code: "SMTP_DELIVERY_FAILED",
+    });
+
+    expect(db.verificationToken.deleteMany).toHaveBeenCalledTimes(2);
+  });
+
+  it("returns honest unconfigured-SMTP message without leaking unknown accounts", async () => {
     vi.spyOn(MailService, "getSupportContact").mockResolvedValue({
       smtpEnabled: false,
       supportEmail: "it@flexicom.com",
@@ -75,7 +108,7 @@ describe("PasswordResetService", () => {
       supportEmail: "it@flexicom.com",
       supportPhone: "Ext 101",
       message:
-        "Reset request logged for IT Administration. Contact IT Support below to issue a temporary password.",
+        "Self-service email reset is unavailable because SMTP is not configured. Contact IT Support below to issue a temporary password.",
     });
     expect(db.verificationToken.create).not.toHaveBeenCalled();
   });
