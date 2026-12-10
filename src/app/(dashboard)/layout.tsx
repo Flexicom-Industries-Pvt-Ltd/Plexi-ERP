@@ -29,7 +29,7 @@ export default async function DashboardLayout({
       <BreadcrumbProvider>
         <AppSidebar user={user} allowedModules={allowedModules} />
         <div className="flex flex-1 flex-col min-w-0 max-w-full overflow-hidden bg-background">
-          <AppHeader />
+          <AppHeader userName={user.name} userEmail={user.email} />
           <DashboardMain>{children}</DashboardMain>
         </div>
       </BreadcrumbProvider>

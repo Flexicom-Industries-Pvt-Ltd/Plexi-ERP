@@ -9,7 +9,6 @@ import {
   Mail,
   Send,
   Server,
-  ShieldCheck,
 } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -27,8 +26,6 @@ interface SmtpFormState {
   clearPassword: boolean;
   fromName: string;
   fromEmail: string;
-  supportEmail: string;
-  supportPhone: string;
 }
 
 const DEFAULT_STATE: SmtpFormState = {
@@ -42,8 +39,6 @@ const DEFAULT_STATE: SmtpFormState = {
   clearPassword: false,
   fromName: "Flexicom ERP",
   fromEmail: "",
-  supportEmail: "",
-  supportPhone: "",
 };
 
 export function SmtpSettingsPanel() {
@@ -72,8 +67,6 @@ export function SmtpSettingsPanel() {
           clearPassword: false,
           fromName: d.fromName || "Flexicom ERP",
           fromEmail: d.fromEmail || "",
-          supportEmail: d.supportEmail || "",
-          supportPhone: d.supportPhone || "",
         });
         if (d.supportEmail || d.user) {
           setTestEmail(d.supportEmail || d.user);
@@ -125,8 +118,6 @@ export function SmtpSettingsPanel() {
           clearPassword: form.clearPassword,
           fromName: form.fromName.trim(),
           fromEmail: form.fromEmail.trim(),
-          supportEmail: form.supportEmail.trim(),
-          supportPhone: form.supportPhone.trim(),
         }),
       });
       const json = await res.json();
@@ -359,54 +350,8 @@ export function SmtpSettingsPanel() {
               />
             </div>
           </div>
-        </Card>
 
-        <Card className="border-border/60 bg-card p-5 shadow-2xs space-y-4">
-          <div className="flex items-start gap-2.5 border-b border-border/60 pb-3.5">
-            <div className="rounded-lg bg-emerald-500/10 p-2 text-emerald-700 shrink-0">
-              <ShieldCheck className="h-4 w-4" />
-            </div>
-            <div>
-              <h2 className="text-sm font-semibold text-foreground">
-                IT Support Contact (Login &amp; Fallback Reset)
-              </h2>
-              <p className="text-xs text-muted-foreground">
-                Displayed in the Login IT Support dialog and when staff without inbox access request a password reset.
-              </p>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-            <div>
-              <label className="block font-medium text-foreground mb-1">
-                IT Support Email
-              </label>
-              <Input
-                type="email"
-                value={form.supportEmail}
-                onChange={(e) =>
-                  setForm((p) => ({ ...p, supportEmail: e.target.value }))
-                }
-                placeholder="it@flexicom.com"
-                className="h-9 text-xs"
-              />
-            </div>
-            <div>
-              <label className="block font-medium text-foreground mb-1">
-                IT Support Phone / Intercom
-              </label>
-              <Input
-                value={form.supportPhone}
-                onChange={(e) =>
-                  setForm((p) => ({ ...p, supportPhone: e.target.value }))
-                }
-                placeholder="+91 98XXX XXXXX / Ext 101"
-                className="h-9 text-xs"
-              />
-            </div>
-          </div>
-
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-border/50">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-border/50">
             <div className="flex items-center gap-2">
               <Mail className="h-4 w-4 text-muted-foreground shrink-0" />
               <Input
@@ -434,7 +379,7 @@ export function SmtpSettingsPanel() {
             </div>
 
             <Button type="submit" size="sm" disabled={saving} className="h-9 px-4 text-xs">
-              {saving ? "Saving..." : "Save Email Settings"}
+              {saving ? "Saving..." : "Save SMTP Settings"}
             </Button>
           </div>
         </Card>
