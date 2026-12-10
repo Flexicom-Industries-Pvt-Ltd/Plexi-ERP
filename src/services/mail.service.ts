@@ -62,11 +62,29 @@ export const SmtpSettingsSchema = z.object({
   clearPassword: z.boolean().optional(),
   fromName: z.string().trim().max(120),
   fromEmail: z.string().trim().max(255),
-  supportEmail: z.string().trim().max(255),
+  supportEmail: z.string().trim().max(255).optional(),
+  supportPhone: z.string().trim().max(64).optional(),
+});
+
+export const SupportSettingsSchema = z.object({
+  supportEmail: z
+    .string()
+    .trim()
+    .max(255)
+    .refine((v) => v === "" || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v), {
+      message: "Enter a valid IT support email address.",
+    }),
   supportPhone: z.string().trim().max(64),
 });
 
 export type SmtpSettingsInput = z.infer<typeof SmtpSettingsSchema>;
+export type SupportSettingsInput = z.infer<typeof SupportSettingsSchema>;
+
+export interface MailAttachment {
+  filename: string;
+  content: Buffer;
+  contentType?: string;
+}
 
 const KEY_DESCRIPTIONS: Record<string, string> = {
   [SMTP_KEYS.ENABLED]: "Enable outgoing SMTP emails (Forgot Password / alerts)",
@@ -80,6 +98,46 @@ const KEY_DESCRIPTIONS: Record<string, string> = {
   [SMTP_KEYS.SUPPORT_EMAIL]: "IT / Admin Support Contact Email shown on Login",
   [SMTP_KEYS.SUPPORT_PHONE]: "IT / Admin Support Phone Extension shown on Login",
 };
+
+function createSmtpTransport(cfg: SmtpRuntimeConfig) {
+  return nodemailer.createTransport({
+    host: cfg.host,
+    port: cfg.port,
+    secure: cfg.secure,
+    auth: {
+      user: cfg.user,
+      pass: cfg.pass,
+    },
+    connectionTimeout: 10_000,
+    greetingTimeout: 10_000,
+    socketTimeout: 15_000,
+  });
+}
+
+async function upsertConfigPairs(
+  pairs: Array<[string, string]>,
+  updatedByUserId?: string
+): Promise<void> {
+  await db.$transaction(async (tx) => {
+    for (const [key, value] of pairs) {
+      await tx.configParameter.upsert({
+        where: { key },
+        update: {
+          value,
+          isSystem: true,
+          updatedBy: updatedByUserId || null,
+        },
+        create: {
+          key,
+          value,
+          description: KEY_DESCRIPTIONS[key] || null,
+          isSystem: true,
+          updatedBy: updatedByUserId || null,
+        },
+      });
+    }
+  });
+}
 
 export class MailService {
   static async invalidateCache(): Promise<void> {
@@ -167,9 +225,13 @@ export class MailService {
       [SMTP_KEYS.USER, parsed.user],
       [SMTP_KEYS.FROM_NAME, parsed.fromName || "Flexicom ERP"],
       [SMTP_KEYS.FROM_EMAIL, parsed.fromEmail || parsed.user],
-      [SMTP_KEYS.SUPPORT_EMAIL, parsed.supportEmail],
-      [SMTP_KEYS.SUPPORT_PHONE, parsed.supportPhone],
     ];
+    if (parsed.supportEmail !== undefined) {
+      pairs.push([SMTP_KEYS.SUPPORT_EMAIL, parsed.supportEmail]);
+    }
+    if (parsed.supportPhone !== undefined) {
+      pairs.push([SMTP_KEYS.SUPPORT_PHONE, parsed.supportPhone]);
+    }
 
     if (parsed.clearPassword) {
       pairs.push([SMTP_KEYS.PASS, ""]);
@@ -177,28 +239,25 @@ export class MailService {
       pairs.push([SMTP_KEYS.PASS, encryptSecret(parsed.pass.trim())]);
     }
 
-    await db.$transaction(async (tx) => {
-      for (const [key, value] of pairs) {
-        await tx.configParameter.upsert({
-          where: { key },
-          update: {
-            value,
-            isSystem: true,
-            updatedBy: updatedByUserId || null,
-          },
-          create: {
-            key,
-            value,
-            description: KEY_DESCRIPTIONS[key] || null,
-            isSystem: true,
-            updatedBy: updatedByUserId || null,
-          },
-        });
-      }
-    });
-
+    await upsertConfigPairs(pairs, updatedByUserId);
     await MailService.invalidateCache();
     return MailService.getPublicSettings();
+  }
+
+  static async saveSupportSettings(
+    input: SupportSettingsInput,
+    updatedByUserId?: string
+  ): Promise<PublicSupportInfo> {
+    const parsed = SupportSettingsSchema.parse(input);
+    await upsertConfigPairs(
+      [
+        [SMTP_KEYS.SUPPORT_EMAIL, parsed.supportEmail],
+        [SMTP_KEYS.SUPPORT_PHONE, parsed.supportPhone],
+      ],
+      updatedByUserId
+    );
+    await MailService.invalidateCache();
+    return MailService.getSupportContact();
   }
 
   static async sendMail(params: {
@@ -206,24 +265,15 @@ export class MailService {
     subject: string;
     text: string;
     html: string;
+    replyTo?: string;
+    attachments?: MailAttachment[];
   }): Promise<{ ok: boolean; messageId?: string; reason?: string }> {
     const cfg = await MailService.getRuntimeConfig();
     if (!cfg.enabled || !cfg.host || !cfg.user || !cfg.pass) {
       return { ok: false, reason: "SMTP_NOT_CONFIGURED" };
     }
 
-    const transporter = nodemailer.createTransport({
-      host: cfg.host,
-      port: cfg.port,
-      secure: cfg.secure,
-      auth: {
-        user: cfg.user,
-        pass: cfg.pass,
-      },
-      connectionTimeout: 10_000,
-      greetingTimeout: 10_000,
-      socketTimeout: 15_000,
-    });
+    const transporter = createSmtpTransport(cfg);
 
     const fromAddress = cfg.fromEmail || cfg.user;
     const fromHeader = cfg.fromName
@@ -233,9 +283,13 @@ export class MailService {
     const info = await transporter.sendMail({
       from: fromHeader,
       to: params.to,
+      ...(params.replyTo ? { replyTo: params.replyTo } : {}),
       subject: params.subject,
       text: params.text,
       html: params.html,
+      ...(params.attachments && params.attachments.length > 0
+        ? { attachments: params.attachments }
+        : {}),
     });
 
     return { ok: true, messageId: info.messageId };
@@ -249,18 +303,7 @@ export class MailService {
       );
     }
 
-    const transporter = nodemailer.createTransport({
-      host: cfg.host,
-      port: cfg.port,
-      secure: cfg.secure,
-      auth: {
-        user: cfg.user,
-        pass: cfg.pass,
-      },
-      connectionTimeout: 10_000,
-      greetingTimeout: 10_000,
-      socketTimeout: 15_000,
-    });
+    const transporter = createSmtpTransport(cfg);
 
     await transporter.verify();
 
