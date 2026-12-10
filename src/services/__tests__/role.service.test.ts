@@ -60,23 +60,23 @@ describe("RoleService", () => {
   });
 
   describe("createRole", () => {
-    it("should create role and its permissions", async () => {
+    it("should create role and its permissions for active modules", async () => {
       vi.mocked(db.role.findUnique).mockResolvedValue(null);
       const mockCreated = {
         id: "r-new",
-        name: "Quality Inspector",
-        description: "QC specialist",
+        name: "Valvomatic Operator",
+        description: "Valvomatic line specialist",
         permissions: [
-          { id: "rp-1", module: Module.QUALITY_CONTROL, canRead: true, canCreate: true, canUpdate: true, canDelete: false },
+          { id: "rp-1", module: Module.VALVOMATIC, canRead: true, canCreate: true, canUpdate: true, canDelete: false },
         ],
       };
       vi.mocked(db.role.create).mockResolvedValue(mockCreated as any);
 
       const result = await RoleService.createRole({
-        name: "Quality Inspector",
-        description: "QC specialist",
+        name: "Valvomatic Operator",
+        description: "Valvomatic line specialist",
         permissions: [
-          { module: Module.QUALITY_CONTROL, canRead: true, canCreate: true, canUpdate: true, canDelete: false },
+          { module: Module.VALVOMATIC, canRead: true, canCreate: true, canUpdate: true, canDelete: false },
         ],
       });
 
@@ -84,11 +84,31 @@ describe("RoleService", () => {
       expect(db.role.create).toHaveBeenCalledWith(
         expect.objectContaining({
           data: expect.objectContaining({
-            name: "Quality Inspector",
-            description: "QC specialist",
+            name: "Valvomatic Operator",
+            description: "Valvomatic line specialist",
           }),
         })
       );
+    });
+
+    it("should reject deprecated/removed modules such as QUALITY_CONTROL", async () => {
+      await expect(
+        RoleService.createRole({
+          name: "Legacy Role",
+          permissions: [
+            { module: Module.QUALITY_CONTROL, canRead: true, canCreate: false, canUpdate: false, canDelete: false },
+          ],
+        })
+      ).rejects.toThrow(/Unsupported or deprecated module/i);
+    });
+
+    it("should reject non-SuperAdmin attempting to create a Super Admin role", async () => {
+      await expect(
+        RoleService.createRole(
+          { name: "Super Admin", permissions: [] },
+          { actorIsSuperAdmin: false }
+        )
+      ).rejects.toThrow(/Super Administrator/i);
     });
 
     it("should throw error if role name already exists", async () => {

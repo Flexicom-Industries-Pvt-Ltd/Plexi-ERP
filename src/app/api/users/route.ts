@@ -1,12 +1,15 @@
 import { NextRequest } from "next/server";
-import { requireApiAuth } from "@/lib/api-auth";
+import { isSuperAdminRole, requireApiAuth } from "@/lib/api-auth";
 import { apiSuccess, apiError } from "@/lib/api-response";
 import { UserService } from "@/services/user.service";
 import { CreateUserSchema } from "@/lib/schemas/users";
 import { Module } from "@/generated/prisma";
 
 export async function GET(request: NextRequest) {
-  const auth = await requireApiAuth({ module: Module.USERS, action: "canRead" });
+  const auth = await requireApiAuth({
+    module: [Module.USERS, Module.SETTINGS],
+    action: "canRead",
+  });
   if (!auth.ok) return auth.response;
 
   try {
@@ -37,7 +40,10 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  const auth = await requireApiAuth({ module: Module.USERS, action: "canCreate" });
+  const auth = await requireApiAuth({
+    module: [Module.USERS, Module.SETTINGS],
+    action: "canCreate",
+  });
   if (!auth.ok) return auth.response;
 
   try {
@@ -50,9 +56,12 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    const newUser = await UserService.createUser(parsed.data);
+    const newUser = await UserService.createUser(parsed.data, {
+      actorIsSuperAdmin: isSuperAdminRole(auth.user.role),
+    });
     return apiSuccess(newUser, { status: 201 });
   } catch (error: any) {
-    return apiError(error.message || "Failed to create user", 400);
+    const status = error?.statusCode || 400;
+    return apiError(error.message || "Failed to create user", status);
   }
 }

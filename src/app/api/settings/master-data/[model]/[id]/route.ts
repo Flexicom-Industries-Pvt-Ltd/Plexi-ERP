@@ -1,24 +1,20 @@
 import { NextResponse } from "next/server";
+import { Module } from "@/generated/prisma";
 import { db } from "@/lib/db";
-import { auth } from "@/auth";
+import { requireApiAuth } from "@/lib/api-auth";
 import { logEvent } from "@/lib/logging";
 import { masterDataConfig } from "@/lib/config/master-data";
 
 export async function PATCH(request: Request, context: { params: Promise<{ model: string, id: string }> }) {
   const { model, id } = await context.params;
-  const session = await auth();
-  if (!session?.user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  
   const modelConfig = masterDataConfig[model];
   if (!modelConfig) return NextResponse.json({ error: "Invalid model" }, { status: 400 });
 
-  const requiredModule = modelConfig.requiredModule || "SETTINGS";
+  const requiredModule = (modelConfig.requiredModule || Module.SETTINGS) as Module;
 
-  const permissions = (session.user as any).permissions || [];
-  const hasAccess =
-    (session.user as any).role === "SUPERADMIN" ||
-    permissions.some((p: any) => p.module === requiredModule && p.canUpdate);
-  if (!hasAccess) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  const authResult = await requireApiAuth({ module: requiredModule, action: "canUpdate" });
+  if (!authResult.ok) return authResult.response;
+  const { user } = authResult;
 
   try {
     const body = await request.json();
@@ -36,7 +32,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ model
     });
 
     logEvent({
-      userId: session.user.id,
+      userId: user.id,
       module: requiredModule,
       severity: "WARN",
       action: `Updated ${modelConfig.title} Record`,
@@ -52,19 +48,14 @@ export async function PATCH(request: Request, context: { params: Promise<{ model
 
 export async function DELETE(request: Request, context: { params: Promise<{ model: string, id: string }> }) {
   const { model, id } = await context.params;
-  const session = await auth();
-  if (!session?.user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  
   const modelConfig = masterDataConfig[model];
   if (!modelConfig) return NextResponse.json({ error: "Invalid model" }, { status: 400 });
 
-  const requiredModule = modelConfig.requiredModule || "SETTINGS";
+  const requiredModule = (modelConfig.requiredModule || Module.SETTINGS) as Module;
 
-  const permissions = (session.user as any).permissions || [];
-  const hasAccess =
-    (session.user as any).role === "SUPERADMIN" ||
-    permissions.some((p: any) => p.module === requiredModule && p.canDelete);
-  if (!hasAccess) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  const authResult = await requireApiAuth({ module: requiredModule, action: "canDelete" });
+  if (!authResult.ok) return authResult.response;
+  const { user } = authResult;
 
   try {
     // For safety, some master data should not be hard deleted if relations exist.
@@ -74,7 +65,7 @@ export async function DELETE(request: Request, context: { params: Promise<{ mode
     });
 
     logEvent({
-      userId: session.user.id,
+      userId: user.id,
       module: requiredModule,
       severity: "ERROR",
       action: `Deleted ${modelConfig.title} Record`,

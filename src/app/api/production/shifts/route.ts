@@ -1,12 +1,28 @@
 import { NextResponse } from "next/server";
+import { Module } from "@/generated/prisma";
 import { db } from "@/lib/db";
-import { auth } from "@/auth";
+import { requireApiAuth } from "@/lib/api-auth";
+
+const SHIFT_READ_MODULES = [
+  Module.PRODUCTION,
+  Module.TAPE_PLANT,
+  Module.LOOM,
+  Module.LAMINATION,
+  Module.PRINTING,
+  Module.CONVERTEX,
+  Module.VALVOMATIC,
+  Module.RECYCLING_PLANT,
+  Module.HR,
+  Module.SETTINGS,
+  Module.DATA_CENTRE,
+];
 
 export async function GET() {
-  const session = await auth();
-  if (!session?.user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+  const authResult = await requireApiAuth({
+    module: SHIFT_READ_MODULES,
+    action: "canRead",
+  });
+  if (!authResult.ok) return authResult.response;
 
   try {
     // 1. Fetch active shifts from Shift Master

@@ -1,4 +1,6 @@
 import { Metadata } from "next";
+import { Module } from "@/generated/prisma";
+import { requirePermission } from "@/lib/permissions";
 import { LaminationRawMaterialsClient } from "@/components/data-centre/LaminationRawMaterialsMasterClient";
 
 export const metadata: Metadata = {
@@ -6,7 +8,10 @@ export const metadata: Metadata = {
   description: "Configure standard lamination coating formulations, materials, and usage percentages.",
 };
 
-export default function LaminationRawMaterialsPage() {
+export const dynamic = "force-dynamic";
+
+export default async function LaminationRawMaterialsPage() {
+  await requirePermission([Module.DATA_CENTRE, Module.LAMINATION, Module.PRODUCTION], "canRead");
   return (
     <div className="flex-1 space-y-4 p-4 md:p-8 pt-6">
       <div className="flex items-center justify-between space-y-2">

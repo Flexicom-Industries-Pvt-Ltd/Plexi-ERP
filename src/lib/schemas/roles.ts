@@ -1,8 +1,8 @@
 import { z } from "zod";
-import { Module } from "@/generated/prisma";
+import { ACTIVE_MODULE_VALUES } from "@/lib/rbac-modules";
 
 export const RolePermissionSchema = z.object({
-  module: z.nativeEnum(Module),
+  module: z.enum(ACTIVE_MODULE_VALUES),
   canCreate: z.boolean(),
   canRead: z.boolean(),
   canUpdate: z.boolean(),
