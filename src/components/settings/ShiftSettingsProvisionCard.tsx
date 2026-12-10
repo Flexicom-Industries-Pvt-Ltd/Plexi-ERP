@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { Clock, Sparkles, CheckCircle2, AlertCircle, Loader2 } from "lucide-react";
+import { Clock, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 
 export function ShiftSettingsProvisionCard() {
@@ -51,31 +51,36 @@ export function ShiftSettingsProvisionCard() {
   };
 
   return (
-    <div className="bg-white rounded-xl border border-slate-200 p-4 sm:p-5 shadow-sm mb-4">
+    <div className="bg-white rounded-xl border border-slate-200 px-5 py-4">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-start gap-3">
-          <div className="p-2.5 bg-amber-50 text-amber-600 rounded-xl border border-amber-200 shrink-0 mt-0.5">
-            <Sparkles className="h-5 w-5" />
+          <div className="p-2 bg-slate-100 text-slate-700 rounded-lg border border-slate-200 shrink-0 mt-0.5">
+            <Clock className="h-4 w-4" />
           </div>
           <div>
-            <div className="flex items-center gap-2">
-              <h3 className="text-sm font-bold text-slate-900 tracking-tight">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h3 className="text-sm font-semibold text-slate-900 tracking-tight">
                 24-Hour (Day+Night) Combined Shift Provision
               </h3>
               <span
-                className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full border ${
+                className={`inline-flex items-center gap-1.5 text-[11px] font-medium px-2 py-0.5 rounded-md border ${
                   allowDayNight
-                    ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                    ? "bg-emerald-50 text-emerald-700 border-emerald-200/80"
                     : "bg-slate-100 text-slate-600 border-slate-200"
                 }`}
               >
-                {loading ? "Checking…" : allowDayNight ? "Enabled in Production" : "Disabled"}
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    allowDayNight ? "bg-emerald-600" : "bg-slate-400"
+                  }`}
+                />
+                {loading ? "Checking..." : allowDayNight ? "Enabled in Production" : "Disabled"}
               </span>
             </div>
             <p className="text-xs text-slate-500 mt-1 max-w-2xl leading-relaxed">
-              Provides an authoritative <strong>Day + Night (24h)</strong> continuous shift option across factory floor modules
+              Provides an authoritative <strong className="text-slate-700">Day + Night (24h)</strong> continuous shift option across factory floor modules
               (Tape Plant, Circular Loom, Extrusion Lamination, Printing, Valvomatic, Convertex). When disabled, only the
-              discrete shifts defined in the Shift Master table below will appear in production dropdowns.
+              discrete shifts defined below appear in production selectors.
             </p>
           </div>
         </div>
@@ -85,8 +90,8 @@ export function ShiftSettingsProvisionCard() {
             type="button"
             disabled={loading || saving}
             onClick={handleToggle}
-            className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 disabled:opacity-50 ${
-              allowDayNight ? "bg-primary" : "bg-slate-200"
+            className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-slate-900 focus:ring-offset-2 disabled:opacity-50 ${
+              allowDayNight ? "bg-slate-900" : "bg-slate-200"
             }`}
             role="switch"
             aria-checked={allowDayNight}
