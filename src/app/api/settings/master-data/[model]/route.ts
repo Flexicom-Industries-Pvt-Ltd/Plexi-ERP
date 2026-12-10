@@ -28,6 +28,14 @@ export async function GET(request: Request, context: { params: Promise<{ model: 
       orderBy: { createdAt: 'desc' },
       ...(include ? { include } : {}),
     });
+    if (modelConfig.modelName === "configParameter" && Array.isArray(records)) {
+      const safe = records.map((r: any) =>
+        r.key === "SMTP_PASS" && r.value
+          ? { ...r, value: "[ENCRYPTED — manage via Email & SMTP tab]" }
+          : r
+      );
+      return NextResponse.json(safe);
+    }
     return NextResponse.json(records);
   } catch (error: any) {
     return NextResponse.json({ error: error.message }, { status: 500 });
