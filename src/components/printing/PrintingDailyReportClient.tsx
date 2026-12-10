@@ -932,7 +932,7 @@ export function PrintingDailyReportClient() {
                   const rowKey = getPrintingReportRowKey(row, idx);
                   return (
                     <tr
-                      key={row.id || rowKey}
+                      key={idx}
                       className={`hover:bg-slate-50/80 transition-colors ${
                         idx % 2 === 1 ? "bg-slate-50/30" : "bg-white"
                       }`}
@@ -1290,7 +1290,7 @@ export function PrintingDailyReportClient() {
 
             return (
               <div
-                key={row.id || rowKey}
+                key={idx}
                 className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden transition-all"
               >
                 {/* Header Strip (Accordion Toggle) */}
