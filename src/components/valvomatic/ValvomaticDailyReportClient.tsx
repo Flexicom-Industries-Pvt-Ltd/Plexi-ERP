@@ -318,9 +318,35 @@ export function ValvomaticDailyReportClient() {
 
   const autoSaveResetRef = useRef(autoSave.reset);
   autoSaveResetRef.current = autoSave.reset;
+  const fetchSeqRef = useRef(0);
+  const scopeKeyRef = useRef(`${date}|${shiftName}|${machineNo}`);
+  scopeKeyRef.current = `${date}|${shiftName}|${machineNo}`;
+
+  const resetLocalScopeBeforeSwitch = useCallback(() => {
+    void autoSave.flush({ keepalive: true });
+    autoSaveResetRef.current?.(null);
+    hasUnsavedLocalEditsRef.current = false;
+    deletedEntryIdsRef.current.clear();
+    activeFocusedCellRef.current = null;
+    setFocusedCellState(null);
+    lastSavedPayloadRef.current = "";
+    setStatus("DRAFT");
+    setOperatorName("");
+    setSupervisorName("");
+    setRemarks("");
+    setEntries([
+      createEmptyValvomaticRow(1),
+      createEmptyValvomaticRow(2),
+      createEmptyValvomaticRow(3),
+      createEmptyValvomaticRow(4),
+      createEmptyValvomaticRow(5),
+    ]);
+  }, [autoSave]);
 
   // Fetch report data for Date, Shift, and Machine
   const fetchReportData = useCallback(async (silent: boolean = false) => {
+    const reqScope = `${date}|${shiftName}|${machineNo}`;
+    const reqId = !silent ? ++fetchSeqRef.current : fetchSeqRef.current;
     if (!silent) {
       setLoading(true);
       autoSaveResetRef.current?.(null);
@@ -334,6 +360,7 @@ export function ValvomaticDailyReportClient() {
         { cache: "no-store" }
       );
       const json = await res.json();
+      if (reqScope !== scopeKeyRef.current || (!silent && reqId !== fetchSeqRef.current)) return;
 
       if (json.success && json.report) {
         const rep = json.report;
@@ -393,11 +420,11 @@ export function ValvomaticDailyReportClient() {
         }
       }
     } catch (err: any) {
-      if (!silent) {
+      if (!silent && reqId === fetchSeqRef.current) {
         toast.error(err.message || "Failed to load Valvomatic production report");
       }
     } finally {
-      if (!silent) setLoading(false);
+      if (!silent && reqId === fetchSeqRef.current) setLoading(false);
     }
   }, [date, shiftName, machineNo]);
 
@@ -821,10 +848,10 @@ export function ValvomaticDailyReportClient() {
                 type="date"
                 value={date}
                 onChange={(e) => {
-                  void autoSave.flush({ keepalive: true });
-                  hasUnsavedLocalEditsRef.current = false;
-                  deletedEntryIdsRef.current.clear();
-                  setDate(e.target.value);
+                  const nextDate = e.target.value;
+                  if (!/^\d{4}-\d{2}-\d{2}$/.test(nextDate)) return;
+                  resetLocalScopeBeforeSwitch();
+                  setDate(nextDate);
                 }}
                 className="w-full text-xs px-2.5 py-1.5 border border-slate-300 rounded-lg focus:outline-hidden focus:ring-1 focus:ring-primary"
               />
@@ -836,9 +863,7 @@ export function ValvomaticDailyReportClient() {
             <UniversalShiftSelector
               value={shiftName}
               onChange={(val) => {
-                void autoSave.flush({ keepalive: true });
-                hasUnsavedLocalEditsRef.current = false;
-                deletedEntryIdsRef.current.clear();
+                resetLocalScopeBeforeSwitch();
                 setShiftName(val);
               }}
               mode="byName"
@@ -852,9 +877,7 @@ export function ValvomaticDailyReportClient() {
             <select
               value={machineNo}
               onChange={(e) => {
-                void autoSave.flush({ keepalive: true });
-                hasUnsavedLocalEditsRef.current = false;
-                deletedEntryIdsRef.current.clear();
+                resetLocalScopeBeforeSwitch();
                 setMachineNo(e.target.value);
               }}
               className="w-full text-xs px-2.5 py-1.5 border border-slate-300 rounded-lg focus:outline-hidden focus:ring-1 focus:ring-primary bg-white"

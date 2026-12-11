@@ -54,8 +54,21 @@ export function reconcileServerValvomaticWastageEntries({
   }
 
   const localMap = new Map<string, ValvomaticWastageEntryItem>();
+  const uncommittedByRoll = new Map<string, { key: string; item: ValvomaticWastageEntryItem }>();
+  const uncommittedBySeq = new Map<number, { key: string; item: ValvomaticWastageEntryItem }>();
   localEntries.forEach((e, idx) => {
-    localMap.set(getValvomaticWastageRowKey(e, idx), e);
+    const k = getValvomaticWastageRowKey(e, idx);
+    localMap.set(k, e);
+    if (!e.id) {
+      const roll = e.rollNumber?.trim().toUpperCase();
+      if (roll && !uncommittedByRoll.has(roll)) {
+        uncommittedByRoll.set(roll, { key: k, item: e });
+      }
+      const seq = e.sequence ?? idx + 1;
+      if (!roll && !uncommittedBySeq.has(seq)) {
+        uncommittedBySeq.set(seq, { key: k, item: e });
+      }
+    }
   });
 
   const merged: ValvomaticWastageEntryItem[] = [];
@@ -76,7 +89,22 @@ export function reconcileServerValvomaticWastageEntries({
       return;
     }
 
-    const localMatch = localMap.get(key);
+    let localMatch = localMap.get(key);
+    let matchedLocalKey = key;
+    if (!localMatch) {
+      const sRoll = serverEntry.rollNumber?.trim().toUpperCase();
+      const rollHit = sRoll ? uncommittedByRoll.get(sRoll) : undefined;
+      if (rollHit) {
+        localMatch = rollHit.item;
+        matchedLocalKey = rollHit.key;
+      } else if (!sRoll) {
+        const seqHit = uncommittedBySeq.get(serverEntry.sequence ?? sIdx + 1);
+        if (seqHit) {
+          localMatch = seqHit.item;
+          matchedLocalKey = seqHit.key;
+        }
+      }
+    }
 
     if (!localMatch) {
       merged.push(
@@ -86,9 +114,10 @@ export function reconcileServerValvomaticWastageEntries({
     }
 
     processedKeys.add(key);
+    processedKeys.add(matchedLocalKey);
 
     // If this row has an actively focused cell, keep user's live keystrokes
-    if (focusedCell && focusedCell.rowKey === key) {
+    if (focusedCell && (focusedCell.rowKey === key || focusedCell.rowKey === matchedLocalKey)) {
       const activeField = focusedCell.field;
       const combined: ValvomaticWastageEntryItem = {
         ...serverEntry,
