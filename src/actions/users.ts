@@ -26,7 +26,7 @@ async function getActorContext() {
 }
 
 export const createUser = safeAction(CreateUserSchema, async (data) => {
-  await requirePermission([Module.SETTINGS, Module.USERS], "canCreate");
+  await requirePermission(Module.USERS, "canCreate");
   const { actorIsSuperAdmin } = await getActorContext();
   const result = await UserService.createUser(data, { actorIsSuperAdmin });
   revalidatePath("/dashboard/settings/users");
@@ -34,7 +34,7 @@ export const createUser = safeAction(CreateUserSchema, async (data) => {
 });
 
 export const updateUser = safeAction(UpdateUserSchema, async (data) => {
-  await requirePermission([Module.SETTINGS, Module.USERS], "canUpdate");
+  await requirePermission(Module.USERS, "canUpdate");
   const { actorIsSuperAdmin } = await getActorContext();
   const { id, ...updateData } = data;
   const result = await UserService.updateUser(id, updateData, { actorIsSuperAdmin });
@@ -43,7 +43,7 @@ export const updateUser = safeAction(UpdateUserSchema, async (data) => {
 });
 
 export const toggleUserStatus = safeAction(ToggleStatusSchema, async (data) => {
-  await requirePermission([Module.SETTINGS, Module.USERS], "canUpdate");
+  await requirePermission(Module.USERS, "canUpdate");
   const { actorIsSuperAdmin } = await getActorContext();
   const { id, isActive } = data;
   const result = await UserService.toggleStatus(id, isActive, { actorIsSuperAdmin });
@@ -52,7 +52,7 @@ export const toggleUserStatus = safeAction(ToggleStatusSchema, async (data) => {
 });
 
 export const deleteUser = safeAction(DeleteUserSchema, async (data) => {
-  await requirePermission([Module.SETTINGS, Module.USERS], "canDelete");
+  await requirePermission(Module.USERS, "canDelete");
   const { userId, actorIsSuperAdmin } = await getActorContext();
   const result = await UserService.deleteUser(data.id, userId, { actorIsSuperAdmin });
   revalidatePath("/dashboard/settings/users");
@@ -65,7 +65,7 @@ export const updateProfile = safeAction(UpdateProfileSchema, async (data) => {
     throw new Error("Unauthorized");
   }
   if (session.user.id !== data.id) {
-    await requirePermission([Module.SETTINGS, Module.USERS], "canUpdate");
+    await requirePermission(Module.USERS, "canUpdate");
   }
   const roleName =
     session.user.role || (session.user as { roleName?: string }).roleName;

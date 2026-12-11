@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback } from "react";
 import { toast } from "sonner";
 import { Plus, Loader2, Edit2, Trash2, X } from "lucide-react";
 import { PRODUCTION_PHASES, CHARACTERISTIC_FIELD_TYPES, phaseLabel } from "@/lib/production/phases";
+import { useModulePermissions } from "@/components/providers/PermissionsProvider";
 
 interface Definition {
   id: string;
@@ -29,6 +30,7 @@ const emptyForm = () => ({
 });
 
 export function CharacteristicDefinitionsClient() {
+  const { canCreate, canUpdate, canDelete } = useModulePermissions("PRODUCTION");
   const [definitions, setDefinitions] = useState<Definition[]>([]);
   const [loading, setLoading] = useState(true);
   const [phaseFilter, setPhaseFilter] = useState("");
@@ -147,12 +149,14 @@ export function CharacteristicDefinitionsClient() {
             <option key={p.value} value={p.value}>{p.label}</option>
           ))}
         </select>
-        <button
-          onClick={openCreate}
-          className="inline-flex items-center gap-2 px-4 py-2 bg-primary text-white rounded-lg text-sm font-medium"
-        >
-          <Plus className="h-4 w-4" /> Add Definition
-        </button>
+        {canCreate && (
+          <button
+            onClick={openCreate}
+            className="inline-flex items-center gap-2 px-4 py-2 bg-primary text-white rounded-lg text-sm font-medium"
+          >
+            <Plus className="h-4 w-4" /> Add Definition
+          </button>
+        )}
       </div>
 
       {loading ? (
@@ -193,8 +197,8 @@ export function CharacteristicDefinitionsClient() {
                     </span>
                   </td>
                   <td className="px-4 py-3 text-right">
-                    <button onClick={() => openEdit(def)} className="p-1 text-slate-400 hover:text-primary"><Edit2 className="h-4 w-4" /></button>
-                    <button onClick={() => setDeletingId(def.id)} className="p-1 text-slate-400 hover:text-red-500"><Trash2 className="h-4 w-4" /></button>
+                    {canUpdate && <button onClick={() => openEdit(def)} className="p-1 text-slate-400 hover:text-primary" title="Edit definition"><Edit2 className="h-4 w-4" /></button>}
+                    {canDelete && <button onClick={() => setDeletingId(def.id)} className="p-1 text-slate-400 hover:text-red-500" title="Delete definition"><Trash2 className="h-4 w-4" /></button>}
                   </td>
                 </tr>
               ))}

@@ -16,7 +16,7 @@ export default async function SettingsLayout({
   const hasSettingsAccess =
     isSuperAdmin || hasModulePermission(perms, Module.SETTINGS, "canRead");
   const hasUsersAccess =
-    isSuperAdmin || hasModulePermission(perms, [Module.USERS, Module.SETTINGS], "canRead");
+    isSuperAdmin || hasModulePermission(perms, Module.USERS, "canRead");
 
   return (
     <div className="w-full max-w-[1400px] mx-auto px-4 sm:px-6 py-4 sm:py-5 space-y-5 text-[#111111]">

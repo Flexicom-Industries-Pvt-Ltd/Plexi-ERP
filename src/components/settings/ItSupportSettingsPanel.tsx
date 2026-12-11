@@ -7,8 +7,10 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
 import { extractApiError, unwrapApiData } from "@/lib/api-client-utils";
+import { useModulePermissions } from "@/components/providers/PermissionsProvider";
 
 export function ItSupportSettingsPanel() {
+  const { canUpdate } = useModulePermissions("SETTINGS");
   const [supportEmail, setSupportEmail] = useState("");
   const [supportPhone, setSupportPhone] = useState("");
   const [smtpEnabled, setSmtpEnabled] = useState(false);
@@ -102,7 +104,7 @@ export function ItSupportSettingsPanel() {
           </span>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+        <fieldset disabled={!canUpdate} className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs border-0 p-0 m-0">
           <div>
             <label className="block font-medium text-foreground mb-1">
               IT Team Recipient Email
@@ -127,7 +129,7 @@ export function ItSupportSettingsPanel() {
               className="h-9 text-xs"
             />
           </div>
-        </div>
+        </fieldset>
 
         <div className="flex items-start gap-2 rounded-lg border border-border/60 bg-muted/25 p-3 text-[11px] text-muted-foreground leading-relaxed">
           <Info className="h-4 w-4 text-primary shrink-0 mt-0.5" />
@@ -136,17 +138,19 @@ export function ItSupportSettingsPanel() {
           </div>
         </div>
 
-        <div className="flex justify-end pt-2 border-t border-border/50">
-          <Button type="submit" size="sm" disabled={saving} className="h-9 px-4 text-xs bg-slate-900 hover:bg-slate-800 text-white cursor-pointer">
-            {saving ? (
-              <span className="inline-flex items-center gap-1.5">
-                <Loader2 className="h-3.5 w-3.5 animate-spin" /> Saving...
-              </span>
-            ) : (
-              "Save IT Support Settings"
-            )}
-          </Button>
-        </div>
+        {canUpdate && (
+          <div className="flex justify-end pt-2 border-t border-border/50">
+            <Button type="submit" size="sm" disabled={saving} className="h-9 px-4 text-xs bg-slate-900 hover:bg-slate-800 text-white cursor-pointer">
+              {saving ? (
+                <span className="inline-flex items-center gap-1.5">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" /> Saving...
+                </span>
+              ) : (
+                "Save IT Support Settings"
+              )}
+            </Button>
+          </div>
+        )}
       </Card>
     </form>
   );

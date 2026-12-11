@@ -137,7 +137,7 @@ export function DynamicFormModal({ modelConfig, initialData, onClose, onSuccess 
       <div className="bg-white rounded-xl shadow-xl w-full max-w-lg overflow-hidden animate-in fade-in zoom-in-95 duration-200">
         <div className="px-5 py-4 border-b border-slate-200 flex justify-between items-center">
           <h3 className="text-sm font-semibold text-slate-900">
-            {initialData ? "Edit" : "New"} {modelConfig.title.replace(/s$/, "")}
+            {initialData ? "Edit" : "New"} {modelConfig.title.replace(/ies$/, "y").replace(/s$/, "")}
           </h3>
           <button
             type="button"

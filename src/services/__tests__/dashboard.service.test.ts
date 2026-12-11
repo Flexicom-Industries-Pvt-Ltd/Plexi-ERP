@@ -231,4 +231,37 @@ describe("DashboardService", () => {
 
     expect(db.inventoryItem.count).toHaveBeenCalledTimes(2);
   });
+
+  it("isolates CONVERTEX and VALVOMATIC stages strictly in production pulse", async () => {
+    db.convertexDailyReport.aggregate.mockResolvedValue({
+      _sum: { totalProductionPcs: 2400, totalProductionKg: 180, totalWastageKg: 4, totalTargetPcs: 2500 },
+    } as any);
+    db.valvomaticDailyReport.aggregate.mockResolvedValue({
+      _sum: { totalProductionPcs: 1500, totalProductionKg: 110, totalWastageKg: 2, totalTargetPcs: 1600 },
+    } as any);
+
+    const convOnly = await DashboardService.getOverview({
+      isSuperAdmin: false,
+      permissions: [{ module: Module.CONVERTEX, canRead: true }],
+      scope: "today",
+      now: new Date("2026-12-09T11:00:00.000Z"),
+    });
+
+    expect(convOnly.production?.stages.map((s) => s.key)).toEqual(["convertex"]);
+    expect(convOnly.production?.stages[0].module).toBe(Module.CONVERTEX);
+    expect(db.valvomaticDailyReport.aggregate).not.toHaveBeenCalled();
+
+    vi.clearAllMocks();
+
+    const valvoOnly = await DashboardService.getOverview({
+      isSuperAdmin: false,
+      permissions: [{ module: Module.VALVOMATIC, canRead: true }],
+      scope: "today",
+      now: new Date("2026-12-09T11:00:00.000Z"),
+    });
+
+    expect(valvoOnly.production?.stages.map((s) => s.key)).toEqual(["valvomatic"]);
+    expect(valvoOnly.production?.stages[0].module).toBe(Module.VALVOMATIC);
+    expect(db.convertexDailyReport.aggregate).not.toHaveBeenCalled();
+  });
 });

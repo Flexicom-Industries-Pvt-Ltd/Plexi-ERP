@@ -59,6 +59,7 @@ import {
 import { RealtimeSyncBadge } from "@/components/production/RealtimeSyncBadge";
 import { AutoSaveStatusPill } from "@/components/production/AutoSaveStatusPill";
 import { getClientSession } from "@/lib/client-session";
+import { useModulePermissions } from "@/components/providers/PermissionsProvider";
 
 const LoomRollCuttingPrintModal = dynamic(
   () => import("./LoomRollCuttingPrintModal").then((m) => m.LoomRollCuttingPrintModal),
@@ -107,6 +108,11 @@ interface AvailableSupervisor {
 }
 
 export function LoomRollCuttingSection() {
+  const { canWrite, canDelete } = useModulePermissions("LOOM");
+  const contractorPerm = useModulePermissions(["DATA_CENTRE", "PRODUCTION", "SETTINGS"]);
+  const isReadOnly = !canWrite;
+  const isReadOnlyRef = useRef(isReadOnly);
+  isReadOnlyRef.current = isReadOnly;
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [autoSaving, setAutoSaving] = useState(false);
@@ -340,7 +346,7 @@ export function LoomRollCuttingSection() {
 
   // Immediate or debounced auto-save function
   const triggerAutoSave = useCallback(async (isImmediate: boolean = false, keepalive: boolean = false) => {
-    if (!latestPayloadRef.current || isInitialMountRef.current) return;
+    if (isReadOnly || !latestPayloadRef.current || isInitialMountRef.current) return;
     const currentPayload = latestPayloadRef.current;
     const serialized = serializeRollCuttingPayload(
       currentPayload.date,
@@ -458,6 +464,7 @@ export function LoomRollCuttingSection() {
   // Immediate flush on page reload, tab close, or navigation hide
   useEffect(() => {
     const handleUnloadOrHide = () => {
+      if (isReadOnlyRef.current) return;
       if (latestPayloadRef.current && !isInitialMountRef.current) {
         const currentPayload = latestPayloadRef.current;
         const cleanEntries = (currentPayload.entries || [])
@@ -706,6 +713,7 @@ export function LoomRollCuttingSection() {
 
   // Add new roll entry (fills first untouched starter row if available, otherwise appends)
   const handleAddEntry = async () => {
+    if (isReadOnly) return;
     hasUnsavedLocalEditsRef.current = true;
     const lastPopulated = populatedEntries[populatedEntries.length - 1];
     let nextRoll = suggestedRollNumberRef.current || suggestedRollNumber;
@@ -763,6 +771,7 @@ export function LoomRollCuttingSection() {
 
   // Duplicate an entry
   const handleDuplicateEntry = async (index: number) => {
+    if (isReadOnly) return;
     hasUnsavedLocalEditsRef.current = true;
     const target = entries[index];
     let nextRoll = generateNextRollNumber(suggestedRollNumberRef.current || target.rollNumber, selectedDate);
@@ -803,6 +812,7 @@ export function LoomRollCuttingSection() {
 
   // Delete an entry
   const handleDeleteEntry = (index: number) => {
+    if (isReadOnly) return;
     hasUnsavedLocalEditsRef.current = true;
     const target = entries[index];
     if (target) {
@@ -824,6 +834,7 @@ export function LoomRollCuttingSection() {
 
   // Submit Report & Sync to Roll Stock
   const handleSubmitReport = async () => {
+    if (isReadOnly) return;
     if (populatedEntries.length === 0) {
       toast.error("Please fill at least one roll cutting entry before submitting");
       return;
@@ -954,14 +965,16 @@ export function LoomRollCuttingSection() {
               Print Preview
             </button>
 
-            <button
-              onClick={handleSubmitReport}
-              disabled={submitting || loading || populatedEntries.length === 0}
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground transition-colors cursor-pointer shadow-xs disabled:opacity-50"
-            >
-              <CheckCircle2 className="w-3.5 h-3.5" />
-              {submitting ? "Submitting..." : "Submit & Sync Roll Stock"}
-            </button>
+            {!isReadOnly && (
+              <button
+                onClick={handleSubmitReport}
+                disabled={submitting || loading || populatedEntries.length === 0}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground transition-colors cursor-pointer shadow-xs disabled:opacity-50"
+              >
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                {submitting ? "Submitting..." : "Submit & Sync Roll Stock"}
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -1007,8 +1020,9 @@ export function LoomRollCuttingSection() {
           </label>
           <select
             value={supervisorName}
+            disabled={isReadOnly}
             onChange={(e) => setSupervisorName(e.target.value)}
-            className="w-full text-xs font-medium px-3 py-2 rounded-lg border bg-background text-foreground focus:ring-2 focus:ring-primary/20 outline-hidden cursor-pointer"
+            className="w-full text-xs font-medium px-3 py-2 rounded-lg border bg-background text-foreground focus:ring-2 focus:ring-primary/20 outline-hidden cursor-pointer disabled:opacity-60"
           >
             <option value="">— Select Supervisor —</option>
             {availableSupervisors.map((s) => (
@@ -1206,16 +1220,19 @@ export function LoomRollCuttingSection() {
             </span>
           </div>
 
-          <button
-            onClick={handleAddEntry}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground transition-colors cursor-pointer shadow-xs"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            Add Roll Row
-          </button>
+          {!isReadOnly && (
+            <button
+              onClick={handleAddEntry}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground transition-colors cursor-pointer shadow-xs"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              Add Roll Row
+            </button>
+          )}
         </div>
 
         <div className={isFullscreen ? "overflow-x-auto overflow-y-auto flex-1 border rounded-lg bg-card" : "overflow-x-auto min-h-[300px]"}>
+          <fieldset disabled={isReadOnly} className="border-0 p-0 m-0 min-w-0 block">
           <table className="w-full text-xs text-left border-collapse min-w-[2200px]">
             <thead>
               <tr className="bg-slate-100 border-b border-slate-200 text-xs font-bold uppercase tracking-wider text-slate-700">
@@ -1371,11 +1388,15 @@ export function LoomRollCuttingSection() {
                         placeholder="In-House / Direct"
                         compact={true}
                         inputClassName="h-8 text-xs font-semibold"
-                        onAddNew={() => {
-                          setTargetEntryIndexForNewContractor(idx);
-                          setQuickContractorModalOpen(true);
-                        }}
-                        addNewLabel="+ Register New Contractor..."
+                        {...(!isReadOnly && contractorPerm.canCreate
+                          ? {
+                              onAddNew: () => {
+                                setTargetEntryIndexForNewContractor(idx);
+                                setQuickContractorModalOpen(true);
+                              },
+                              addNewLabel: "+ Register New Contractor...",
+                            }
+                          : {})}
                       />
                     </td>
 
@@ -1488,22 +1509,26 @@ export function LoomRollCuttingSection() {
 
                     {/* Row Actions */}
                     <td className="p-2 text-center">
-                      <div className="flex items-center justify-center gap-1.5">
-                        <button
-                          onClick={() => handleDuplicateEntry(idx)}
-                          className="p-2 rounded-lg text-slate-500 hover:text-sky-600 hover:bg-sky-50 dark:hover:bg-sky-950/40 border border-transparent hover:border-sky-200 transition-colors cursor-pointer"
-                          title="Duplicate row for next roll cut"
-                        >
-                          <Copy className="w-4 h-4" />
-                        </button>
-                        <button
-                          onClick={() => handleDeleteEntry(idx)}
-                          className="p-2 rounded-lg text-slate-500 hover:text-destructive hover:bg-destructive/10 border border-transparent hover:border-destructive/20 transition-colors cursor-pointer"
-                          title="Delete entry"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </div>
+                      {!isReadOnly && (
+                        <div className="flex items-center justify-center gap-1.5">
+                          <button
+                            onClick={() => handleDuplicateEntry(idx)}
+                            className="p-2 rounded-lg text-slate-500 hover:text-sky-600 hover:bg-sky-50 dark:hover:bg-sky-950/40 border border-transparent hover:border-sky-200 transition-colors cursor-pointer"
+                            title="Duplicate row for next roll cut"
+                          >
+                            <Copy className="w-4 h-4" />
+                          </button>
+                          {canDelete && (
+                            <button
+                              onClick={() => handleDeleteEntry(idx)}
+                              className="p-2 rounded-lg text-slate-500 hover:text-destructive hover:bg-destructive/10 border border-transparent hover:border-destructive/20 transition-colors cursor-pointer"
+                              title="Delete entry"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          )}
+                        </div>
+                      )}
                     </td>
                   </tr>
                 ))
@@ -1528,17 +1553,20 @@ export function LoomRollCuttingSection() {
                 <td className="p-3 border-r"></td>
                 <td className="p-3 border-r"></td>
                 <td className="p-3 text-center">
-                  <button
-                    onClick={handleAddEntry}
-                    className="inline-flex items-center justify-center p-2 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 transition-colors cursor-pointer shadow-xs"
-                    title="Add another row"
-                  >
-                    <Plus className="w-4 h-4" />
-                  </button>
+                  {!isReadOnly && (
+                    <button
+                      onClick={handleAddEntry}
+                      className="inline-flex items-center justify-center p-2 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 transition-colors cursor-pointer shadow-xs"
+                      title="Add another row"
+                    >
+                      <Plus className="w-4 h-4" />
+                    </button>
+                  )}
                 </td>
               </tr>
             </tfoot>
           </table>
+          </fieldset>
           <datalist id="roll-cutting-loom-options">
             {Array.from({ length: 91 }, (_, i) => i + 1).map((num) => (
               <option key={num} value={num}>
@@ -1581,14 +1609,16 @@ export function LoomRollCuttingSection() {
             </div>
 
             {/* Primary Add Roll Button */}
-            <button
-              data-testid="mobile-add-roll"
-              onClick={handleAddEntry}
-              className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-bold text-white bg-primary hover:bg-primary/90 rounded-xl transition-all shadow-xs shrink-0 cursor-pointer"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              <span>Add Roll</span>
-            </button>
+            {!isReadOnly && (
+              <button
+                data-testid="mobile-add-roll"
+                onClick={handleAddEntry}
+                className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-bold text-white bg-primary hover:bg-primary/90 rounded-xl transition-all shadow-xs shrink-0 cursor-pointer"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>Add Roll</span>
+              </button>
+            )}
           </div>
 
           {/* Auto-save & Secondary Action Toolbar */}
@@ -1630,13 +1660,15 @@ export function LoomRollCuttingSection() {
                 <FileSpreadsheet className="h-3.5 w-3.5" />
               </button>
 
-              <button
-                onClick={handleSubmitReport}
-                disabled={submitting || loading || populatedEntries.length === 0}
-                className="!min-h-0 h-8 px-3 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl shadow-2xs transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap"
-              >
-                <span>{submitting ? "..." : "Submit"}</span>
-              </button>
+              {!isReadOnly && (
+                <button
+                  onClick={handleSubmitReport}
+                  disabled={submitting || loading || populatedEntries.length === 0}
+                  className="!min-h-0 h-8 px-3 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl shadow-2xs transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                >
+                  <span>{submitting ? "..." : "Submit"}</span>
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -1696,6 +1728,7 @@ export function LoomRollCuttingSection() {
               <span>Shift Supervisor:</span>
             </label>
             <UniversalPersonnelInput
+              disabled={isReadOnly}
               value={supervisorName}
               onChange={(val) => {
                 setSupervisorName(val);
@@ -1865,6 +1898,7 @@ export function LoomRollCuttingSection() {
 
                   {/* Expanded Body */}
                   {isExpanded && (
+                    <fieldset disabled={isReadOnly} className="border-0 p-0 m-0 min-w-0 block">
                     <div className="p-3 pt-0 border-t border-slate-100 space-y-3 bg-slate-50/30">
                       {/* Row 1: Roll # (col-span-3), Loom # & Size */}
                       <div className="pt-2 grid grid-cols-5 gap-2">
@@ -1956,16 +1990,18 @@ export function LoomRollCuttingSection() {
                         <div>
                           <div className="h-5 flex items-center justify-between mb-1">
                             <label className="text-[10px] font-bold text-slate-500">Contractor:</label>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setTargetEntryIndexForNewContractor(idx);
-                                setQuickContractorModalOpen(true);
-                              }}
-                              className="!min-h-0 text-[10px] font-bold text-primary hover:underline cursor-pointer"
-                            >
-                              + New
-                            </button>
+                            {!isReadOnly && contractorPerm.canCreate && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setTargetEntryIndexForNewContractor(idx);
+                                  setQuickContractorModalOpen(true);
+                                }}
+                                className="!min-h-0 text-[10px] font-bold text-primary hover:underline cursor-pointer"
+                              >
+                                + New
+                              </button>
+                            )}
                           </div>
                           <select
                             value={entry.contractor || ""}
@@ -2111,26 +2147,31 @@ export function LoomRollCuttingSection() {
                       </div>
 
                       {/* Actions: Duplicate & Delete */}
-                      <div className="flex items-center justify-between pt-2 border-t border-slate-100">
-                        <button
-                          type="button"
-                          onClick={() => handleDuplicateEntry(idx)}
-                          className="!min-h-0 h-8 px-3 text-xs font-semibold text-sky-700 bg-sky-50 hover:bg-sky-100 border border-sky-200 rounded-xl transition-all inline-flex items-center gap-1.5 cursor-pointer shadow-2xs"
-                        >
-                          <Copy className="h-3.5 w-3.5" />
-                          <span>Duplicate for Next Roll</span>
-                        </button>
+                      {!isReadOnly && (
+                        <div className="flex items-center justify-between pt-2 border-t border-slate-100">
+                          <button
+                            type="button"
+                            onClick={() => handleDuplicateEntry(idx)}
+                            className="!min-h-0 h-8 px-3 text-xs font-semibold text-sky-700 bg-sky-50 hover:bg-sky-100 border border-sky-200 rounded-xl transition-all inline-flex items-center gap-1.5 cursor-pointer shadow-2xs"
+                          >
+                            <Copy className="h-3.5 w-3.5" />
+                            <span>Duplicate for Next Roll</span>
+                          </button>
 
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteEntry(idx)}
-                          className="!min-h-0 h-8 w-8 text-rose-500 hover:text-rose-700 hover:bg-rose-50 border border-transparent hover:border-rose-200 rounded-xl transition-all flex items-center justify-center cursor-pointer"
-                          title="Delete roll"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
-                      </div>
+                          {canDelete && (
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteEntry(idx)}
+                              className="!min-h-0 h-8 w-8 text-rose-500 hover:text-rose-700 hover:bg-rose-50 border border-transparent hover:border-rose-200 rounded-xl transition-all flex items-center justify-center cursor-pointer"
+                              title="Delete roll"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          )}
+                        </div>
+                      )}
                     </div>
+                    </fieldset>
                   )}
                 </div>
               );
@@ -2139,26 +2180,28 @@ export function LoomRollCuttingSection() {
         </div>
 
         {/* Mobile Bottom Action Buttons */}
-        <div className="pt-2 space-y-2">
-          <button
-            type="button"
-            onClick={handleAddEntry}
-            className="w-full py-2.5 px-3 rounded-xl border border-dashed border-sky-300 bg-sky-50/70 hover:bg-sky-100/70 text-sky-800 text-xs font-bold transition-all flex items-center justify-center gap-1.5 shadow-2xs cursor-pointer"
-          >
-            <Plus className="h-4 w-4" />
-            <span>Add Another Roll Entry</span>
-          </button>
+        {!isReadOnly && (
+          <div className="pt-2 space-y-2">
+            <button
+              type="button"
+              onClick={handleAddEntry}
+              className="w-full py-2.5 px-3 rounded-xl border border-dashed border-sky-300 bg-sky-50/70 hover:bg-sky-100/70 text-sky-800 text-xs font-bold transition-all flex items-center justify-center gap-1.5 shadow-2xs cursor-pointer"
+            >
+              <Plus className="h-4 w-4" />
+              <span>Add Another Roll Entry</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={handleSubmitReport}
-            disabled={submitting || loading || populatedEntries.length === 0}
-            className="w-full py-2.5 text-xs font-bold rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs transition-all flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer"
-          >
-            <CheckCircle2 className="h-4 w-4" />
-            <span>{submitting ? "Submitting..." : "Submit Final Roll Cutting Report"}</span>
-          </button>
-        </div>
+            <button
+              type="button"
+              onClick={handleSubmitReport}
+              disabled={submitting || loading || populatedEntries.length === 0}
+              className="w-full py-2.5 text-xs font-bold rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs transition-all flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer"
+            >
+              <CheckCircle2 className="h-4 w-4" />
+              <span>{submitting ? "Submitting..." : "Submit Final Roll Cutting Report"}</span>
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Quick Register Contractor Modal */}
@@ -2250,7 +2293,7 @@ export function LoomRollCuttingSection() {
           currentPhotoUrl={entries[photoModalIndex].photoUrl || undefined}
           allowUpload={canUploadPhoto}
           allowCapture={canCapturePhoto}
-          disabled={false}
+          disabled={isReadOnly}
           onSavePhoto={(url) => {
             handleUpdateEntry(photoModalIndex, "photoUrl", url);
             setPhotoModalIndex(null);

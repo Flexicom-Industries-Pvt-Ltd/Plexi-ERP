@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Activity, Building2, Shield, Users } from "lucide-react";
+import { Activity, Building2, Server, Shield, Users } from "lucide-react";
 
 const SETTINGS_TABS = [
   {
@@ -29,6 +29,12 @@ const SETTINGS_TABS = [
     icon: Activity,
     requiresSettings: true,
   },
+  {
+    href: "/dashboard/settings/system",
+    label: "System Health",
+    icon: Server,
+    requiresSettings: true,
+  },
 ] as const;
 
 const PAGE_DESCRIPTIONS: Record<string, string> = {
@@ -40,6 +46,8 @@ const PAGE_DESCRIPTIONS: Record<string, string> = {
     "Define module-level CRUD access, evidence capture policies, and override permissions.",
   "/dashboard/settings/logs":
     "Real-time enterprise audit trail, request traces, diffs, and system telemetry.",
+  "/dashboard/settings/system":
+    "Monitor database readiness, cron retention jobs, biometric sync health, and export queues.",
 };
 
 interface SettingsShellHeaderProps {
@@ -54,7 +62,7 @@ export function SettingsShellHeader({
   const pathname = usePathname() || "/dashboard/settings/organization";
 
   const visibleTabs = SETTINGS_TABS.filter((tab) =>
-    tab.requiresSettings ? hasSettingsAccess : hasSettingsAccess || hasUsersAccess
+    tab.requiresSettings ? hasSettingsAccess : hasUsersAccess
   );
 
   const matchedDescription =

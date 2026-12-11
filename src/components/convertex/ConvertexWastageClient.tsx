@@ -43,6 +43,7 @@ import { useProductionRealtime } from "@/hooks/useProductionRealtime";
 import { useDebouncedAutoSave } from "@/hooks/useDebouncedAutoSave";
 import { RealtimeSyncBadge } from "@/components/production/RealtimeSyncBadge";
 import { AutoSaveStatusPill } from "@/components/production/AutoSaveStatusPill";
+import { useModulePermissions } from "@/components/providers/PermissionsProvider";
 
 const ConvertexWastagePrintModal = dynamic(
   () => import("./ConvertexWastagePrintModal").then((m) => m.ConvertexWastagePrintModal),
@@ -73,6 +74,8 @@ function createEmptyWastageRow(sequence: number): ConvertexWastageEntryItem {
 }
 
 export function ConvertexWastageClient() {
+  const { canWrite, canDelete } = useModulePermissions(["CONVERTEX", "PRODUCTION"]);
+  const isReadOnly = !canWrite;
   const [date, setDate] = useState<string>(() => format(new Date(), "yyyy-MM-dd"));
   const [shiftName, setShiftName] = useState<string>("Day Shift");
   const [machineNo, setMachineNo] = useState<string>("Convertex-1");
@@ -202,6 +205,7 @@ export function ConvertexWastageClient() {
   const autoSave = useDebouncedAutoSave({
     delayMs: 1500,
     onSave: async ({ keepalive }) => {
+      if (isReadOnly) return "skipped";
       const current = latestDataRef.current;
       if (!current.date || !current.shiftName) return "skipped";
 
@@ -280,9 +284,35 @@ export function ConvertexWastageClient() {
 
   const autoSaveResetRef = useRef(autoSave.reset);
   autoSaveResetRef.current = autoSave.reset;
+  const fetchSeqRef = useRef(0);
+  const scopeKeyRef = useRef(`${date}|${shiftName}|${machineNo}`);
+  scopeKeyRef.current = `${date}|${shiftName}|${machineNo}`;
+
+  const resetLocalScopeBeforeSwitch = useCallback(() => {
+    void autoSave.flush({ keepalive: true });
+    autoSaveResetRef.current?.(null);
+    hasUnsavedLocalEditsRef.current = false;
+    deletedEntryIdsRef.current.clear();
+    activeFocusedCellRef.current = null;
+    setFocusedCellState(null);
+    lastSavedPayloadRef.current = "";
+    setStatus("DRAFT");
+    setOperatorName("");
+    setSupervisorName("");
+    setRemarks("");
+    setEntries([
+      createEmptyWastageRow(1),
+      createEmptyWastageRow(2),
+      createEmptyWastageRow(3),
+      createEmptyWastageRow(4),
+      createEmptyWastageRow(5),
+    ]);
+  }, [autoSave]);
 
   // Fetch wastage report & linked production rolls (never triggered by operator/supervisor edits!)
   const fetchReportData = useCallback(async (silent: boolean = false) => {
+    const reqScope = `${date}|${shiftName}|${machineNo}`;
+    const reqId = !silent ? ++fetchSeqRef.current : fetchSeqRef.current;
     if (!silent) {
       setLoading(true);
       autoSaveResetRef.current?.(null);
@@ -296,6 +326,7 @@ export function ConvertexWastageClient() {
         { cache: "no-store" }
       );
       const json = await res.json();
+      if (reqScope !== scopeKeyRef.current || (!silent && reqId !== fetchSeqRef.current)) return;
 
       if (json.linkedProduction) {
         setLinkedProductionEntries(json.linkedProduction.entries || []);
@@ -364,9 +395,9 @@ export function ConvertexWastageClient() {
         autoSaveResetRef.current?.(null);
       }
     } catch (err: any) {
-      if (!silent) toast.error(err.message || "Failed to load Convertex wastage report");
+      if (!silent && reqId === fetchSeqRef.current) toast.error(err.message || "Failed to load Convertex wastage report");
     } finally {
-      if (!silent) setLoading(false);
+      if (!silent && reqId === fetchSeqRef.current) setLoading(false);
     }
   }, [date, shiftName, machineNo]);
 
@@ -401,6 +432,7 @@ export function ConvertexWastageClient() {
   // Explicit submit handler
   const executeSave = useCallback(
     async (targetStatus: "SUBMITTED" = "SUBMITTED") => {
+      if (isReadOnly) return;
       const current = latestDataRef.current;
       if (!current.date || !current.shiftName) return;
 
@@ -644,7 +676,7 @@ export function ConvertexWastageClient() {
               isSelfUpdate={realtime.isSelfUpdate}
             />
 
-            {linkedProductionEntries.length > 0 && (
+            {!isReadOnly && linkedProductionEntries.length > 0 && (
               <button
                 type="button"
                 onClick={handleImportFromProduction}
@@ -683,15 +715,17 @@ export function ConvertexWastageClient() {
               Print Report
             </button>
 
-            <button
-              type="button"
-              onClick={() => executeSave("SUBMITTED")}
-              disabled={saving}
-              className="inline-flex items-center gap-1.5 px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-semibold shadow-xs transition-colors"
-            >
-              {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileCheck className="w-4 h-4" />}
-              Submit Wastage
-            </button>
+            {!isReadOnly && (
+              <button
+                type="button"
+                onClick={() => executeSave("SUBMITTED")}
+                disabled={saving}
+                className="inline-flex items-center gap-1.5 px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-semibold shadow-xs transition-colors"
+              >
+                {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileCheck className="w-4 h-4" />}
+                Submit Wastage
+              </button>
+            )}
           </div>
         </div>
 
@@ -705,10 +739,10 @@ export function ConvertexWastageClient() {
               type="date"
               value={date}
               onChange={(e) => {
-                void autoSave.flush({ keepalive: true });
-                hasUnsavedLocalEditsRef.current = false;
-                deletedEntryIdsRef.current.clear();
-                setDate(e.target.value);
+                const nextDate = e.target.value;
+                if (!/^\d{4}-\d{2}-\d{2}$/.test(nextDate)) return;
+                resetLocalScopeBeforeSwitch();
+                setDate(nextDate);
               }}
               className="w-full px-3 py-1.5 text-sm border border-slate-200 rounded-md focus:ring-2 focus:ring-primary/20 focus:border-primary font-medium"
             />
@@ -721,9 +755,7 @@ export function ConvertexWastageClient() {
             <UniversalShiftSelector
               value={shiftName}
               onChange={(val) => {
-                void autoSave.flush({ keepalive: true });
-                hasUnsavedLocalEditsRef.current = false;
-                deletedEntryIdsRef.current.clear();
+                resetLocalScopeBeforeSwitch();
                 setShiftName(val);
               }}
               mode="byName"
@@ -739,9 +771,7 @@ export function ConvertexWastageClient() {
             <select
               value={machineNo}
               onChange={(e) => {
-                void autoSave.flush({ keepalive: true });
-                hasUnsavedLocalEditsRef.current = false;
-                deletedEntryIdsRef.current.clear();
+                resetLocalScopeBeforeSwitch();
                 setMachineNo(e.target.value);
               }}
               className="w-full px-3 py-1.5 text-sm border border-slate-200 rounded-md focus:ring-2 focus:ring-primary/20 focus:border-primary bg-white font-medium"
@@ -760,6 +790,7 @@ export function ConvertexWastageClient() {
               type="operator"
               section="CONVERTEX"
               value={operatorName}
+              disabled={isReadOnly}
               onChange={(name) => {
                 setOperatorName(name);
                 markDirtyAndTriggerAutoSave();
@@ -775,6 +806,7 @@ export function ConvertexWastageClient() {
             <UniversalPersonnelInput
               type="supervisor"
               value={supervisorName}
+              disabled={isReadOnly}
               onChange={(name) => {
                 setSupervisorName(name);
                 markDirtyAndTriggerAutoSave();
@@ -866,30 +898,36 @@ export function ConvertexWastageClient() {
               )}
             </button>
 
-            <button
-              onClick={handleAddRow}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary hover:bg-primary/90 text-white text-xs font-bold shadow-xs transition-colors"
-            >
-              <Plus className="h-4 w-4" />
-              Add Row
-            </button>
+            {!isReadOnly && (
+              <>
+                <button
+                  onClick={handleAddRow}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary hover:bg-primary/90 text-white text-xs font-bold shadow-xs transition-colors"
+                >
+                  <Plus className="h-4 w-4" />
+                  Add Row
+                </button>
 
-            <button
-              onClick={handleAdd5Rows}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold shadow-xs transition-colors"
-            >
-              <Plus className="h-3.5 w-3.5 text-slate-500" />
-              +5 Rows
-            </button>
+                <button
+                  onClick={handleAdd5Rows}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold shadow-xs transition-colors"
+                >
+                  <Plus className="h-3.5 w-3.5 text-slate-500" />
+                  +5 Rows
+                </button>
 
-            <button
-              onClick={handleResetToBlank}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-600 text-xs font-semibold shadow-xs transition-colors"
-              title="Reset sheet to 5 empty blank rows"
-            >
-              <RotateCcw className="h-3.5 w-3.5 text-slate-500" />
-              Reset Blank
-            </button>
+                {canDelete && (
+                  <button
+                    onClick={handleResetToBlank}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-600 text-xs font-semibold shadow-xs transition-colors"
+                    title="Reset sheet to 5 empty blank rows"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5 text-slate-500" />
+                    Reset Blank
+                  </button>
+                )}
+              </>
+            )}
           </div>
 
           <div className="flex items-center gap-3 text-xs text-slate-500">
@@ -905,6 +943,7 @@ export function ConvertexWastageClient() {
 
         {/* Scrollable Table */}
         <div className="overflow-x-auto flex-1 max-h-[680px]">
+          <fieldset disabled={isReadOnly} className="border-0 p-0 m-0 min-w-0 block">
           <table className="w-full text-left text-xs border-collapse min-w-[2100px]">
             <thead className="bg-slate-900 text-white font-semibold text-[11px] sticky top-0 z-10 uppercase tracking-wider">
               <tr>
@@ -1111,14 +1150,16 @@ export function ConvertexWastageClient() {
 
                     {/* Delete Action */}
                     <td className="py-1 px-1 text-center">
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveRow(index)}
-                        className="p-1.5 text-slate-400 hover:text-red-600 rounded hover:bg-red-50 transition-colors"
-                        title="Delete row"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                      {!isReadOnly && canDelete && (
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveRow(index)}
+                          className="p-1.5 text-slate-400 hover:text-red-600 rounded hover:bg-red-50 transition-colors"
+                          title="Delete row"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                     </td>
                   </tr>
                 );
@@ -1177,6 +1218,7 @@ export function ConvertexWastageClient() {
               </tr>
             </tfoot>
           </table>
+          </fieldset>
         </div>
       </div>
 
@@ -1187,34 +1229,40 @@ export function ConvertexWastageClient() {
         {/* Mobile Toolbar */}
         <div className="bg-white border border-slate-200 rounded-xl p-3 shadow-2xs flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={handleAddRow}
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-primary text-white text-xs font-bold shadow-xs active:scale-95 transition-all"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              <span>Add Row</span>
-            </button>
-            <button
-              type="button"
-              onClick={handleAdd5Rows}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-slate-700 text-xs font-semibold active:scale-95 transition-all"
-            >
-              <Plus className="h-3.5 w-3.5 text-slate-400" />
-              <span>+5</span>
-            </button>
-            <button
-              type="button"
-              onClick={handleResetToBlank}
-              className="p-1.5 rounded-lg border border-slate-200 bg-slate-50 text-slate-600 hover:text-rose-600 active:scale-95 transition-all"
-              title="Reset blank"
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-            </button>
+            {!isReadOnly && (
+              <>
+                <button
+                  type="button"
+                  onClick={handleAddRow}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-primary text-white text-xs font-bold shadow-xs active:scale-95 transition-all"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>Add Row</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleAdd5Rows}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-slate-700 text-xs font-semibold active:scale-95 transition-all"
+                >
+                  <Plus className="h-3.5 w-3.5 text-slate-400" />
+                  <span>+5</span>
+                </button>
+                {canDelete && (
+                  <button
+                    type="button"
+                    onClick={handleResetToBlank}
+                    className="p-1.5 rounded-lg border border-slate-200 bg-slate-50 text-slate-600 hover:text-rose-600 active:scale-95 transition-all"
+                    title="Reset blank"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </>
+            )}
           </div>
 
           <div className="flex items-center gap-2">
-            {linkedProductionEntries.length > 0 && (
+            {!isReadOnly && linkedProductionEntries.length > 0 && (
               <button
                 type="button"
                 onClick={handleImportFromProduction}
@@ -1231,7 +1279,7 @@ export function ConvertexWastageClient() {
         </div>
 
         {/* Mobile Cards List */}
-        <div className="space-y-3">
+        <fieldset disabled={isReadOnly} className="space-y-3 border-0 p-0 m-0 min-w-0 block">
           {entries.length === 0 ? (
             <div className="bg-white rounded-xl border border-dashed border-slate-300 p-8 text-center text-slate-400 text-xs">
               No wastage entries recorded. Tap &quot;Add Row&quot; or &quot;Sync&quot; from daily report.
@@ -1266,14 +1314,16 @@ export function ConvertexWastageClient() {
                       >
                         {entry.totalWastePct.toFixed(2)}% Scrap
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveRow(index)}
-                        className="p-1 text-slate-400 hover:text-rose-600 rounded active:scale-90 transition-all"
-                        title="Delete row"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                      {!isReadOnly && canDelete && (
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveRow(index)}
+                          className="p-1 text-slate-400 hover:text-rose-600 rounded active:scale-90 transition-all"
+                          title="Delete row"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                     </div>
                   </div>
 
@@ -1466,7 +1516,7 @@ export function ConvertexWastageClient() {
               );
             })
           )}
-        </div>
+        </fieldset>
 
         {/* Mobile Sticky Action Bar */}
         <div className="sticky bottom-3 z-20 bg-slate-900 text-white rounded-2xl p-3 shadow-xl border border-slate-800 flex items-center justify-between gap-3">
@@ -1491,15 +1541,17 @@ export function ConvertexWastageClient() {
               <Printer className="h-3.5 w-3.5" />
               <span>Print</span>
             </button>
-            <button
-              type="button"
-              onClick={() => executeSave("SUBMITTED")}
-              disabled={saving}
-              className="h-9 px-4 rounded-xl bg-slate-100 hover:bg-white text-slate-900 text-xs font-bold shadow-xs flex items-center gap-1.5"
-            >
-              {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileCheck className="h-3.5 w-3.5" />}
-              <span>Submit</span>
-            </button>
+            {!isReadOnly && (
+              <button
+                type="button"
+                onClick={() => executeSave("SUBMITTED")}
+                disabled={saving}
+                className="h-9 px-4 rounded-xl bg-slate-100 hover:bg-white text-slate-900 text-xs font-bold shadow-xs flex items-center gap-1.5"
+              >
+                {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileCheck className="h-3.5 w-3.5" />}
+                <span>Submit</span>
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -1511,13 +1563,14 @@ export function ConvertexWastageClient() {
         </label>
         <textarea
           rows={2}
+          disabled={isReadOnly}
           value={remarks}
           onChange={(e) => {
             setRemarks(e.target.value);
             markDirtyAndTriggerAutoSave();
           }}
           placeholder="Record scrap causes, quality defects, machine breakdown waste notes..."
-          className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:ring-2 focus:ring-primary/20 focus:border-primary resize-none"
+          className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:ring-2 focus:ring-primary/20 focus:border-primary resize-none disabled:bg-slate-50"
         />
       </div>
 

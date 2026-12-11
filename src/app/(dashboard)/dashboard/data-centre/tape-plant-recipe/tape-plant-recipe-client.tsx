@@ -37,6 +37,7 @@ import {
   resolveRecipeProfileForMode,
 } from "@/lib/tape-plant/recipe-formulation";
 import { exportTapelineMasterExcel } from "@/lib/tape-plant/master-export";
+import { useModulePermissions } from "@/components/providers/PermissionsProvider";
 
 export interface TapePlantRecipeRecord {
   id: string;
@@ -214,6 +215,7 @@ const BLEND_FIELDS: { key: keyof RecipeBlendProfile; label: string; hint: string
 ];
 
 export function TapePlantRecipeClient() {
+  const { canCreate, canUpdate, canDelete } = useModulePermissions(["DATA_CENTRE", "PRODUCTION"]);
   const [loading, setLoading] = useState(true);
   const [recipes, setRecipes] = useState<TapePlantRecipeRecord[]>([]);
   const [searchTerm, setSearchTerm] = useState("");
@@ -845,29 +847,33 @@ export function TapePlantRecipeClient() {
             Export .xlsx
           </button>
 
-          <button
-            type="button"
-            onClick={handleSeedDefaults}
-            disabled={seeding}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg border border-slate-200 transition-all active:scale-95 disabled:opacity-50"
-            title="Sync all 27 canonical Tapeline Master qualities and blends"
-          >
-            {seeding ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" />
-            )}
-            Sync Master Qualities
-          </button>
+          {canCreate && (
+            <button
+              type="button"
+              onClick={handleSeedDefaults}
+              disabled={seeding}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg border border-slate-200 transition-all active:scale-95 disabled:opacity-50"
+              title="Sync all 27 canonical Tapeline Master qualities and blends"
+            >
+              {seeding ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" />
+              )}
+              Sync Master Qualities
+            </button>
+          )}
 
-          <button
-            type="button"
-            onClick={handleOpenAddModal}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-primary hover:bg-primary/90 rounded-lg shadow-sm transition-all active:scale-95"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            Add Quality / Recipe
-          </button>
+          {canCreate && (
+            <button
+              type="button"
+              onClick={handleOpenAddModal}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-primary hover:bg-primary/90 rounded-lg shadow-sm transition-all active:scale-95"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Add Quality / Recipe
+            </button>
+          )}
         </div>
       </div>
 
@@ -1074,33 +1080,39 @@ export function TapePlantRecipeClient() {
                       {/* Actions */}
                       <td className="px-4 py-3 text-center">
                         <div className="flex items-center justify-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() => handleCopyRecipeToNew(r)}
-                            className="p-1.5 text-slate-500 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors"
-                            title="Copy Dual Formulation to New Quality"
-                          >
-                            <Copy className="h-3.5 w-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleOpenEditModal(r)}
-                            className="p-1.5 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
-                            title="Edit Quality / Dual Formulations"
-                          >
-                            <Edit2 className="h-3.5 w-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setDeletingId(r.id);
-                              setDeleteConfirmOpen(true);
-                            }}
-                            className="p-1.5 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
-                            title="Delete Quality"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
+                          {canCreate && (
+                            <button
+                              type="button"
+                              onClick={() => handleCopyRecipeToNew(r)}
+                              className="p-1.5 text-slate-500 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors"
+                              title="Copy Dual Formulation to New Quality"
+                            >
+                              <Copy className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                          {canUpdate && (
+                            <button
+                              type="button"
+                              onClick={() => handleOpenEditModal(r)}
+                              className="p-1.5 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
+                              title="Edit Quality / Dual Formulations"
+                            >
+                              <Edit2 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                          {canDelete && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setDeletingId(r.id);
+                                setDeleteConfirmOpen(true);
+                              }}
+                              className="p-1.5 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
+                              title="Delete Quality"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>

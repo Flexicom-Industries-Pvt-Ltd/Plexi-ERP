@@ -18,7 +18,13 @@ export async function GET(request: Request, context: { params: Promise<{ model: 
 
 
   try {
-    const include = modelConfig.modelName === "stock" ? { uom: true } : undefined;
+    const includeMap: Record<string, Record<string, boolean>> = {
+      stock: { uom: true },
+      subCategory: { category: true },
+      section: { department: true },
+      machine: { section: true },
+    };
+    const include = includeMap[modelConfig.modelName];
     const records = await (db as any)[modelConfig.modelName].findMany({
       orderBy: { createdAt: 'desc' },
       ...(include ? { include } : {}),

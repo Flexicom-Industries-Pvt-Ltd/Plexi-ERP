@@ -35,6 +35,7 @@ import { RecipeLoomSummaryItem, LoomMachineSummaryItem } from "@/lib/loom/loom-s
 import { UniversalQualityInput } from "@/components/ui/UniversalQualityInput";
 import { useProductionRealtime } from "@/hooks/useProductionRealtime";
 import { RealtimeSyncBadge } from "@/components/production/RealtimeSyncBadge";
+import { useModulePermissions } from "@/components/providers/PermissionsProvider";
 
 // Color group styling helper for changeover and matrix cards
 export const COLOR_GROUP_STYLES: Record<string, { bg: string; text: string; border: string; dot: string }> = {
@@ -50,6 +51,8 @@ export const COLOR_GROUP_STYLES: Record<string, { bg: string; text: string; bord
 };
 
 export function LoomSummarySection() {
+  const { canUpdate, canDelete } = useModulePermissions("LOOM");
+  const isReadOnly = !canUpdate;
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState<LoomSummaryDataset | null>(null);
 
@@ -188,6 +191,7 @@ export function LoomSummarySection() {
 
   // Single Loom Assign Handlers
   const handleOpenSingleLoomModal = (loomNo: number) => {
+    if (isReadOnly) return;
     const current = rawLoomList.find((l) => l.loomNumber === loomNo);
     setAssigningLoomNumber(loomNo);
     setAssigningQualityCode(current?.activeRecipe || availableRecipes[0]?.code || "");
@@ -263,6 +267,7 @@ export function LoomSummarySection() {
 
   // Bulk Recipe Looms Allocator Handlers
   const handleOpenBulkRecipeModal = (recipeCode?: string) => {
+    if (isReadOnly) return;
     let targetCode = recipeCode;
     if (!targetCode) {
       targetCode = recipeList[0]?.recipeQuality || availableRecipes[0]?.code || "";
@@ -513,25 +518,29 @@ export function LoomSummarySection() {
           />
 
           {/* Primary Action Button */}
-          <button
-            type="button"
-            onClick={() => handleOpenBulkRecipeModal()}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-primary hover:bg-primary/90 text-white text-xs font-semibold rounded-lg shadow-xs transition-colors cursor-pointer"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            <span>Assign Quality</span>
-          </button>
+          {!isReadOnly && (
+            <button
+              type="button"
+              onClick={() => handleOpenBulkRecipeModal()}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-primary hover:bg-primary/90 text-white text-xs font-semibold rounded-lg shadow-xs transition-colors cursor-pointer"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span>Assign Quality</span>
+            </button>
+          )}
 
           {/* Reset All to Blank Action */}
-          <button
-            type="button"
-            onClick={() => setResetConfirmModalOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-50 hover:bg-rose-50 text-slate-600 hover:text-rose-700 text-xs font-medium rounded-lg border border-slate-200 hover:border-rose-200 transition-colors cursor-pointer"
-            title="Wipe all loom assignments to start completely fresh"
-          >
-            <RotateCcw className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">Reset to Blank</span>
-          </button>
+          {!isReadOnly && canDelete && (
+            <button
+              type="button"
+              onClick={() => setResetConfirmModalOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-50 hover:bg-rose-50 text-slate-600 hover:text-rose-700 text-xs font-medium rounded-lg border border-slate-200 hover:border-rose-200 transition-colors cursor-pointer"
+              title="Wipe all loom assignments to start completely fresh"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Reset to Blank</span>
+            </button>
+          )}
 
           {/* Refresh */}
           <button
@@ -736,7 +745,7 @@ export function LoomSummarySection() {
                   <th className="py-2.5 px-3.5">Recipe Quality</th>
                   <th className="py-2.5 px-3 text-center w-24">Looms</th>
                   <th className="py-2.5 px-3.5">Assigned Loom Numbers</th>
-                  <th className="py-2.5 px-3 text-right w-24">Actions</th>
+                  {!isReadOnly && <th className="py-2.5 px-3 text-right w-24">Actions</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-xs text-slate-700">
@@ -760,14 +769,16 @@ export function LoomSummarySection() {
                         <p className="text-[11px] text-slate-500 mt-1">
                           No recipe qualities are currently assigned to looms. Click below to manually assign looms to a quality.
                         </p>
-                        <button
-                          type="button"
-                          onClick={() => handleOpenBulkRecipeModal()}
-                          className="mt-3.5 inline-flex items-center gap-1.5 px-3 py-1.5 bg-primary hover:bg-primary/90 text-white text-xs font-semibold rounded-lg shadow-xs transition-colors cursor-pointer"
-                        >
-                          <Plus className="h-3.5 w-3.5" />
-                          <span>Assign First Quality</span>
-                        </button>
+                        {!isReadOnly && (
+                          <button
+                            type="button"
+                            onClick={() => handleOpenBulkRecipeModal()}
+                            className="mt-3.5 inline-flex items-center gap-1.5 px-3 py-1.5 bg-primary hover:bg-primary/90 text-white text-xs font-semibold rounded-lg shadow-xs transition-colors cursor-pointer"
+                          >
+                            <Plus className="h-3.5 w-3.5" />
+                            <span>Assign First Quality</span>
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -790,40 +801,53 @@ export function LoomSummarySection() {
 
                       <td className="py-3 px-3.5 font-mono">
                         <div className="flex flex-wrap gap-1 max-w-md">
-                          {item.assignedLooms.map((loomNo) => (
-                            <button
-                              key={loomNo}
-                              type="button"
-                              onClick={() => handleOpenSingleLoomModal(loomNo)}
-                              className="px-1.5 py-0.5 bg-slate-100 hover:bg-blue-100 text-slate-800 hover:text-blue-900 font-semibold text-[11px] rounded border border-slate-200 hover:border-blue-300 transition-colors cursor-pointer"
-                              title={`Click to edit Loom #${loomNo}`}
-                            >
-                              #{loomNo}
-                            </button>
-                          ))}
+                          {item.assignedLooms.map((loomNo) =>
+                            isReadOnly ? (
+                              <span
+                                key={loomNo}
+                                className="px-1.5 py-0.5 bg-slate-100 text-slate-800 font-semibold text-[11px] rounded border border-slate-200"
+                              >
+                                #{loomNo}
+                              </span>
+                            ) : (
+                              <button
+                                key={loomNo}
+                                type="button"
+                                onClick={() => handleOpenSingleLoomModal(loomNo)}
+                                className="px-1.5 py-0.5 bg-slate-100 hover:bg-blue-100 text-slate-800 hover:text-blue-900 font-semibold text-[11px] rounded border border-slate-200 hover:border-blue-300 transition-colors cursor-pointer"
+                                title={`Click to edit Loom #${loomNo}`}
+                              >
+                                #{loomNo}
+                              </button>
+                            )
+                          )}
                         </div>
                       </td>
 
-                      <td className="py-3 px-3 text-right">
-                        <div className="inline-flex items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() => handleOpenBulkRecipeModal(item.recipeQuality)}
-                            className="p-1.5 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-md transition-colors cursor-pointer"
-                            title="Edit assigned looms"
-                          >
-                            <Edit2 className="h-3.5 w-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteRecipeMapping(item.recipeQuality)}
-                            className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-md transition-colors cursor-pointer"
-                            title="Delete this quality allocation"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      </td>
+                      {!isReadOnly && (
+                        <td className="py-3 px-3 text-right">
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => handleOpenBulkRecipeModal(item.recipeQuality)}
+                              className="p-1.5 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-md transition-colors cursor-pointer"
+                              title="Edit assigned looms"
+                            >
+                              <Edit2 className="h-3.5 w-3.5" />
+                            </button>
+                            {canDelete && (
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteRecipeMapping(item.recipeQuality)}
+                                className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-md transition-colors cursor-pointer"
+                                title="Delete this quality allocation"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      )}
                     </tr>
                   ))
                 )}
@@ -846,7 +870,7 @@ export function LoomSummarySection() {
                   Loom Shed Machine Grid (1–91)
                 </span>
                 <span className="text-[11px] text-slate-400">
-                  • Click any machine to assign or edit
+                  {isReadOnly ? "• Read-only overview" : "• Click any machine to assign or edit"}
                 </span>
               </div>
 
@@ -916,7 +940,7 @@ export function LoomSummarySection() {
                     <th className="py-2.5 px-3.5 w-16 text-center">Loom #</th>
                     <th className="py-2.5 px-3 text-center w-20">Status</th>
                     <th className="py-2.5 px-3.5">Assigned Quality</th>
-                    <th className="py-2.5 px-3 text-center w-20">Action</th>
+                    {!isReadOnly && <th className="py-2.5 px-3 text-center w-20">Action</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-xs text-slate-700">
@@ -962,15 +986,17 @@ export function LoomSummarySection() {
                         )}
                       </td>
 
-                      <td className="py-2.5 px-3 text-center">
-                        <button
-                          type="button"
-                          onClick={() => handleOpenSingleLoomModal(loom.loomNumber)}
-                          className="px-2 py-0.5 text-[11px] font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded border border-slate-200 transition-colors cursor-pointer"
-                        >
-                          Edit
-                        </button>
-                      </td>
+                      {!isReadOnly && (
+                        <td className="py-2.5 px-3 text-center">
+                          <button
+                            type="button"
+                            onClick={() => handleOpenSingleLoomModal(loom.loomNumber)}
+                            className="px-2 py-0.5 text-[11px] font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded border border-slate-200 transition-colors cursor-pointer"
+                          >
+                            Edit
+                          </button>
+                        </td>
+                      )}
                     </tr>
                   ))}
                 </tbody>
@@ -998,14 +1024,16 @@ export function LoomSummarySection() {
               </h2>
             </div>
 
-            <button
-              type="button"
-              onClick={() => handleOpenBulkRecipeModal()}
-              className="inline-flex items-center gap-1 px-3 py-1.5 bg-primary hover:bg-primary/90 text-white text-xs font-semibold rounded-lg shadow-2xs transition-colors cursor-pointer shrink-0"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              <span>Assign Quality</span>
-            </button>
+            {!isReadOnly && (
+              <button
+                type="button"
+                onClick={() => handleOpenBulkRecipeModal()}
+                className="inline-flex items-center gap-1 px-3 py-1.5 bg-primary hover:bg-primary/90 text-white text-xs font-semibold rounded-lg shadow-2xs transition-colors cursor-pointer shrink-0"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>Assign Quality</span>
+              </button>
+            )}
           </div>
 
           {/* Sub-bar with secondary actions */}
@@ -1250,24 +1278,28 @@ export function LoomSummarySection() {
                         </div>
 
                         {/* Quick Actions */}
-                        <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200/60">
-                          <button
-                            type="button"
-                            onClick={() => handleOpenBulkRecipeModal(item.recipeQuality)}
-                            className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 shadow-2xs transition-colors cursor-pointer"
-                          >
-                            <Edit2 className="h-3.5 w-3.5 text-slate-500" />
-                            <span>Edit Looms</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteRecipeMapping(item.recipeQuality)}
-                            className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-rose-600 bg-rose-50/70 border border-rose-200 rounded-lg hover:bg-rose-100/70 shadow-2xs transition-colors cursor-pointer"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                            <span>Delete</span>
-                          </button>
-                        </div>
+                        {!isReadOnly && (
+                          <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200/60">
+                            <button
+                              type="button"
+                              onClick={() => handleOpenBulkRecipeModal(item.recipeQuality)}
+                              className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 shadow-2xs transition-colors cursor-pointer"
+                            >
+                              <Edit2 className="h-3.5 w-3.5 text-slate-500" />
+                              <span>Edit Looms</span>
+                            </button>
+                            {canDelete && (
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteRecipeMapping(item.recipeQuality)}
+                                className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-rose-600 bg-rose-50/70 border border-rose-200 rounded-lg hover:bg-rose-100/70 shadow-2xs transition-colors cursor-pointer"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                                <span>Delete</span>
+                              </button>
+                            )}
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>
@@ -1392,13 +1424,15 @@ export function LoomSummarySection() {
                     </div>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => handleOpenSingleLoomModal(loom.loomNumber)}
-                    className="px-2.5 py-1 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 active:bg-slate-100 rounded-lg shadow-2xs transition-colors shrink-0 cursor-pointer"
-                  >
-                    Edit
-                  </button>
+                  {!isReadOnly && (
+                    <button
+                      type="button"
+                      onClick={() => handleOpenSingleLoomModal(loom.loomNumber)}
+                      className="px-2.5 py-1 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 active:bg-slate-100 rounded-lg shadow-2xs transition-colors shrink-0 cursor-pointer"
+                    >
+                      Edit
+                    </button>
+                  )}
                 </div>
               ))}
             </div>
@@ -1497,15 +1531,19 @@ export function LoomSummarySection() {
             </div>
 
             <div className="px-5 py-3 bg-slate-50 border-t border-slate-100 flex items-center justify-between gap-2">
-              <button
-                type="button"
-                onClick={handleUnassignSingleLoom}
-                disabled={isSubmittingSingleAssign}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs text-rose-600 hover:bg-rose-50 rounded-lg border border-rose-200 transition-colors cursor-pointer"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-                <span>Unassign (Set Idle)</span>
-              </button>
+              {canDelete ? (
+                <button
+                  type="button"
+                  onClick={handleUnassignSingleLoom}
+                  disabled={isSubmittingSingleAssign}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs text-rose-600 hover:bg-rose-50 rounded-lg border border-rose-200 transition-colors cursor-pointer"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>Unassign (Set Idle)</span>
+                </button>
+              ) : (
+                <span />
+              )}
 
               <div className="flex items-center gap-2">
                 <button

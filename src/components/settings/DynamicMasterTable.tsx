@@ -7,12 +7,17 @@ import { DynamicFormModal } from "./DynamicFormModal";
 import { DeleteConfirmDialog } from "@/components/ui/delete-confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
+import { useModulePermissions } from "@/components/providers/PermissionsProvider";
 
 interface Props {
   modelConfig: ModelConfig;
 }
 
 export function DynamicMasterTable({ modelConfig }: Props) {
+  const { canCreate, canUpdate, canDelete } = useModulePermissions(
+    modelConfig.requiredModule || "SETTINGS"
+  );
+  const showActionsColumn = canUpdate || canDelete;
   const [data, setData] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
@@ -83,7 +88,7 @@ export function DynamicMasterTable({ modelConfig }: Props) {
     });
   });
 
-  const singularTitle = modelConfig.title.replace(/s$/, "");
+  const singularTitle = modelConfig.title.replace(/ies$/, "y").replace(/s$/, "");
 
   return (
     <>
@@ -126,14 +131,16 @@ export function DynamicMasterTable({ modelConfig }: Props) {
               )}
             </div>
 
-            <Button
-              size="sm"
-              onClick={handleOpenAdd}
-              className="h-9 px-3.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium rounded-lg shrink-0 gap-1.5 cursor-pointer"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              <span>Add {singularTitle}</span>
-            </Button>
+            {canCreate && (
+              <Button
+                size="sm"
+                onClick={handleOpenAdd}
+                className="h-9 px-3.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium rounded-lg shrink-0 gap-1.5 cursor-pointer"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>Add {singularTitle}</span>
+              </Button>
+            )}
           </div>
         </div>
 
@@ -147,20 +154,22 @@ export function DynamicMasterTable({ modelConfig }: Props) {
                     {field.label}
                   </th>
                 ))}
-                <th className="px-4 py-2.5 text-right w-24">Actions</th>
+                {showActionsColumn && (
+                  <th className="px-4 py-2.5 text-right w-24">Actions</th>
+                )}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {loading ? (
                 <tr>
-                  <td colSpan={visibleFields.length + 1} className="px-4 py-12 text-center">
+                  <td colSpan={visibleFields.length + (showActionsColumn ? 1 : 0)} className="px-4 py-12 text-center">
                     <Loader2 className="h-5 w-5 animate-spin text-slate-400 mx-auto mb-2" />
                     <p className="text-xs text-slate-500">Loading records...</p>
                   </td>
                 </tr>
               ) : filteredData.length === 0 ? (
                 <tr>
-                  <td colSpan={visibleFields.length + 1} className="px-4 py-12 text-center">
+                  <td colSpan={visibleFields.length + (showActionsColumn ? 1 : 0)} className="px-4 py-12 text-center">
                     <p className="text-sm font-medium text-slate-700 mb-1">
                       No records found
                     </p>
@@ -208,6 +217,8 @@ export function DynamicMasterTable({ modelConfig }: Props) {
                             >
                               {field.key === "uomId" && record.uom
                                 ? record.uom.abbreviation || record.uom.name
+                                : field.key.endsWith("Id") && record[field.key.slice(0, -2)]?.name
+                                ? record[field.key.slice(0, -2)].name
                                 : field.options?.find((o) => o.value === raw)?.label ||
                                   raw ||
                                   "—"}
@@ -224,26 +235,32 @@ export function DynamicMasterTable({ modelConfig }: Props) {
                         </td>
                       );
                     })}
-                    <td className="px-4 py-3 text-right">
-                      <div className="inline-flex items-center justify-end gap-1">
-                        <button
-                          type="button"
-                          onClick={() => handleOpenEdit(record)}
-                          className="p-1.5 text-slate-400 hover:text-slate-900 hover:bg-slate-100 rounded-md transition-colors cursor-pointer"
-                          title="Edit record"
-                        >
-                          <Edit2 className="h-3.5 w-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setDeleteTarget(record)}
-                          className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-md transition-colors cursor-pointer"
-                          title="Delete record"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    </td>
+                    {showActionsColumn && (
+                      <td className="px-4 py-3 text-right">
+                        <div className="inline-flex items-center justify-end gap-1">
+                          {canUpdate && (
+                            <button
+                              type="button"
+                              onClick={() => handleOpenEdit(record)}
+                              className="p-1.5 text-slate-400 hover:text-slate-900 hover:bg-slate-100 rounded-md transition-colors cursor-pointer"
+                              title="Edit record"
+                            >
+                              <Edit2 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                          {canDelete && (
+                            <button
+                              type="button"
+                              onClick={() => setDeleteTarget(record)}
+                              className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-md transition-colors cursor-pointer"
+                              title="Delete record"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    )}
                   </tr>
                 ))
               )}

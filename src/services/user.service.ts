@@ -149,17 +149,24 @@ export class UserService {
     data: CreateUserInput,
     options?: { actorIsSuperAdmin?: boolean }
   ) {
+    const cleanOpt = (v: unknown) => (typeof v === "string" && v.trim().length > 0 ? v.trim() : null);
+    const normalizedEmployeeId = cleanOpt(data.employeeId);
+    const normalizedEmail = cleanOpt(data.email);
+    const normalizedRoleId = cleanOpt(data.roleId);
+    const normalizedDepartmentId = cleanOpt(data.departmentId);
+    const normalizedPhone = cleanOpt(data.phone);
+
     if (options && !options.actorIsSuperAdmin) {
-      await UserService.assertCanManageTargetRole(data.roleId, false);
+      await UserService.assertCanManageTargetRole(normalizedRoleId ?? undefined, false);
     }
 
-    if (data.email) {
-      const existingEmail = await db.user.findUnique({ where: { email: data.email } });
+    if (normalizedEmail) {
+      const existingEmail = await db.user.findUnique({ where: { email: normalizedEmail } });
       if (existingEmail) throw new Error("A user with this email already exists.");
     }
 
-    if (data.employeeId) {
-      const existingEmp = await db.user.findUnique({ where: { employeeId: data.employeeId } });
+    if (normalizedEmployeeId) {
+      const existingEmp = await db.user.findUnique({ where: { employeeId: normalizedEmployeeId } });
       if (existingEmp) throw new Error("A user with this Employee ID already exists.");
     }
 
@@ -168,7 +175,14 @@ export class UserService {
       passwordHash = await bcrypt.hash(data.password, 10);
     }
 
-    const userData: Record<string, unknown> = { ...data };
+    const userData: Record<string, unknown> = {
+      ...data,
+      ...(data.email !== undefined && { email: normalizedEmail }),
+      ...(data.employeeId !== undefined && { employeeId: normalizedEmployeeId }),
+      ...(data.roleId !== undefined && { roleId: normalizedRoleId }),
+      ...(data.departmentId !== undefined && { departmentId: normalizedDepartmentId }),
+      ...(data.phone !== undefined && { phone: normalizedPhone }),
+    };
     if (passwordHash) {
       userData.password = passwordHash;
     } else {
@@ -227,17 +241,31 @@ export class UserService {
       await UserService.assertCanManageTargetRole(updateData.roleId, false);
     }
 
-    if (updateData.email && updateData.email !== oldUser.email) {
-      const existingEmail = await db.user.findUnique({ where: { email: updateData.email } });
+    const cleanOpt = (v: unknown) => (typeof v === "string" && v.trim().length > 0 ? v.trim() : null);
+    const normalizedEmployeeId = updateData.employeeId !== undefined ? cleanOpt(updateData.employeeId) : undefined;
+    const normalizedEmail = updateData.email !== undefined ? cleanOpt(updateData.email) : undefined;
+    const normalizedRoleId = updateData.roleId !== undefined ? cleanOpt(updateData.roleId) : undefined;
+    const normalizedDepartmentId = updateData.departmentId !== undefined ? cleanOpt(updateData.departmentId) : undefined;
+    const normalizedPhone = updateData.phone !== undefined ? cleanOpt(updateData.phone) : undefined;
+
+    if (normalizedEmail && normalizedEmail !== oldUser.email) {
+      const existingEmail = await db.user.findUnique({ where: { email: normalizedEmail } });
       if (existingEmail) throw new Error("A user with this email already exists.");
     }
 
-    if (updateData.employeeId && updateData.employeeId !== oldUser.employeeId) {
-      const existingEmp = await db.user.findUnique({ where: { employeeId: updateData.employeeId } });
+    if (normalizedEmployeeId && normalizedEmployeeId !== oldUser.employeeId) {
+      const existingEmp = await db.user.findUnique({ where: { employeeId: normalizedEmployeeId } });
       if (existingEmp) throw new Error("A user with this Employee ID already exists.");
     }
 
-    const userPayload: Record<string, unknown> = { ...updateData };
+    const userPayload: Record<string, unknown> = {
+      ...updateData,
+      ...(normalizedEmail !== undefined && { email: normalizedEmail }),
+      ...(normalizedEmployeeId !== undefined && { employeeId: normalizedEmployeeId }),
+      ...(normalizedRoleId !== undefined && { roleId: normalizedRoleId }),
+      ...(normalizedDepartmentId !== undefined && { departmentId: normalizedDepartmentId }),
+      ...(normalizedPhone !== undefined && { phone: normalizedPhone }),
+    };
 
     if (updateData.password && updateData.password.trim() !== "") {
       userPayload.password = await bcrypt.hash(updateData.password, 10);

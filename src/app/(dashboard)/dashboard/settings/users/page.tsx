@@ -12,7 +12,7 @@ export const metadata: Metadata = {
 export const dynamic = "force-dynamic";
 
 export default async function UsersPage() {
-  await requirePermission([Module.SETTINGS, Module.USERS], "canRead");
+  await requirePermission(Module.USERS, "canRead");
 
   const [currentUser, rawUsers, roles, departments] = await Promise.all([
     getAuthenticatedUserWithRole(),
@@ -37,9 +37,7 @@ export default async function UsersPage() {
       (isSuperAdminRole(currentUser.role.name) ||
         currentUser.role.permissions.some(
           (p) =>
-            (p.module === Module.SETTINGS ||
-              p.module === Module.USERS ||
-              p.module === "ALL") &&
+            (p.module === Module.USERS || p.module === "ALL") &&
             p.canDelete
         ))
   );

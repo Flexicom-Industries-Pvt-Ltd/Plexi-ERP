@@ -1,9 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { generateAttendanceSampleTemplate } from "@/lib/hr/attendance-export";
+import { requireApiAuth } from "@/lib/api-auth";
+import { Module } from "@/generated/prisma";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(_request: NextRequest) {
+  const auth = await requireApiAuth({ module: Module.HR, action: "canRead" });
+  if (!auth.ok) return auth.response;
+
   try {
     const buffer = generateAttendanceSampleTemplate();
 
