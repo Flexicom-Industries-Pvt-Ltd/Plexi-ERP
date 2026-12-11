@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useMemo, useCallback } from "react";
 import { toast } from "sonner";
+import { useModulePermissions } from "@/components/providers/PermissionsProvider";
 import {
   Users,
   UserPlus,
@@ -37,6 +38,11 @@ export interface ContractorItem {
 }
 
 export function ContractorsClient() {
+  const { canCreate, canUpdate, canDelete } = useModulePermissions([
+    "DATA_CENTRE",
+    "PRODUCTION",
+    "SETTINGS",
+  ]);
   const [contractors, setContractors] = useState<ContractorItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -289,13 +295,15 @@ export function ContractorsClient() {
             <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
           </button>
 
-          <button
-            onClick={handleOpenCreateModal}
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground transition-colors cursor-pointer shadow-xs"
-          >
-            <UserPlus className="w-4 h-4" />
-            Add Contractor
-          </button>
+          {canCreate && (
+            <button
+              onClick={handleOpenCreateModal}
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground transition-colors cursor-pointer shadow-xs"
+            >
+              <UserPlus className="w-4 h-4" />
+              Add Contractor
+            </button>
+          )}
         </div>
       </div>
 
@@ -313,7 +321,9 @@ export function ContractorsClient() {
                 <th className="p-3 border-r w-32">Phone</th>
                 <th className="p-3 border-r min-w-[160px]">Notes</th>
                 <th className="p-3 border-r text-center w-24">Status</th>
-                <th className="p-3 text-center w-24">Actions</th>
+                {(canUpdate || canDelete) && (
+                  <th className="p-3 text-center w-24">Actions</th>
+                )}
               </tr>
             </thead>
             <tbody className="divide-y divide-border/60 font-sans">
@@ -354,43 +364,49 @@ export function ContractorsClient() {
                         {c.isActive ? "Active" : "Inactive"}
                       </span>
                     </td>
-                    <td className="p-3 text-center">
-                      <div className="flex items-center justify-center gap-1.5">
-                        <button
-                          onClick={() => handleOpenEditModal(c)}
-                          className="p-1 rounded text-muted-foreground hover:text-sky-600 hover:bg-sky-500/10 transition-colors cursor-pointer"
-                          title="Edit contractor"
-                        >
-                          <Edit2 className="w-3.5 h-3.5" />
-                        </button>
-                        {c.isActive && (
-                          <button
-                            onClick={() => handleDeactivate(c.id, c.name)}
-                            className="p-1 rounded text-muted-foreground hover:text-rose-600 hover:bg-rose-500/10 transition-colors cursor-pointer"
-                            title="Deactivate contractor"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                      </div>
-                    </td>
+                    {(canUpdate || canDelete) && (
+                      <td className="p-3 text-center">
+                        <div className="flex items-center justify-center gap-1.5">
+                          {canUpdate && (
+                            <button
+                              onClick={() => handleOpenEditModal(c)}
+                              className="p-1 rounded text-muted-foreground hover:text-sky-600 hover:bg-sky-500/10 transition-colors cursor-pointer"
+                              title="Edit contractor"
+                            >
+                              <Edit2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                          {canDelete && c.isActive && (
+                            <button
+                              onClick={() => handleDeactivate(c.id, c.name)}
+                              className="p-1 rounded text-muted-foreground hover:text-rose-600 hover:bg-rose-500/10 transition-colors cursor-pointer"
+                              title="Deactivate contractor"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    )}
                   </tr>
                 ))
               ) : (
                 <tr>
-                  <td colSpan={9} className="py-12 text-center text-muted-foreground">
+                  <td colSpan={canUpdate || canDelete ? 9 : 8} className="py-12 text-center text-muted-foreground">
                     <Building className="w-8 h-8 mx-auto text-muted-foreground mb-2" />
                     <p className="text-sm font-medium">No contractors found</p>
                     <p className="text-xs text-muted-foreground mt-0.5">
                       Register labour contractors to associate roll cuts and floor tasks.
                     </p>
-                    <button
-                      onClick={handleOpenCreateModal}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 transition-colors cursor-pointer mt-3"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      Add Contractor
-                    </button>
+                    {canCreate && (
+                      <button
+                        onClick={handleOpenCreateModal}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 transition-colors cursor-pointer mt-3"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        Add Contractor
+                      </button>
+                    )}
                   </td>
                 </tr>
               )}

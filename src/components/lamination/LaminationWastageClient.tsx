@@ -34,6 +34,7 @@ import { useProductionRealtime } from "@/hooks/useProductionRealtime";
 import { useDebouncedAutoSave } from "@/hooks/useDebouncedAutoSave";
 import { RealtimeSyncBadge } from "@/components/production/RealtimeSyncBadge";
 import { AutoSaveStatusPill } from "@/components/production/AutoSaveStatusPill";
+import { useModulePermissions } from "@/components/providers/PermissionsProvider";
 
 const WastagePrintModal = dynamic(
   () => import("./WastagePrintModal").then((m) => m.WastagePrintModal),
@@ -41,6 +42,8 @@ const WastagePrintModal = dynamic(
 );
 
 export function LaminationWastageClient() {
+  const { canWrite } = useModulePermissions(["LAMINATION", "PRODUCTION"]);
+  const isReadOnly = !canWrite;
   const [date, setDate] = useState<string>(format(new Date(), "yyyy-MM-dd"));
   const [shiftName, setShiftName] = useState<string>("Day Shift");
   const [operatorName, setOperatorName] = useState<string>("");
@@ -248,6 +251,7 @@ export function LaminationWastageClient() {
   const autoSave = useDebouncedAutoSave({
     delayMs: 1500,
     onSave: async ({ keepalive }) => {
+      if (isReadOnly) return "skipped";
       const current = latestDataRef.current;
       if (!current.date || !current.shiftName) return "skipped";
 
@@ -333,6 +337,7 @@ export function LaminationWastageClient() {
   }, [rawMaterialUsedKg, lumpsWastageKg, fabricNetWeightKg, fabricWastageKg]);
 
   const handleSave = (targetStatus: "SUBMITTED" = "SUBMITTED") => {
+    if (isReadOnly) return;
     const finalStatus = targetStatus;
     autoSave.cancel();
     startTransition(async () => {
@@ -466,19 +471,21 @@ export function LaminationWastageClient() {
             Print Report
           </Button>
 
-          <Button
-            size="sm"
-            onClick={() => handleSave("SUBMITTED")}
-            disabled={isPending || isLoading}
-            className="h-9 text-xs bg-sky-600 hover:bg-sky-700 text-white shadow-xs"
-          >
-            {isPending ? (
-              <Loader2 className="h-4 w-4 mr-1.5 animate-spin" />
-            ) : (
-              <CheckCircle2 className="h-4 w-4 mr-1.5" />
-            )}
-            Submit Report
-          </Button>
+          {!isReadOnly && (
+            <Button
+              size="sm"
+              onClick={() => handleSave("SUBMITTED")}
+              disabled={isPending || isLoading}
+              className="h-9 text-xs bg-sky-600 hover:bg-sky-700 text-white shadow-xs"
+            >
+              {isPending ? (
+                <Loader2 className="h-4 w-4 mr-1.5 animate-spin" />
+              ) : (
+                <CheckCircle2 className="h-4 w-4 mr-1.5" />
+              )}
+              Submit Report
+            </Button>
+          )}
         </div>
       </div>
 
@@ -525,6 +532,7 @@ export function LaminationWastageClient() {
               type="operator"
               section="LAMINATION"
               value={operatorName}
+              disabled={isReadOnly}
               onChange={(name) => {
                 setOperatorName(name);
                 triggerAutoSave();
@@ -543,6 +551,7 @@ export function LaminationWastageClient() {
             <UniversalPersonnelInput
               type="contractor"
               value={contractorName}
+              disabled={isReadOnly}
               onChange={(name) => {
                 setContractorName(name);
                 triggerAutoSave();
@@ -565,6 +574,7 @@ export function LaminationWastageClient() {
             <span className="text-slate-500 font-medium">Remarks:</span>
             <Input
               placeholder="Startup lump purge, fabric rejection cause..."
+              disabled={isReadOnly}
               value={remarks}
               onChange={(e) => {
                 setRemarks(e.target.value);
@@ -719,6 +729,7 @@ export function LaminationWastageClient() {
           </div>
 
           <div className={isFullscreen ? "overflow-x-auto overflow-y-auto flex-1 border rounded-lg bg-card" : "overflow-x-auto"}>
+            <fieldset disabled={isReadOnly} className="border-0 p-0 m-0 min-w-0 block">
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="bg-slate-100/60 border-b border-slate-200 text-slate-700 text-[11px] font-semibold uppercase tracking-wider">
@@ -881,6 +892,7 @@ export function LaminationWastageClient() {
                 </tr>
               </tfoot>
             </table>
+            </fieldset>
           </div>
         </div>
       </div>
@@ -889,6 +901,7 @@ export function LaminationWastageClient() {
       {/* MOBILE VIEW: Touch-Friendly Wastage Input Cards                            */}
       {/* ========================================================================= */}
       <div className="block md:hidden space-y-4">
+        <fieldset disabled={isReadOnly} className="border-0 p-0 m-0 min-w-0 block space-y-4">
         {/* Mobile Realtime Status Header */}
         <div className="flex items-center justify-between gap-2 p-2 bg-white rounded-xl border border-slate-200">
           <div className="flex items-center gap-1.5 min-w-0">
@@ -1094,17 +1107,20 @@ export function LaminationWastageClient() {
             </div>
           </CardContent>
         </Card>
+        </fieldset>
 
         {/* Mobile Action Controls */}
         <div className="pt-2 space-y-2">
-          <Button
-            onClick={() => handleSave("SUBMITTED")}
-            disabled={isPending || isLoading}
-            className="w-full h-11 text-xs font-bold bg-sky-600 hover:bg-sky-700 text-white shadow-xs rounded-xl flex items-center justify-center gap-2"
-          >
-            {isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
-            Submit Lamination Wastage Report
-          </Button>
+          {!isReadOnly && (
+            <Button
+              onClick={() => handleSave("SUBMITTED")}
+              disabled={isPending || isLoading}
+              className="w-full h-11 text-xs font-bold bg-sky-600 hover:bg-sky-700 text-white shadow-xs rounded-xl flex items-center justify-center gap-2"
+            >
+              {isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
+              Submit Lamination Wastage Report
+            </Button>
+          )}
 
           <Button
             variant="outline"

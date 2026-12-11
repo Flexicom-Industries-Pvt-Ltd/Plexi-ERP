@@ -20,8 +20,15 @@ import {
   MapPin,
 } from "lucide-react";
 import { PartyPrintingDetailItem } from "@/lib/printing/printing-types";
+import { useModulePermissions } from "@/components/providers/PermissionsProvider";
 
 export function PartyPrintingClient() {
+  const { canCreate, canUpdate, canDelete } = useModulePermissions([
+    "DATA_CENTRE",
+    "PRINTING",
+    "PRODUCTION",
+    "SETTINGS",
+  ]);
   const [items, setItems] = useState<PartyPrintingDetailItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -239,13 +246,15 @@ export function PartyPrintingClient() {
           >
             <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin text-primary" : ""}`} />
           </button>
-          <button
-            onClick={openAddModal}
-            className="flex items-center gap-1.5 px-4 py-2 bg-primary text-white rounded-lg text-sm font-semibold hover:bg-primary/90 transition-colors shadow-sm"
-          >
-            <Plus className="h-4 w-4" />
-            Add Party Details
-          </button>
+          {canCreate && (
+            <button
+              onClick={openAddModal}
+              className="flex items-center gap-1.5 px-4 py-2 bg-primary text-white rounded-lg text-sm font-semibold hover:bg-primary/90 transition-colors shadow-sm"
+            >
+              <Plus className="h-4 w-4" />
+              Add Party Details
+            </button>
+          )}
         </div>
       </div>
 
@@ -263,20 +272,22 @@ export function PartyPrintingClient() {
                 <th className="py-3 px-4 text-right">Target Prod (m)</th>
                 <th className="py-3 px-4">Quality</th>
                 <th className="py-3 px-4 text-center">Status</th>
-                <th className="py-3 px-4 text-center w-28">Actions</th>
+                {(canUpdate || canDelete) && (
+                  <th className="py-3 px-4 text-center w-28">Actions</th>
+                )}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {loading ? (
                 <tr>
-                  <td colSpan={9} className="py-12 text-center text-slate-400">
+                  <td colSpan={canUpdate || canDelete ? 9 : 8} className="py-12 text-center text-slate-400">
                     <RefreshCw className="h-6 w-6 animate-spin mx-auto mb-2 text-primary" />
                     Loading party printing details...
                   </td>
                 </tr>
               ) : items.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="py-12 text-center text-slate-400">
+                  <td colSpan={canUpdate || canDelete ? 9 : 8} className="py-12 text-center text-slate-400">
                     No party printing details found. Click &quot;Add Party Details&quot; to create one.
                   </td>
                 </tr>
@@ -324,24 +335,30 @@ export function PartyPrintingClient() {
                         </span>
                       )}
                     </td>
-                    <td className="py-3 px-4 text-center">
-                      <div className="flex items-center justify-center gap-1">
-                        <button
-                          onClick={() => openEditModal(item)}
-                          className="p-1.5 text-slate-500 hover:text-primary hover:bg-primary/10 rounded-md transition-colors"
-                          title="Edit"
-                        >
-                          <Edit2 className="h-3.5 w-3.5" />
-                        </button>
-                        <button
-                          onClick={() => handleDelete(item.id, item.companyName)}
-                          className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-md transition-colors"
-                          title="Delete"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    </td>
+                    {(canUpdate || canDelete) && (
+                      <td className="py-3 px-4 text-center">
+                        <div className="flex items-center justify-center gap-1">
+                          {canUpdate && (
+                            <button
+                              onClick={() => openEditModal(item)}
+                              className="p-1.5 text-slate-500 hover:text-primary hover:bg-primary/10 rounded-md transition-colors"
+                              title="Edit"
+                            >
+                              <Edit2 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                          {canDelete && (
+                            <button
+                              onClick={() => handleDelete(item.id, item.companyName)}
+                              className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-md transition-colors"
+                              title="Delete"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    )}
                   </tr>
                 ))
               )}

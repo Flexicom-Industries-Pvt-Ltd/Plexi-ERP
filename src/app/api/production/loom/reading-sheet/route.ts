@@ -416,7 +416,7 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  const authResult = await requireLoomApiPermission("canCreate");
+  const authResult = await requireLoomApiPermission("canWrite");
   if (!authResult.ok) {
     return NextResponse.json({ error: authResult.error }, { status: authResult.status });
   }
@@ -712,116 +712,106 @@ export async function POST(request: NextRequest) {
             });
           }
 
-          const BATCH_SIZE = 50;
-          for (let i = 0; i < changedEntries.length; i += BATCH_SIZE) {
-            const batch = changedEntries.slice(i, i + BATCH_SIZE);
-            const valueRows = batch.map((item) => {
-              const intervalPhotosJson =
-                item.intervalPhotos !== null && item.intervalPhotos !== undefined
-                  ? JSON.stringify(item.intervalPhotos)
-                  : null;
-              return Prisma.sql`(
-                ${randomUUID()},
-                ${upsertedSheet.id},
-                ${item.loomNumber}::integer,
-                ${item.rowSequence}::integer,
-                ${item.operatorName}::text,
-                ${item.size}::text,
-                ${item.denier}::text,
-                ${item.qualityType}::text,
-                ${item.initialReading}::double precision,
-                ${item.r1Reading}::double precision,
-                ${item.r1Prod}::double precision,
-                ${item.r2Reading}::double precision,
-                ${item.r2Prod}::double precision,
-                ${item.r3Reading}::double precision,
-                ${item.r3Prod}::double precision,
-                ${item.r4Reading}::double precision,
-                ${item.r4Prod}::double precision,
-                ${item.r5Reading}::double precision,
-                ${item.r5Prod}::double precision,
-                ${item.r6Reading}::double precision,
-                ${item.r6Prod}::double precision,
-                ${item.totalProduction}::double precision,
-                ${item.breakdownReason}::text,
-                ${item.breakdownMinutes}::integer,
-                ${item.changeoverTargetQuality}::text,
-                ${item.efficiencyPct}::double precision,
-                ${item.status}::text,
-                ${item.remarks}::text,
-                ${item.photoUrl}::text,
-                ${intervalPhotosJson}::jsonb,
-                NOW(),
-                NOW()
-              )`;
-            });
+          const toCreate: Prisma.LoomReadingEntryCreateManyInput[] = [];
+          const toUpdate: typeof changedEntries = [];
 
-            await tx.$executeRaw`
-              INSERT INTO "LoomReadingEntry" (
-                "id",
-                "sheetId",
-                "loomNumber",
-                "rowSequence",
-                "operatorName",
-                "size",
-                "denier",
-                "qualityType",
-                "initialReading",
-                "r1Reading",
-                "r1Prod",
-                "r2Reading",
-                "r2Prod",
-                "r3Reading",
-                "r3Prod",
-                "r4Reading",
-                "r4Prod",
-                "r5Reading",
-                "r5Prod",
-                "r6Reading",
-                "r6Prod",
-                "totalProduction",
-                "breakdownReason",
-                "breakdownMinutes",
-                "changeoverTargetQuality",
-                "efficiencyPct",
-                "status",
-                "remarks",
-                "photoUrl",
-                "intervalPhotos",
-                "createdAt",
-                "updatedAt"
+          for (const item of changedEntries) {
+            const key = `${item.loomNumber}_${item.rowSequence}`;
+            if (existingEntryMap.has(key)) {
+              toUpdate.push(item);
+            } else {
+              toCreate.push({
+                id: randomUUID(),
+                sheetId: upsertedSheet.id,
+                loomNumber: item.loomNumber,
+                rowSequence: item.rowSequence,
+                operatorName: item.operatorName,
+                size: item.size,
+                denier: item.denier,
+                qualityType: item.qualityType,
+                initialReading: item.initialReading,
+                r1Reading: item.r1Reading,
+                r1Prod: item.r1Prod,
+                r2Reading: item.r2Reading,
+                r2Prod: item.r2Prod,
+                r3Reading: item.r3Reading,
+                r3Prod: item.r3Prod,
+                r4Reading: item.r4Reading,
+                r4Prod: item.r4Prod,
+                r5Reading: item.r5Reading,
+                r5Prod: item.r5Prod,
+                r6Reading: item.r6Reading,
+                r6Prod: item.r6Prod,
+                totalProduction: item.totalProduction,
+                breakdownReason: item.breakdownReason,
+                breakdownMinutes: item.breakdownMinutes,
+                changeoverTargetQuality: item.changeoverTargetQuality,
+                efficiencyPct: item.efficiencyPct,
+                status: item.status,
+                remarks: item.remarks,
+                photoUrl: item.photoUrl,
+                intervalPhotos:
+                  item.intervalPhotos !== null && item.intervalPhotos !== undefined
+                    ? (item.intervalPhotos as Prisma.InputJsonValue)
+                    : Prisma.DbNull,
+              });
+            }
+          }
+
+          if (toCreate.length > 0) {
+            await tx.loomReadingEntry.createMany({
+              data: toCreate,
+              skipDuplicates: true,
+            });
+          }
+
+          const UPDATE_CHUNK_SIZE = 10;
+          for (let i = 0; i < toUpdate.length; i += UPDATE_CHUNK_SIZE) {
+            const chunk = toUpdate.slice(i, i + UPDATE_CHUNK_SIZE);
+            await Promise.all(
+              chunk.map((item) =>
+                tx.loomReadingEntry.update({
+                  where: {
+                    sheetId_loomNumber_rowSequence: {
+                      sheetId: upsertedSheet.id,
+                      loomNumber: item.loomNumber,
+                      rowSequence: item.rowSequence,
+                    },
+                  },
+                  data: {
+                    operatorName: item.operatorName,
+                    size: item.size,
+                    denier: item.denier,
+                    qualityType: item.qualityType,
+                    initialReading: item.initialReading,
+                    r1Reading: item.r1Reading,
+                    r1Prod: item.r1Prod,
+                    r2Reading: item.r2Reading,
+                    r2Prod: item.r2Prod,
+                    r3Reading: item.r3Reading,
+                    r3Prod: item.r3Prod,
+                    r4Reading: item.r4Reading,
+                    r4Prod: item.r4Prod,
+                    r5Reading: item.r5Reading,
+                    r5Prod: item.r5Prod,
+                    r6Reading: item.r6Reading,
+                    r6Prod: item.r6Prod,
+                    totalProduction: item.totalProduction,
+                    breakdownReason: item.breakdownReason,
+                    breakdownMinutes: item.breakdownMinutes,
+                    changeoverTargetQuality: item.changeoverTargetQuality,
+                    efficiencyPct: item.efficiencyPct,
+                    status: item.status,
+                    remarks: item.remarks,
+                    photoUrl: item.photoUrl,
+                    intervalPhotos:
+                      item.intervalPhotos !== null && item.intervalPhotos !== undefined
+                        ? (item.intervalPhotos as Prisma.InputJsonValue)
+                        : Prisma.DbNull,
+                  },
+                })
               )
-              VALUES ${Prisma.join(valueRows)}
-              ON CONFLICT ("sheetId", "loomNumber", "rowSequence")
-              DO UPDATE SET
-                "operatorName" = EXCLUDED."operatorName",
-                "size" = EXCLUDED."size",
-                "denier" = EXCLUDED."denier",
-                "qualityType" = EXCLUDED."qualityType",
-                "initialReading" = EXCLUDED."initialReading",
-                "r1Reading" = EXCLUDED."r1Reading",
-                "r1Prod" = EXCLUDED."r1Prod",
-                "r2Reading" = EXCLUDED."r2Reading",
-                "r2Prod" = EXCLUDED."r2Prod",
-                "r3Reading" = EXCLUDED."r3Reading",
-                "r3Prod" = EXCLUDED."r3Prod",
-                "r4Reading" = EXCLUDED."r4Reading",
-                "r4Prod" = EXCLUDED."r4Prod",
-                "r5Reading" = EXCLUDED."r5Reading",
-                "r5Prod" = EXCLUDED."r5Prod",
-                "r6Reading" = EXCLUDED."r6Reading",
-                "r6Prod" = EXCLUDED."r6Prod",
-                "totalProduction" = EXCLUDED."totalProduction",
-                "breakdownReason" = EXCLUDED."breakdownReason",
-                "breakdownMinutes" = EXCLUDED."breakdownMinutes",
-                "changeoverTargetQuality" = EXCLUDED."changeoverTargetQuality",
-                "efficiencyPct" = EXCLUDED."efficiencyPct",
-                "status" = EXCLUDED."status",
-                "remarks" = EXCLUDED."remarks",
-                "photoUrl" = EXCLUDED."photoUrl",
-                "intervalPhotos" = EXCLUDED."intervalPhotos",
-                "updatedAt" = NOW()
-            `;
+            );
           }
 
           return upsertedSheet;
@@ -1118,6 +1108,10 @@ export async function POST(request: NextRequest) {
     // ACTION 3: RESET_SHEET
     // -------------------------------------------------------------
     if (action === "RESET_SHEET") {
+      const delAuth = await requireLoomApiPermission("canDelete");
+      if (!delAuth.ok) {
+        return NextResponse.json({ error: delAuth.error }, { status: delAuth.status });
+      }
       const candidateShiftNames = getNormalizedShiftCandidates(shiftName);
       const existing = await db.loomReadingSheet.findFirst({
         where: {

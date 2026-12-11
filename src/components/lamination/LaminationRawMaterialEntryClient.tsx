@@ -42,6 +42,7 @@ import { AutoSaveStatusPill } from "@/components/production/AutoSaveStatusPill";
 import { exportRawMaterialReportExcel } from "@/lib/lamination/raw-material-export";
 import { UniversalPersonnelInput } from "@/components/ui/UniversalPersonnelInput";
 import { UniversalShiftSelector } from "@/components/production/UniversalShiftSelector";
+import { useModulePermissions } from "@/components/providers/PermissionsProvider";
 
 const RawMaterialPrintModal = dynamic(
   () => import("./RawMaterialPrintModal").then((m) => m.RawMaterialPrintModal),
@@ -49,6 +50,8 @@ const RawMaterialPrintModal = dynamic(
 );
 
 export function LaminationRawMaterialEntryClient() {
+  const { canWrite } = useModulePermissions(["LAMINATION", "PRODUCTION"]);
+  const isReadOnly = !canWrite;
   const [date, setDate] = useState<string>(format(new Date(), "yyyy-MM-dd"));
   const [shiftName, setShiftName] = useState<string>("Day Shift");
   const [operatorName, setOperatorName] = useState<string>("");
@@ -252,6 +255,7 @@ export function LaminationRawMaterialEntryClient() {
   const autoSave = useDebouncedAutoSave({
     delayMs: 1500,
     onSave: async ({ keepalive }) => {
+      if (isReadOnly) return "skipped";
       const current = latestDataRef.current;
       if (!current.date || !current.shiftName || current.entries.length === 0) {
         return "skipped";
@@ -542,6 +546,7 @@ export function LaminationRawMaterialEntryClient() {
 
   // Submit final report (hard-blocked unless recipe percentages equal 100%)
   const handleSave = (targetStatus: "SUBMITTED" = "SUBMITTED") => {
+    if (isReadOnly) return;
     if (!pctValidation.valid) {
       toast.error(pctValidation.error || "Total recipe percentage must equal 100% before submitting.");
       return;
@@ -700,20 +705,22 @@ export function LaminationRawMaterialEntryClient() {
             Print Report
           </Button>
 
-          <Button
-            size="sm"
-            onClick={() => handleSave("SUBMITTED")}
-            disabled={isPending || isLoading || !canProceedWithRecipe}
-            title={!canProceedWithRecipe ? "Total recipe percentage must equal 100%" : "Submit Report"}
-            className="h-9 text-xs bg-sky-600 hover:bg-sky-700 text-white shadow-xs disabled:opacity-50"
-          >
-            {isPending ? (
-              <Loader2 className="h-4 w-4 mr-1.5 animate-spin" />
-            ) : (
-              <CheckCircle2 className="h-4 w-4 mr-1.5" />
-            )}
-            Submit Report
-          </Button>
+          {!isReadOnly && (
+            <Button
+              size="sm"
+              onClick={() => handleSave("SUBMITTED")}
+              disabled={isPending || isLoading || !canProceedWithRecipe}
+              title={!canProceedWithRecipe ? "Total recipe percentage must equal 100%" : "Submit Report"}
+              className="h-9 text-xs bg-sky-600 hover:bg-sky-700 text-white shadow-xs disabled:opacity-50"
+            >
+              {isPending ? (
+                <Loader2 className="h-4 w-4 mr-1.5 animate-spin" />
+              ) : (
+                <CheckCircle2 className="h-4 w-4 mr-1.5" />
+              )}
+              Submit Report
+            </Button>
+          )}
         </div>
       </div>
 
@@ -768,6 +775,7 @@ export function LaminationRawMaterialEntryClient() {
               type="operator"
               section="LAMINATION"
               value={operatorName}
+              disabled={isReadOnly}
               onChange={(name) => {
                 setOperatorName(name);
                 triggerAutoSave();
@@ -784,6 +792,7 @@ export function LaminationRawMaterialEntryClient() {
             Shift Remarks:
           </span>
           <Input
+            disabled={isReadOnly}
             placeholder="Optional production notes, hopper balance, polymer grades..."
             value={remarks}
             onChange={(e) => {
@@ -849,6 +858,7 @@ export function LaminationRawMaterialEntryClient() {
         </div>
 
         {/* 3-Section Bento Grid: Manual - Machine = Diff */}
+        <fieldset disabled={isReadOnly} className="border-0 p-0 m-0 min-w-0 block">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-start">
           {/* CARD 1: MANUAL USAGE (Theoretical Recipe) */}
           <div className="lg:col-span-4 bg-white rounded-lg border border-slate-200 shadow-sm overflow-hidden flex flex-col">
@@ -946,7 +956,7 @@ export function LaminationRawMaterialEntryClient() {
                 <span className="font-bold text-slate-700 uppercase tracking-wide">
                   Total Manual Target:
                 </span>
-                {hasMasterPctDifference && (
+                {!isReadOnly && hasMasterPctDifference && (
                   <button
                     type="button"
                     onClick={handleResetMasterPercentages}
@@ -1159,6 +1169,7 @@ export function LaminationRawMaterialEntryClient() {
             </div>
           </div>
         </div>
+        </fieldset>
       </div>
 
       {/* ========================================================================= */}
@@ -1222,6 +1233,7 @@ export function LaminationRawMaterialEntryClient() {
         </div>
 
         {/* Mobile Batch Totals Control Card */}
+        <fieldset disabled={isReadOnly} className="border-0 p-0 m-0 min-w-0 block space-y-4">
         <Card className="border-slate-200 shadow-xs">
           <CardContent className="p-3.5 space-y-3">
             <div className="grid grid-cols-2 gap-2.5">
@@ -1542,6 +1554,7 @@ export function LaminationRawMaterialEntryClient() {
             })}
           </div>
         )}
+        </fieldset>
 
         {/* Mobile Action Controls */}
         <div className="pt-2 space-y-2">
@@ -1551,14 +1564,16 @@ export function LaminationRawMaterialEntryClient() {
               <span>Total recipe must equal 100% (currently {pctValidation.totalPercentage.toFixed(1)}%).</span>
             </div>
           )}
-          <Button
-            onClick={() => handleSave("SUBMITTED")}
-            disabled={isPending || isLoading || !canProceedWithRecipe}
-            className="w-full h-11 text-xs font-bold bg-sky-600 hover:bg-sky-700 text-white shadow-xs rounded-xl flex items-center justify-center gap-2 disabled:opacity-50"
-          >
-            {isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
-            Submit Lamination RM Report
-          </Button>
+          {!isReadOnly && (
+            <Button
+              onClick={() => handleSave("SUBMITTED")}
+              disabled={isPending || isLoading || !canProceedWithRecipe}
+              className="w-full h-11 text-xs font-bold bg-sky-600 hover:bg-sky-700 text-white shadow-xs rounded-xl flex items-center justify-center gap-2 disabled:opacity-50"
+            >
+              {isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
+              Submit Lamination RM Report
+            </Button>
+          )}
 
           <Button
             variant="outline"

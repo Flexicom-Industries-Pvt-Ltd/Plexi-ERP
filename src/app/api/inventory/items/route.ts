@@ -33,6 +33,7 @@ export async function GET(request: NextRequest) {
   const search = searchParams.get("search");
   const materialType = searchParams.get("materialType");
   const includeMovement = searchParams.get("includeMovement") === "true";
+  const includeInactive = searchParams.get("includeInactive") === "true";
   const page = searchParams.get("page");
   const limit = searchParams.get("limit");
 
@@ -42,6 +43,7 @@ export async function GET(request: NextRequest) {
       search,
       materialType,
       includeMovement,
+      includeInactive,
       page,
       limit,
     });

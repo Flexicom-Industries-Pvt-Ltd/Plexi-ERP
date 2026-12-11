@@ -4,19 +4,39 @@ import { requireApiAuth } from "@/lib/api-auth";
 import { Module } from "@/generated/prisma";
 import { logEvent } from "@/lib/logging";
 
+import { hasModulePermission, PermissionRecord } from "@/lib/rbac-modules";
+import { isSuperAdminRole } from "@/lib/rbac";
+
+const DIRECTORY_MODULES: Module[] = [Module.DATA_CENTRE, Module.PRODUCTION, Module.SETTINGS];
+const LOOKUP_MODULES: Module[] = [
+  ...DIRECTORY_MODULES,
+  Module.TAPE_PLANT,
+  Module.LOOM,
+  Module.LAMINATION,
+  Module.PRINTING,
+  Module.CONVERTEX,
+  Module.VALVOMATIC,
+  Module.RECYCLING_PLANT,
+];
+
 export const dynamic = "force-dynamic";
 
 export async function GET(request: NextRequest) {
-  const auth = await requireApiAuth({
-    module: [Module.DATA_CENTRE, Module.PRODUCTION, Module.SETTINGS],
-    action: "canRead",
-  });
-  if (!auth.ok) return auth.response;
-
   const { searchParams } = new URL(request.url);
   const search = searchParams.get("search")?.trim();
   const section = searchParams.get("section")?.trim();
   const activeOnly = searchParams.get("activeOnly") !== "false";
+
+  const auth = await requireApiAuth({
+    module: activeOnly ? LOOKUP_MODULES : DIRECTORY_MODULES,
+    action: "canRead",
+  });
+  if (!auth.ok) return auth.response;
+
+  const permissions = (auth.user.permissions as PermissionRecord[]) || [];
+  const hasFullDirectoryAccess =
+    isSuperAdminRole(auth.user.role) ||
+    hasModulePermission(permissions, DIRECTORY_MODULES, "canRead");
 
   try {
     const where: any = {};
@@ -36,7 +56,7 @@ export async function GET(request: NextRequest) {
       const searchConditions = [
         { name: { contains: search, mode: "insensitive" } },
         { code: { contains: search, mode: "insensitive" } },
-        { phone: { contains: search, mode: "insensitive" } },
+        ...(hasFullDirectoryAccess ? [{ phone: { contains: search, mode: "insensitive" } }] : []),
         { designation: { contains: search, mode: "insensitive" } },
         { sectionName: { contains: search, mode: "insensitive" } },
       ];
@@ -49,10 +69,25 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    const operators = await db.operator.findMany({
-      where,
-      orderBy: [{ section: "asc" }, { name: "asc" }],
-    });
+    const operators = hasFullDirectoryAccess
+      ? await db.operator.findMany({
+          where,
+          orderBy: [{ section: "asc" }, { name: "asc" }],
+        })
+      : await db.operator.findMany({
+          where,
+          orderBy: [{ section: "asc" }, { name: "asc" }],
+          select: {
+            id: true,
+            name: true,
+            code: true,
+            section: true,
+            sectionName: true,
+            designation: true,
+            shiftPreference: true,
+            isActive: true,
+          },
+        });
 
     return NextResponse.json(operators, {
       headers: {

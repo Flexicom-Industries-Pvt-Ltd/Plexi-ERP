@@ -28,6 +28,7 @@ export async function GET(request: NextRequest) {
       Module.LAMINATION,
       Module.PRINTING,
       Module.CONVERTEX,
+      Module.VALVOMATIC,
       Module.SETTINGS,
     ],
     action: "canRead",

@@ -33,6 +33,7 @@ import { BobbinInwardSlipData } from "@/lib/tape-plant/print-bobbin-inward-slip"
 import { BOBBIN_WEIGHT_KG, CRATE_WEIGHT_KG } from "@/lib/tape-plant/bobbin-stock";
 import { useProductionRealtime } from "@/hooks/useProductionRealtime";
 import { RealtimeSyncBadge } from "@/components/production/RealtimeSyncBadge";
+import { useModulePermissions } from "@/components/providers/PermissionsProvider";
 
 interface BobbinIssueItem {
   slNo: number;
@@ -88,6 +89,7 @@ export interface BobbinIssueSectionProps {
 }
 
 export function BobbinIssueSection({ onNavigateToBobbinStock }: BobbinIssueSectionProps = {}) {
+  const { canCreate, canDelete } = useModulePermissions(["TAPE_PLANT", "PRODUCTION"]);
   const [activeSubTab, setActiveSubTab] = useState<"issues" | "ledger">("issues");
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -371,6 +373,7 @@ export function BobbinIssueSection({ onNavigateToBobbinStock }: BobbinIssueSecti
   };
 
   const handleCancelIssue = async (id: string, slipNumber: string) => {
+    if (!canDelete) return;
     if (!confirm(`Are you sure you want to cancel issue slip ${slipNumber}? This will return stock to inventory.`)) {
       return;
     }
@@ -596,14 +599,16 @@ export function BobbinIssueSection({ onNavigateToBobbinStock }: BobbinIssueSecti
                 <span className="hidden sm:inline">Refresh</span>
               </button>
 
-              <button
-                type="button"
-                onClick={() => setIssueModalOpen(true)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 active:bg-black rounded-lg shadow-xs transition-colors cursor-pointer"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                <span>Issue to Loom</span>
-              </button>
+              {canCreate && (
+                <button
+                  type="button"
+                  onClick={() => setIssueModalOpen(true)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 active:bg-black rounded-lg shadow-xs transition-colors cursor-pointer"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>Issue to Loom</span>
+                </button>
+              )}
             </div>
           </div>
 
@@ -807,14 +812,16 @@ export function BobbinIssueSection({ onNavigateToBobbinStock }: BobbinIssueSecti
                             ? `No records matching "${searchTerm}".`
                             : "No crates have been issued for the selected filter scope."}
                         </p>
-                        <button
-                          type="button"
-                          onClick={() => setIssueModalOpen(true)}
-                          className="mt-3.5 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-lg shadow-xs"
-                        >
-                          <Plus className="h-3.5 w-3.5" />
-                          <span>Issue Bobbins to Loom</span>
-                        </button>
+                        {canCreate && (
+                          <button
+                            type="button"
+                            onClick={() => setIssueModalOpen(true)}
+                            className="mt-3.5 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-lg shadow-xs"
+                          >
+                            <Plus className="h-3.5 w-3.5" />
+                            <span>Issue Bobbins to Loom</span>
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -870,14 +877,16 @@ export function BobbinIssueSection({ onNavigateToBobbinStock }: BobbinIssueSecti
                           >
                             <Printer className="h-3.5 w-3.5" />
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => handleCancelIssue(item.id, item.slipNumber)}
-                            className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-md transition-colors cursor-pointer"
-                            title="Cancel Issue"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
+                          {canDelete && (
+                            <button
+                              type="button"
+                              onClick={() => handleCancelIssue(item.id, item.slipNumber)}
+                              className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-md transition-colors cursor-pointer"
+                              title="Cancel Issue"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -1118,14 +1127,16 @@ export function BobbinIssueSection({ onNavigateToBobbinStock }: BobbinIssueSecti
           </div>
 
           {/* Issue to Loom Full Width Button */}
-          <button
-            type="button"
-            onClick={() => setIssueModalOpen(true)}
-            className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 active:bg-black rounded-lg shadow-xs transition-colors cursor-pointer"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            <span>Issue Bobbins to Loom</span>
-          </button>
+          {canCreate && (
+            <button
+              type="button"
+              onClick={() => setIssueModalOpen(true)}
+              className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 active:bg-black rounded-lg shadow-xs transition-colors cursor-pointer"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span>Issue Bobbins to Loom</span>
+            </button>
+          )}
         </div>
 
         {/* 4 Compact Mobile Bento Cards */}
@@ -1232,14 +1243,16 @@ export function BobbinIssueSection({ onNavigateToBobbinStock }: BobbinIssueSecti
                 <p className="text-[11px] text-slate-500 mt-1">
                   No crates have been issued for the selected filter scope.
                 </p>
-                <button
-                  type="button"
-                  onClick={() => setIssueModalOpen(true)}
-                  className="mt-3.5 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-lg shadow-xs cursor-pointer"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  <span>Issue Bobbins to Loom</span>
-                </button>
+                {canCreate && (
+                  <button
+                    type="button"
+                    onClick={() => setIssueModalOpen(true)}
+                    className="mt-3.5 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-lg shadow-xs cursor-pointer"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>Issue Bobbins to Loom</span>
+                  </button>
+                )}
               </div>
             ) : (
               issues.map((item, idx) => {
@@ -1351,15 +1364,17 @@ export function BobbinIssueSection({ onNavigateToBobbinStock }: BobbinIssueSecti
                             <span>View / Print Slip</span>
                           </button>
 
-                          <button
-                            type="button"
-                            onClick={() => handleCancelIssue(item.id, item.slipNumber)}
-                            className="inline-flex items-center justify-center gap-1.5 py-2 px-3 text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 active:bg-rose-200 rounded-lg border border-rose-200 shadow-2xs transition-colors cursor-pointer"
-                            title="Cancel Issue"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                            <span>Cancel</span>
-                          </button>
+                          {canDelete && (
+                            <button
+                              type="button"
+                              onClick={() => handleCancelIssue(item.id, item.slipNumber)}
+                              className="inline-flex items-center justify-center gap-1.5 py-2 px-3 text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 active:bg-rose-200 rounded-lg border border-rose-200 shadow-2xs transition-colors cursor-pointer"
+                              title="Cancel Issue"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                              <span>Cancel</span>
+                            </button>
+                          )}
                         </div>
                       </div>
                     )}

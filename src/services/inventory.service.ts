@@ -9,6 +9,7 @@ export interface ListInventoryItemsQuery {
   search?: string | null;
   materialType?: string | null;
   includeMovement?: boolean;
+  includeInactive?: boolean;
   page?: number | string | null;
   limit?: number | string | null;
 }
@@ -26,9 +27,10 @@ export class InventoryService {
     query: ListInventoryItemsQuery,
     options: { paginate?: boolean } = {}
   ): Promise<InventoryItemListResult> {
-    const { type, search, materialType, includeMovement = false } = query;
+    const { type, search, materialType, includeMovement = false, includeInactive = false } = query;
 
     const where: Record<string, unknown> = {};
+    if (!includeInactive) where.isActive = true;
     if (type) where.itemType = type;
     if (materialType) where.stock = { materialType };
     if (search) {
@@ -133,16 +135,19 @@ export class InventoryService {
       throw new Error(`An inventory item with code ${data.code} already exists.`);
     }
 
+    const cleanStrOrNull = (val: unknown) =>
+      typeof val === "string" && val.trim().length > 0 ? val.trim() : null;
+
     const item = await db.inventoryItem.create({
       data: {
         code: data.code,
         name: data.name,
-        description: data.description || null,
+        description: cleanStrOrNull(data.description),
         itemType: data.itemType as ItemType,
-        categoryId: data.categoryId || null,
-        subCategoryId: data.subCategoryId || null,
+        categoryId: cleanStrOrNull(data.categoryId),
+        subCategoryId: cleanStrOrNull(data.subCategoryId),
         uomId: data.uomId,
-        locationId: data.locationId || null,
+        locationId: cleanStrOrNull(data.locationId),
         currentStock: data.currentStock ?? 0,
         minimumStock: data.minimumStock ?? 0,
         isActive: data.isActive ?? true,
@@ -180,17 +185,20 @@ export class InventoryService {
       }
     }
 
+    const cleanStrOrNull = (val: unknown) =>
+      typeof val === "string" && val.trim().length > 0 ? val.trim() : null;
+
     const updated = await db.inventoryItem.update({
       where: { id },
       data: {
         ...(data.code && { code: data.code }),
         ...(data.name && { name: data.name }),
-        ...(data.description !== undefined && { description: data.description }),
+        ...(data.description !== undefined && { description: cleanStrOrNull(data.description) }),
         ...(data.itemType && { itemType: data.itemType as ItemType }),
-        ...(data.categoryId !== undefined && { categoryId: data.categoryId }),
-        ...(data.subCategoryId !== undefined && { subCategoryId: data.subCategoryId }),
+        ...(data.categoryId !== undefined && { categoryId: cleanStrOrNull(data.categoryId) }),
+        ...(data.subCategoryId !== undefined && { subCategoryId: cleanStrOrNull(data.subCategoryId) }),
         ...(data.uomId && { uomId: data.uomId }),
-        ...(data.locationId !== undefined && { locationId: data.locationId }),
+        ...(data.locationId !== undefined && { locationId: cleanStrOrNull(data.locationId) }),
         ...(data.minimumStock !== undefined && { minimumStock: Number(data.minimumStock) }),
         ...(data.isActive !== undefined && { isActive: Boolean(data.isActive) }),
       },

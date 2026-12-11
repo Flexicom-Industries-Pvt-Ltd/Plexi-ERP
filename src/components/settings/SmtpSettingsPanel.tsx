@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
 import { extractApiError, unwrapApiData } from "@/lib/api-client-utils";
+import { useModulePermissions } from "@/components/providers/PermissionsProvider";
 
 interface SmtpFormState {
   enabled: boolean;
@@ -43,6 +44,7 @@ const DEFAULT_STATE: SmtpFormState = {
 };
 
 export function SmtpSettingsPanel() {
+  const { canUpdate } = useModulePermissions("SETTINGS");
   const [form, setForm] = useState<SmtpFormState>(DEFAULT_STATE);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -221,9 +223,10 @@ export function SmtpSettingsPanel() {
               </div>
             </div>
 
-            <label className="inline-flex items-center gap-2 rounded-lg border border-border/70 bg-muted/30 px-3 py-1.5 text-xs font-medium cursor-pointer shrink-0">
+            <label className={`inline-flex items-center gap-2 rounded-lg border border-border/70 bg-muted/30 px-3 py-1.5 text-xs font-medium shrink-0 ${canUpdate ? "cursor-pointer" : "opacity-60 cursor-not-allowed"}`}>
               <input
                 type="checkbox"
+                disabled={!canUpdate}
                 checked={form.enabled}
                 onChange={(e) =>
                   setForm((prev) => ({ ...prev, enabled: e.target.checked }))
@@ -234,7 +237,8 @@ export function SmtpSettingsPanel() {
             </label>
           </div>
 
-          {/* Quick Presets */}
+          {/* Quick Presets & Settings Form */}
+          <fieldset disabled={!canUpdate} className="space-y-4 border-0 p-0 m-0 min-w-0">
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <span className="text-muted-foreground">Quick presets:</span>
             <Button
@@ -397,38 +401,41 @@ export function SmtpSettingsPanel() {
               />
             </div>
           </div>
+          </fieldset>
 
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-border/50">
-            <div className="flex items-center gap-2">
-              <Mail className="h-4 w-4 text-muted-foreground shrink-0" />
-              <Input
-                type="email"
-                value={testEmail}
-                onChange={(e) => setTestEmail(e.target.value)}
-                placeholder="Test recipient email..."
-                className="h-8 w-56 text-xs"
-              />
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={testing || saving}
-                onClick={() => void handleSendTest()}
-                className="h-8 gap-1.5 text-xs"
-              >
-                {testing ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <Send className="h-3.5 w-3.5" />
-                )}
-                Send Test
+          {canUpdate && (
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-border/50">
+              <div className="flex items-center gap-2">
+                <Mail className="h-4 w-4 text-muted-foreground shrink-0" />
+                <Input
+                  type="email"
+                  value={testEmail}
+                  onChange={(e) => setTestEmail(e.target.value)}
+                  placeholder="Test recipient email..."
+                  className="h-8 w-56 text-xs"
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={testing || saving}
+                  onClick={() => void handleSendTest()}
+                  className="h-8 gap-1.5 text-xs"
+                >
+                  {testing ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Send className="h-3.5 w-3.5" />
+                  )}
+                  Send Test
+                </Button>
+              </div>
+
+              <Button type="submit" size="sm" disabled={saving} className="h-9 px-4 text-xs bg-slate-900 hover:bg-slate-800 text-white cursor-pointer">
+                {saving ? "Saving..." : "Save SMTP Settings"}
               </Button>
             </div>
-
-            <Button type="submit" size="sm" disabled={saving} className="h-9 px-4 text-xs bg-slate-900 hover:bg-slate-800 text-white cursor-pointer">
-              {saving ? "Saving..." : "Save SMTP Settings"}
-            </Button>
-          </div>
+          )}
         </Card>
       </form>
     </div>

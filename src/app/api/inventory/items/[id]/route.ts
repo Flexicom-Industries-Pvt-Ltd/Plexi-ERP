@@ -47,7 +47,14 @@ export async function PATCH(
     return apiSuccess(updated);
   } catch (error: any) {
     console.error("Error updating inventory item:", error);
-    return apiError(error.message || "Failed to update inventory item", 400);
+    const code = error?.code;
+    const safeMsg =
+      code === "P2003"
+        ? "Invalid Category, Sub-Category, Unit, or Location selected."
+        : error?.message?.includes("already exists")
+        ? error.message
+        : "Failed to update inventory item";
+    return apiError(safeMsg, 400);
   }
 }
 

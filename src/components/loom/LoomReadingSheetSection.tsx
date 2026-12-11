@@ -61,6 +61,7 @@ import { isTimeSlotLocked } from "@/lib/tape-plant/telemetry-time-slots";
 import { useProductionRealtime } from "@/hooks/useProductionRealtime";
 import { RealtimeSyncBadge } from "@/components/production/RealtimeSyncBadge";
 import { getClientSession } from "@/lib/client-session";
+import { useModulePermissions } from "@/components/providers/PermissionsProvider";
 
 interface AvailableShift {
   id: string;
@@ -127,18 +128,17 @@ interface ReadingSheetData {
 }
 
 export function LoomReadingSheetSection() {
-  const [selectedDate, setSelectedDate] = useState<string>(() => {
-    if (typeof window !== "undefined") {
-      return localStorage.getItem("loom_reading_selected_date") || new Date().toISOString().slice(0, 10);
-    }
-    return new Date().toISOString().slice(0, 10);
-  });
-  const [selectedShift, setSelectedShift] = useState<string>(() => {
-    if (typeof window !== "undefined") {
-      return localStorage.getItem("loom_reading_selected_shift") || "DAY";
-    }
-    return "DAY";
-  });
+  const { canWrite, canDelete } = useModulePermissions("LOOM");
+  const isReadOnly = !canWrite;
+  const [selectedDate, setSelectedDate] = useState<string>(() => new Date().toISOString().slice(0, 10));
+  const [selectedShift, setSelectedShift] = useState<string>("DAY");
+
+  useEffect(() => {
+    const savedDate = localStorage.getItem("loom_reading_selected_date");
+    const savedShift = localStorage.getItem("loom_reading_selected_shift");
+    if (savedDate) setSelectedDate(savedDate);
+    if (savedShift) setSelectedShift(savedShift);
+  }, []);
   const [loading, setLoading] = useState<boolean>(true);
   const [saving, setSaving] = useState<boolean>(false);
   const [autoSaving, setAutoSaving] = useState<boolean>(false);
@@ -461,8 +461,10 @@ export function LoomReadingSheetSection() {
     };
   }, []);
 
+  const allowUnlockTimeSlots = canUnlockTimeSlots && !isReadOnly;
+
   const triggerAutoSave = useCallback(async (isImmediate: boolean = false, keepalive: boolean = false) => {
-    if (!latestPayloadRef.current || isInitialMountRef.current) return;
+    if (isReadOnly || !latestPayloadRef.current || isInitialMountRef.current) return;
     const currentPayload = latestPayloadRef.current;
     const serialized = serializeLoomReadingPayload(
       currentPayload.date,
@@ -538,7 +540,7 @@ export function LoomReadingSheetSection() {
   }, [triggerAutoSave]);
 
   const flushUnsavedChanges = useCallback(() => {
-    if (!latestPayloadRef.current || isInitialMountRef.current) return;
+    if (isReadOnly || !latestPayloadRef.current || isInitialMountRef.current) return;
     const currentPayload = latestPayloadRef.current;
     const serialized = serializeLoomReadingPayload(
       currentPayload.date,
@@ -815,6 +817,7 @@ export function LoomReadingSheetSection() {
 
   // Save Sheet Handler (Manual Save Draft or Submit Sheet)
   const handleSaveSheet = async (targetStatus: string = sheetStatus) => {
+    if (isReadOnly) return;
     setSaving(true);
     try {
       const deletedEntries = Array.from(deletedEntriesRef.current).map((k) => {
@@ -894,6 +897,7 @@ export function LoomReadingSheetSection() {
 
   // Bulk Operator Assign Handler
   const handleBulkAssign = async () => {
+    if (isReadOnly) return;
     const start = parseInt(bulkStartLoom, 10);
     const end = parseInt(bulkEndLoom, 10);
     if (isNaN(start) || isNaN(end) || start < 1 || end > 91 || start > end) {
@@ -935,6 +939,7 @@ export function LoomReadingSheetSection() {
 
   // Reset Sheet Handler
   const handleResetSheet = async () => {
+    if (isReadOnly || !canDelete) return;
     try {
       const res = await fetch("/api/production/loom/reading-sheet", {
         method: "POST",
@@ -1032,7 +1037,7 @@ export function LoomReadingSheetSection() {
   );
 
   const handleToggleSlotUnlock = async (slotTime: string) => {
-    if (!canUnlockTimeSlots) {
+    if (!allowUnlockTimeSlots) {
       showNotification("Your role does not have permission to override or unlock expired time slots.", "error");
       return;
     }
@@ -1174,13 +1179,15 @@ export function LoomReadingSheetSection() {
             </div>
 
             <div className="flex items-center gap-2 whitespace-nowrap">
-              <button
-                onClick={() => setBulkModalOpen(true)}
-                className="px-3 py-1.5 text-xs font-semibold rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 transition-all inline-flex items-center gap-1.5 shadow-2xs cursor-pointer"
-              >
-                <Users className="h-3.5 w-3.5 text-slate-500" />
-                <span>Assign Range</span>
-              </button>
+              {!isReadOnly && (
+                <button
+                  onClick={() => setBulkModalOpen(true)}
+                  className="px-3 py-1.5 text-xs font-semibold rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 transition-all inline-flex items-center gap-1.5 shadow-2xs cursor-pointer"
+                >
+                  <Users className="h-3.5 w-3.5 text-slate-500" />
+                  <span>Assign Range</span>
+                </button>
+              )}
 
               <button
                 onClick={() =>
@@ -1229,23 +1236,27 @@ export function LoomReadingSheetSection() {
                 )}
               </button>
 
-              <button
-                onClick={() => setResetModalOpen(true)}
-                className="px-2.5 py-1.5 text-xs font-semibold rounded-xl border border-slate-200 hover:border-rose-300 hover:bg-rose-50 text-slate-500 hover:text-rose-600 transition-all inline-flex items-center gap-1 cursor-pointer"
-                title="Reset Sheet to Blank"
-              >
-                <RotateCcw className="h-3.5 w-3.5" />
-              </button>
+              {!isReadOnly && canDelete && (
+                <button
+                  onClick={() => setResetModalOpen(true)}
+                  className="px-2.5 py-1.5 text-xs font-semibold rounded-xl border border-slate-200 hover:border-rose-300 hover:bg-rose-50 text-slate-500 hover:text-rose-600 transition-all inline-flex items-center gap-1 cursor-pointer"
+                  title="Reset Sheet to Blank"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                </button>
+              )}
 
-              <button
-                onClick={() => handleSaveSheet("SUBMITTED")}
-                disabled={saving}
-                className="px-4 py-1.5 text-xs font-bold rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm transition-all inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                title="Submit and finalize this shift reading sheet"
-              >
-                <Check className="h-3.5 w-3.5" />
-                <span>{saving && sheetStatus === "SUBMITTED" ? "Submitting..." : "Submit Sheet"}</span>
-              </button>
+              {!isReadOnly && (
+                <button
+                  onClick={() => handleSaveSheet("SUBMITTED")}
+                  disabled={saving}
+                  className="px-4 py-1.5 text-xs font-bold rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm transition-all inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  title="Submit and finalize this shift reading sheet"
+                >
+                  <Check className="h-3.5 w-3.5" />
+                  <span>{saving && sheetStatus === "SUBMITTED" ? "Submitting..." : "Submit Sheet"}</span>
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -1423,6 +1434,7 @@ export function LoomReadingSheetSection() {
           <div className="mt-1 flex items-center gap-1.5">
             <input
               type="number"
+              disabled={isReadOnly}
               value={totalWastageKg}
               onChange={(e) => {
                 hasUnsavedLocalEditsRef.current = true;
@@ -1430,7 +1442,7 @@ export function LoomReadingSheetSection() {
                 setTotalWastageKg(e.target.value);
               }}
               onBlur={() => triggerAutoSave(true)}
-              className="w-20 px-2 py-0.5 text-base font-extrabold text-rose-700 font-mono bg-rose-50/50 border border-rose-200 rounded-lg outline-none focus:bg-white focus:border-rose-400"
+              className="w-20 px-2 py-0.5 text-base font-extrabold text-rose-700 font-mono bg-rose-50/50 border border-rose-200 rounded-lg outline-none focus:bg-white focus:border-rose-400 disabled:opacity-60"
               placeholder="0"
             />
             <span className="text-xs text-slate-500 font-medium">KG</span>
@@ -1495,6 +1507,7 @@ export function LoomReadingSheetSection() {
           </span>
         </div>
         <div className={isFullscreen ? "overflow-x-auto overflow-y-auto flex-1 border rounded-lg bg-card" : "overflow-x-auto max-h-[75vh]"}>
+          <fieldset disabled={isReadOnly} className="border-0 p-0 m-0 min-w-0 block">
           <table className="w-full text-left text-xs border-collapse min-w-[2550px]">
             <thead>
               <tr className="bg-slate-100/90 border-b border-slate-200 text-slate-700 font-bold uppercase text-[11px]">
@@ -1520,7 +1533,7 @@ export function LoomReadingSheetSection() {
                   <div className="flex items-center justify-end gap-1.5">
                     <span>I/R {initialTimeSlot}</span>
                     {isTimeSlotLocked(selectedDate, initialTimeSlot, 120) && (
-                      canUnlockTimeSlots ? (
+                      allowUnlockTimeSlots ? (
                         <button
                           type="button"
                           onClick={(ev) => {
@@ -1559,7 +1572,7 @@ export function LoomReadingSheetSection() {
                   <div className="flex items-center justify-center gap-1.5">
                     <span>{timeSlots[0] || "10:00"}</span>
                     {isTimeSlotLocked(selectedDate, timeSlots[0] || "10:00", 120) && (
-                      canUnlockTimeSlots ? (
+                      allowUnlockTimeSlots ? (
                         <button
                           type="button"
                           onClick={(ev) => {
@@ -1598,7 +1611,7 @@ export function LoomReadingSheetSection() {
                   <div className="flex items-center justify-center gap-1.5">
                     <span>{timeSlots[1] || "12:00"}</span>
                     {isTimeSlotLocked(selectedDate, timeSlots[1] || "12:00", 120) && (
-                      canUnlockTimeSlots ? (
+                      allowUnlockTimeSlots ? (
                         <button
                           type="button"
                           onClick={(ev) => {
@@ -1637,7 +1650,7 @@ export function LoomReadingSheetSection() {
                   <div className="flex items-center justify-center gap-1.5">
                     <span>{timeSlots[2] || "14:00"}</span>
                     {isTimeSlotLocked(selectedDate, timeSlots[2] || "14:00", 120) && (
-                      canUnlockTimeSlots ? (
+                      allowUnlockTimeSlots ? (
                         <button
                           type="button"
                           onClick={(ev) => {
@@ -1676,7 +1689,7 @@ export function LoomReadingSheetSection() {
                   <div className="flex items-center justify-center gap-1.5">
                     <span>{timeSlots[3] || "16:00"}</span>
                     {isTimeSlotLocked(selectedDate, timeSlots[3] || "16:00", 120) && (
-                      canUnlockTimeSlots ? (
+                      allowUnlockTimeSlots ? (
                         <button
                           type="button"
                           onClick={(ev) => {
@@ -1715,7 +1728,7 @@ export function LoomReadingSheetSection() {
                   <div className="flex items-center justify-center gap-1.5">
                     <span>{timeSlots[4] || "18:00"}</span>
                     {isTimeSlotLocked(selectedDate, timeSlots[4] || "18:00", 120) && (
-                      canUnlockTimeSlots ? (
+                      allowUnlockTimeSlots ? (
                         <button
                           type="button"
                           onClick={(ev) => {
@@ -1754,7 +1767,7 @@ export function LoomReadingSheetSection() {
                   <div className="flex items-center justify-end gap-1.5">
                     <span>{timeSlots[5] || "20:00"} End</span>
                     {isTimeSlotLocked(selectedDate, timeSlots[5] || "20:00", 120) && (
-                      canUnlockTimeSlots ? (
+                      allowUnlockTimeSlots ? (
                         <button
                           type="button"
                           onClick={(ev) => {
@@ -2352,7 +2365,7 @@ export function LoomReadingSheetSection() {
                           placeholder="Notes..."
                           className="flex-1 min-w-[110px] px-2 py-1 text-xs bg-slate-50/40 group-hover:bg-white focus:bg-white border border-transparent hover:border-slate-200 focus:border-slate-800 rounded-lg outline-none transition-all placeholder:text-slate-300"
                         />
-                        {isSplitRow && (
+                        {isSplitRow && !isReadOnly && canDelete && (
                           <button
                             type="button"
                             onClick={() => handleRemoveSplitRow(e.loomNumber, rowSeq)}
@@ -2412,6 +2425,7 @@ export function LoomReadingSheetSection() {
               </tr>
             </tfoot>
           </table>
+          </fieldset>
         </div>
       </div>
 
@@ -2420,7 +2434,7 @@ export function LoomReadingSheetSection() {
         <div className="text-xs font-bold text-slate-900 uppercase tracking-wider mb-3">
           Official Shift Approvals & Authorization
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <fieldset disabled={isReadOnly} className="grid grid-cols-1 sm:grid-cols-3 gap-3 border-0 p-0 m-0 min-w-0">
           <div>
             <label className="block text-[11px] font-semibold text-slate-600 mb-1">
               Prepared By (Loom Shed In-Charge):
@@ -2474,7 +2488,7 @@ export function LoomReadingSheetSection() {
               className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg outline-none focus:bg-white focus:border-slate-800 transition-all font-medium"
             />
           </div>
-        </div>
+        </fieldset>
       </div>
       </div>
 
@@ -2508,14 +2522,16 @@ export function LoomReadingSheetSection() {
             </div>
 
             {/* Primary Submit Button */}
-            <button
-              onClick={() => handleSaveSheet("SUBMITTED")}
-              disabled={saving || autoSaving}
-              className="px-3 py-1.5 text-xs font-bold rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs transition-all inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 shrink-0"
-            >
-              <Check className="h-3.5 w-3.5" />
-              <span>{saving && sheetStatus === "SUBMITTED" ? "..." : "Submit"}</span>
-            </button>
+            {!isReadOnly && (
+              <button
+                onClick={() => handleSaveSheet("SUBMITTED")}
+                disabled={saving || autoSaving}
+                className="px-3 py-1.5 text-xs font-bold rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs transition-all inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 shrink-0"
+              >
+                <Check className="h-3.5 w-3.5" />
+                <span>{saving && sheetStatus === "SUBMITTED" ? "..." : "Submit"}</span>
+              </button>
+            )}
           </div>
 
           {/* Subtitle & Secondary Action Toolbar */}
@@ -2535,14 +2551,16 @@ export function LoomReadingSheetSection() {
             )}
 
             <div className="flex items-center gap-1 shrink-0">
-              <button
-                onClick={() => setBulkModalOpen(true)}
-                className="px-2 py-1 text-[11px] font-semibold rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 transition-all inline-flex items-center gap-1 shadow-2xs cursor-pointer"
-                title="Assign Operator Range"
-              >
-                <Users className="h-3 w-3 text-slate-500" />
-                <span>+ Range</span>
-              </button>
+              {!isReadOnly && (
+                <button
+                  onClick={() => setBulkModalOpen(true)}
+                  className="px-2 py-1 text-[11px] font-semibold rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 transition-all inline-flex items-center gap-1 shadow-2xs cursor-pointer"
+                  title="Assign Operator Range"
+                >
+                  <Users className="h-3 w-3 text-slate-500" />
+                  <span>+ Range</span>
+                </button>
+              )}
 
               <button
                 onClick={() => setPreviewModalOpen(true)}
@@ -2583,13 +2601,15 @@ export function LoomReadingSheetSection() {
                 <FileSpreadsheet className="h-3.5 w-3.5" />
               </button>
 
-              <button
-                onClick={() => setResetModalOpen(true)}
-                className="p-1.5 text-slate-400 hover:text-rose-600 border border-slate-200 rounded-lg hover:bg-rose-50 shadow-2xs cursor-pointer"
-                title="Reset Sheet"
-              >
-                <RotateCcw className="h-3.5 w-3.5" />
-              </button>
+              {!isReadOnly && canDelete && (
+                <button
+                  onClick={() => setResetModalOpen(true)}
+                  className="p-1.5 text-slate-400 hover:text-rose-600 border border-slate-200 rounded-lg hover:bg-rose-50 shadow-2xs cursor-pointer"
+                  title="Reset Sheet"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -2962,6 +2982,7 @@ export function LoomReadingSheetSection() {
 
                   {/* Expanded Card Body */}
                   {isExpanded && (
+                    <fieldset disabled={isReadOnly} className="border-0 p-0 m-0 min-w-0 block">
                     <div className="p-3 pt-0 border-t border-slate-100 space-y-3 bg-slate-50/30">
                       {/* Operator & Machine Status */}
                       <div className="pt-2 grid grid-cols-2 gap-2">
@@ -3049,7 +3070,7 @@ export function LoomReadingSheetSection() {
                           className="flex-1 min-w-0 px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg outline-none focus:border-slate-800"
                         />
 
-                        {isSplitRow && (
+                        {isSplitRow && !isReadOnly && canDelete && (
                           <button
                             type="button"
                             onClick={() => handleRemoveSplitRow(e.loomNumber, rowSeq)}
@@ -3185,6 +3206,7 @@ export function LoomReadingSheetSection() {
                         )}
                       </div>
                     </div>
+                    </fieldset>
                   )}
                 </div>
               );
@@ -3197,7 +3219,7 @@ export function LoomReadingSheetSection() {
           <div className="text-xs font-bold text-slate-900 uppercase tracking-wider">
             Official Shift Approvals
           </div>
-          <div className="space-y-2">
+          <fieldset disabled={isReadOnly} className="space-y-2 border-0 p-0 m-0 min-w-0 block">
             <div>
               <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">Prepared By:</label>
               <input
@@ -3243,16 +3265,18 @@ export function LoomReadingSheetSection() {
                 className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg outline-none font-medium focus:bg-white"
               />
             </div>
-          </div>
+          </fieldset>
 
-          <button
-            onClick={() => handleSaveSheet("SUBMITTED")}
-            disabled={saving || autoSaving}
-            className="w-full py-2.5 text-xs font-bold rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs transition-all flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer"
-          >
-            <Check className="h-4 w-4" />
-            <span>{saving && sheetStatus === "SUBMITTED" ? "Submitting..." : "Submit Reading Sheet"}</span>
-          </button>
+          {!isReadOnly && (
+            <button
+              onClick={() => handleSaveSheet("SUBMITTED")}
+              disabled={saving || autoSaving}
+              className="w-full py-2.5 text-xs font-bold rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs transition-all flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer"
+            >
+              <Check className="h-4 w-4" />
+              <span>{saving && sheetStatus === "SUBMITTED" ? "Submitting..." : "Submit Reading Sheet"}</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -3449,7 +3473,7 @@ export function LoomReadingSheetSection() {
           currentPhotoUrl={photoModalEntry.photoUrl || undefined}
           allowUpload={canUploadPhoto}
           allowCapture={canCapturePhoto}
-          disabled={false}
+          disabled={isReadOnly}
           onSavePhoto={(url) => {
             handleEntryChange(photoModalEntry.loomNumber, photoModalEntry.rowSequence || 1, "photoUrl", url);
             setPhotoModalEntry(null);

@@ -1,4 +1,4 @@
-import { requirePermission } from "@/lib/permissions";
+import { getModulePermissions, requirePermission } from "@/lib/permissions";
 import { Module } from "@/generated/prisma";
 import { Metadata } from "next";
 import { getGateStats } from "@/lib/gate/get-gate-stats";
@@ -15,9 +15,10 @@ export const dynamic = "force-dynamic";
 export default async function GatePage() {
   await requirePermission(Module.SECURITY_GATE, "canRead");
 
-  const [initialData, initialStats] = await Promise.all([
+  const [initialData, initialStats, permissions] = await Promise.all([
     GateService.listGateEntries({ page: 1, limit: 20 }, { paginate: true }),
     getGateStats(),
+    getModulePermissions(Module.SECURITY_GATE),
   ]);
 
   return (
@@ -34,6 +35,11 @@ export default async function GatePage() {
         initialEntries={JSON.parse(JSON.stringify(initialData.entries))}
         initialMeta={initialData.meta}
         initialStats={initialStats}
+        permissions={{
+          canCreate: permissions.canCreate,
+          canUpdate: permissions.canUpdate,
+          canDelete: permissions.canDelete,
+        }}
       />
     </div>
   );

@@ -25,6 +25,7 @@ import dynamic from "next/dynamic";
 import { UniversalPersonnelInput } from "@/components/ui/UniversalPersonnelInput";
 import { useProductionRealtime } from "@/hooks/useProductionRealtime";
 import { RealtimeSyncBadge } from "@/components/production/RealtimeSyncBadge";
+import { useModulePermissions } from "@/components/providers/PermissionsProvider";
 
 const PrintingWastagePrintModal = dynamic(
   () => import("./PrintingWastagePrintModal").then((m) => m.PrintingWastagePrintModal),
@@ -34,6 +35,8 @@ const PrintingWastagePrintModal = dynamic(
 const SHIFTS = ["Day Shift", "Night Shift", "General Shift"];
 
 export function PrintingWastageClient() {
+  const { canWrite } = useModulePermissions(["PRINTING", "PRODUCTION"]);
+  const isReadOnly = !canWrite;
   const [date, setDate] = useState<string>(() => new Date().toISOString().slice(0, 10));
   const [shiftName, setShiftName] = useState<string>("Day Shift");
   const [operatorName, setOperatorName] = useState<string>("");
@@ -182,7 +185,7 @@ export function PrintingWastageClient() {
       overridePrintWaste?: string,
       overrideRemarks?: string
     ) => {
-      if (!date || !shiftName) return;
+      if (isReadOnly || !date || !shiftName) return;
 
       const currentLaminationWaste =
         overrideLaminationWaste !== undefined ? overrideLaminationWaste : laminationFabricWasteKg;
@@ -286,23 +289,25 @@ export function PrintingWastageClient() {
       status,
       remarks,
       realtime,
+      isReadOnly,
     ]
   );
 
   // Debounced Auto-Save Trigger
   const triggerAutoSave = useCallback(
     (nextLaminationWaste?: string, nextPrintWaste?: string, nextRemarks?: string) => {
+      if (isReadOnly) return;
       if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
       autoSaveTimerRef.current = setTimeout(() => {
         handleSave("DRAFT", true, nextLaminationWaste, nextPrintWaste, nextRemarks);
       }, 1500);
     },
-    [handleSave]
+    [handleSave, isReadOnly]
   );
 
   // Debounced Auto-Save Trigger (auto save as draft)
   useEffect(() => {
-    if (isInitialLoadRef.current || loading || !isDirtyRef.current) return;
+    if (isReadOnly || isInitialLoadRef.current || loading || !isDirtyRef.current) return;
     const hasAnyData =
       Boolean(laminationFabricWasteKg) ||
       Boolean(printFabricWasteKg) ||
@@ -426,15 +431,17 @@ export function PrintingWastageClient() {
             Print Report
           </button>
 
-          <button
-            type="button"
-            onClick={() => handleSave("SUBMITTED", false)}
-            disabled={saving || loading}
-            className="h-9 px-4 text-xs font-semibold rounded-lg bg-slate-900 hover:bg-slate-800 text-white transition-colors inline-flex items-center gap-1.5 shadow-xs"
-          >
-            {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileCheck className="h-4 w-4" />}
-            Submit Report
-          </button>
+          {!isReadOnly && (
+            <button
+              type="button"
+              onClick={() => handleSave("SUBMITTED", false)}
+              disabled={saving || loading}
+              className="h-9 px-4 text-xs font-semibold rounded-lg bg-slate-900 hover:bg-slate-800 text-white transition-colors inline-flex items-center gap-1.5 shadow-xs"
+            >
+              {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileCheck className="h-4 w-4" />}
+              Submit Report
+            </button>
+          )}
         </div>
       </div>
 
@@ -483,6 +490,7 @@ export function PrintingWastageClient() {
             <UniversalPersonnelInput
               type="operator"
               section="PRINTING"
+              disabled={isReadOnly}
               value={operatorName}
               onChange={(name) => {
                 isDirtyRef.current = true;
@@ -503,6 +511,7 @@ export function PrintingWastageClient() {
             </label>
             <UniversalPersonnelInput
               type="supervisor"
+              disabled={isReadOnly}
               value={supervisorName}
               onChange={(name) => {
                 isDirtyRef.current = true;
@@ -522,8 +531,9 @@ export function PrintingWastageClient() {
             </label>
             <select
               value={status}
+              disabled={isReadOnly}
               onChange={(e) => setStatus(e.target.value as "DRAFT" | "SUBMITTED" | "APPROVED")}
-              className="w-full h-9 px-3 py-1.5 text-xs border border-slate-200 rounded-md focus:ring-1 focus:ring-primary bg-white font-medium"
+              className="w-full h-9 px-3 py-1.5 text-xs border border-slate-200 rounded-md focus:ring-1 focus:ring-primary bg-white font-medium disabled:opacity-60"
             >
               <option value="DRAFT">Draft</option>
               <option value="SUBMITTED">Submitted</option>
@@ -538,6 +548,7 @@ export function PrintingWastageClient() {
             <span className="text-slate-500 font-medium shrink-0">Remarks:</span>
             <input
               type="text"
+              disabled={isReadOnly}
               placeholder="Trim scrap cause, roll core tail, or color mismatch..."
               value={remarks}
               onChange={(e) => {
@@ -554,7 +565,7 @@ export function PrintingWastageClient() {
               onBlur={() => {
                 activeFocusedFieldRef.current = null;
               }}
-              className="h-8 text-xs bg-slate-50/50 w-full rounded-md border border-slate-200 px-3"
+              className="h-8 text-xs bg-slate-50/50 w-full rounded-md border border-slate-200 px-3 disabled:opacity-60"
             />
           </div>
 
@@ -660,6 +671,7 @@ export function PrintingWastageClient() {
         </div>
 
         <div className="overflow-x-auto">
+          <fieldset disabled={isReadOnly} className="border-0 p-0 m-0 min-w-0 block">
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="bg-slate-100/60 border-b border-slate-200 text-slate-700 text-[11px] font-semibold uppercase tracking-wider">
@@ -825,6 +837,7 @@ export function PrintingWastageClient() {
               </tr>
             </tfoot>
           </table>
+          </fieldset>
         </div>
       </div>
 
@@ -832,6 +845,7 @@ export function PrintingWastageClient() {
       {/* MOBILE-RESPONSIVE TOUCH VIEW (<md) - ZERO DESKTOP REGRESSION */}
       {/* ========================================================================= */}
       <div className="block md:hidden space-y-4">
+        <fieldset disabled={isReadOnly} className="space-y-4 border-0 p-0 m-0 min-w-0 block">
         {/* CARD 1: LAMINATION FABRIC WASTE */}
         <div className="bg-white rounded-xl border border-slate-200/90 shadow-2xs overflow-hidden">
           <div className="bg-amber-50/80 px-3.5 py-2.5 border-b border-amber-100 flex items-center justify-between">
@@ -1053,27 +1067,32 @@ export function PrintingWastageClient() {
         </div>
 
         {/* MOBILE ACTION CONTROLS */}
+        </fieldset>
         <div className="pt-2 space-y-2">
-          <button
-            type="button"
-            onClick={() => handleSave("SUBMITTED", false)}
-            disabled={saving || loading}
-            className="w-full h-11 text-xs font-bold bg-slate-900 hover:bg-slate-800 text-white rounded-xl shadow-xs flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
-          >
-            {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileCheck className="h-4 w-4" />}
-            Submit Printing Wastage Report
-          </button>
-
-          <div className="grid grid-cols-2 gap-2">
+          {!isReadOnly && (
             <button
               type="button"
-              onClick={() => handleSave("DRAFT", false)}
+              onClick={() => handleSave("SUBMITTED", false)}
               disabled={saving || loading}
-              className="h-10 text-xs font-semibold bg-white hover:bg-slate-50 text-slate-700 rounded-xl border border-slate-200 shadow-2xs flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50"
+              className="w-full h-11 text-xs font-bold bg-slate-900 hover:bg-slate-800 text-white rounded-xl shadow-xs flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
             >
-              <CheckCircle2 className="h-3.5 w-3.5 text-slate-500" />
-              Save Draft
+              {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileCheck className="h-4 w-4" />}
+              Submit Printing Wastage Report
             </button>
+          )}
+
+          <div className={isReadOnly ? "grid grid-cols-1 gap-2" : "grid grid-cols-2 gap-2"}>
+            {!isReadOnly && (
+              <button
+                type="button"
+                onClick={() => handleSave("DRAFT", false)}
+                disabled={saving || loading}
+                className="h-10 text-xs font-semibold bg-white hover:bg-slate-50 text-slate-700 rounded-xl border border-slate-200 shadow-2xs flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50"
+              >
+                <CheckCircle2 className="h-3.5 w-3.5 text-slate-500" />
+                Save Draft
+              </button>
+            )}
 
             <button
               type="button"

@@ -54,8 +54,11 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { UniversalShiftSelector } from "@/components/production/UniversalShiftSelector";
+import { useModulePermissions } from "@/components/providers/PermissionsProvider";
 
 export function LaminationReportClient() {
+  const { canWrite, canDelete } = useModulePermissions(["LAMINATION", "PRODUCTION"]);
+  const isReadOnly = !canWrite;
   const todayStr = useMemo(() => {
     const d = new Date();
     const yyyy = d.getFullYear();
@@ -307,6 +310,7 @@ export function LaminationReportClient() {
   const autoSave = useDebouncedAutoSave({
     delayMs: 1500,
     onSave: async ({ keepalive }) => {
+      if (isReadOnly) return "skipped";
       const current = latestDataRef.current;
       const cleanEntries = current.entries.filter(isLaminationEntryPopulated);
       const hasHeaderData = Boolean(
@@ -516,6 +520,7 @@ export function LaminationReportClient() {
 
   // Submit report
   const handleSaveReport = async (newStatus: "SUBMITTED" = "SUBMITTED") => {
+    if (isReadOnly) return;
     if (!date || !shiftName) {
       toast.error("Please select Date and Shift");
       return;
@@ -693,19 +698,21 @@ export function LaminationReportClient() {
                 Print Report
               </Button>
 
-              <Button
-                size="sm"
-                onClick={() => handleSaveReport("SUBMITTED")}
-                disabled={saving || populatedEntries.length === 0}
-                className="h-9 text-xs bg-sky-600 hover:bg-sky-700 text-white shadow-xs"
-              >
-                {saving ? (
-                  <Loader2 className="h-4 w-4 mr-1.5 animate-spin" />
-                ) : (
-                  <CheckCircle2 className="h-4 w-4 mr-1.5" />
-                )}
-                Submit Report
-              </Button>
+              {!isReadOnly && (
+                <Button
+                  size="sm"
+                  onClick={() => handleSaveReport("SUBMITTED")}
+                  disabled={saving || populatedEntries.length === 0}
+                  className="h-9 text-xs bg-sky-600 hover:bg-sky-700 text-white shadow-xs"
+                >
+                  {saving ? (
+                    <Loader2 className="h-4 w-4 mr-1.5 animate-spin" />
+                  ) : (
+                    <CheckCircle2 className="h-4 w-4 mr-1.5" />
+                  )}
+                  Submit Report
+                </Button>
+              )}
             </div>
           </div>
         </div>
@@ -753,6 +760,7 @@ export function LaminationReportClient() {
                 type="operator"
                 section="LAMINATION"
                 value={operatorName}
+                disabled={isReadOnly}
                 onChange={(name) => {
                   setOperatorName(name);
                   triggerAutoSave();
@@ -771,6 +779,7 @@ export function LaminationReportClient() {
               <Input
                 type="number"
                 min="0"
+                disabled={isReadOnly}
                 placeholder=""
                 value={helperCount || ""}
                 onChange={(e) => {
@@ -790,6 +799,7 @@ export function LaminationReportClient() {
               <UniversalPersonnelInput
                 type="supervisor"
                 value={supervisorName}
+                disabled={isReadOnly}
                 onChange={(name) => {
                   setSupervisorName(name);
                   triggerAutoSave();
@@ -882,14 +892,16 @@ export function LaminationReportClient() {
                   </>
                 )}
               </Button>
-              <Button
-                size="sm"
-                onClick={handleAddManualRow}
-                className="h-8.5 text-xs bg-sky-600 hover:bg-sky-700 text-white shadow-xs cursor-pointer flex items-center gap-1.5"
-              >
-                <Plus className="h-4 w-4" />
-                <span>Add Blank Row</span>
-              </Button>
+              {!isReadOnly && (
+                <Button
+                  size="sm"
+                  onClick={handleAddManualRow}
+                  className="h-8.5 text-xs bg-sky-600 hover:bg-sky-700 text-white shadow-xs cursor-pointer flex items-center gap-1.5"
+                >
+                  <Plus className="h-4 w-4" />
+                  <span>Add Blank Row</span>
+                </Button>
+              )}
             </div>
 
             <div className="text-xs text-slate-500">
@@ -905,6 +917,7 @@ export function LaminationReportClient() {
                 <span className="text-xs">Loading report entries...</span>
               </div>
             ) : (
+              <fieldset disabled={isReadOnly} className="border-0 p-0 m-0 min-w-0 block">
               <table className="w-full text-xs text-left border-collapse">
                 <thead>
                   <tr className="border-b bg-slate-100 text-slate-700 font-semibold">
@@ -1090,14 +1103,16 @@ export function LaminationReportClient() {
 
                         {/* Column 14: Delete */}
                         <td className="py-2 px-2 text-center">
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteRow(index)}
-                            className="p-1 rounded-md text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
-                            title="Delete row"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
+                          {!isReadOnly && canDelete && (
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteRow(index)}
+                              className="p-1 rounded-md text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
+                              title="Delete row"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
                         </td>
                       </tr>
                     );
@@ -1133,6 +1148,7 @@ export function LaminationReportClient() {
                   </tr>
                 </tbody>
               </table>
+              </fieldset>
             )}
           </div>
         </div>
@@ -1212,18 +1228,20 @@ export function LaminationReportClient() {
                 <Printer className="h-4 w-4" />
               </Button>
 
-              <Button
-                size="sm"
-                onClick={() => handleSaveReport("SUBMITTED")}
-                disabled={saving || populatedEntries.length === 0}
-                className="h-8 px-2.5 text-xs font-bold text-white bg-sky-600 hover:bg-sky-700 rounded-lg shadow-2xs transition-all cursor-pointer disabled:opacity-50"
-              >
-                {saving ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <span>Submit</span>
-                )}
-              </Button>
+              {!isReadOnly && (
+                <Button
+                  size="sm"
+                  onClick={() => handleSaveReport("SUBMITTED")}
+                  disabled={saving || populatedEntries.length === 0}
+                  className="h-8 px-2.5 text-xs font-bold text-white bg-sky-600 hover:bg-sky-700 rounded-lg shadow-2xs transition-all cursor-pointer disabled:opacity-50"
+                >
+                  {saving ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <span>Submit</span>
+                  )}
+                </Button>
+              )}
             </div>
           </div>
         </div>
@@ -1268,6 +1286,7 @@ export function LaminationReportClient() {
                 type="operator"
                 section="LAMINATION"
                 value={operatorName}
+                disabled={isReadOnly}
                 onChange={(name) => {
                   setOperatorName(name);
                   triggerAutoSave();
@@ -1284,6 +1303,7 @@ export function LaminationReportClient() {
               <UniversalPersonnelInput
                 type="supervisor"
                 value={supervisorName}
+                disabled={isReadOnly}
                 onChange={(name) => {
                   setSupervisorName(name);
                   triggerAutoSave();
@@ -1300,6 +1320,7 @@ export function LaminationReportClient() {
               <Input
                 type="number"
                 min="0"
+                disabled={isReadOnly}
                 placeholder=""
                 value={helperCount || ""}
                 onChange={(e) => {
@@ -1618,20 +1639,23 @@ export function LaminationReportClient() {
                       <div className="flex items-center gap-2 pt-1 border-t border-slate-100">
                         <Input
                           value={entry.remarks || ""}
+                          disabled={isReadOnly}
                           onChange={(e) => handleUpdateEntry(index, "remarks", e.target.value)}
                           onFocus={() => setFocusedCell(getLaminationRowKey(entry, index), "remarks")}
                           onBlur={clearFocusedCell}
                           className="h-7 text-xs bg-white border-slate-200 flex-1"
                           placeholder="Remarks / notes..."
                         />
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteRow(index)}
-                          className="p-1.5 text-rose-500 hover:text-rose-700 bg-rose-50 hover:bg-rose-100 rounded-lg border border-rose-200 transition-colors"
-                          title="Delete entry"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
+                        {!isReadOnly && canDelete && (
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteRow(index)}
+                            className="p-1.5 text-rose-500 hover:text-rose-700 bg-rose-50 hover:bg-rose-100 rounded-lg border border-rose-200 transition-colors"
+                            title="Delete entry"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
                       </div>
                     </div>
                   )}
@@ -1642,27 +1666,29 @@ export function LaminationReportClient() {
         </div>
 
         {/* Mobile Bottom Action Bar */}
-        <div className="space-y-2 pt-2">
-          <Button
-            type="button"
-            onClick={handleAddManualRow}
-            variant="outline"
-            className="w-full h-10 rounded-xl border border-dashed border-sky-300 bg-sky-50/70 hover:bg-sky-100 text-sky-800 text-xs font-bold transition-all flex items-center justify-center gap-1.5 shadow-2xs"
-          >
-            <Plus className="h-4 w-4" />
-            <span>Add Another Roll Entry</span>
-          </Button>
+        {!isReadOnly && (
+          <div className="space-y-2 pt-2">
+            <Button
+              type="button"
+              onClick={handleAddManualRow}
+              variant="outline"
+              className="w-full h-10 rounded-xl border border-dashed border-sky-300 bg-sky-50/70 hover:bg-sky-100 text-sky-800 text-xs font-bold transition-all flex items-center justify-center gap-1.5 shadow-2xs"
+            >
+              <Plus className="h-4 w-4" />
+              <span>Add Another Roll Entry</span>
+            </Button>
 
-          <Button
-            type="button"
-            onClick={() => handleSaveReport("SUBMITTED")}
-            disabled={saving || populatedEntries.length === 0}
-            className="w-full h-10 text-xs font-bold rounded-xl bg-sky-600 hover:bg-sky-700 text-white shadow-xs transition-all flex items-center justify-center gap-1.5 disabled:opacity-50"
-          >
-            {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
-            <span>Submit Final Lamination Report</span>
-          </Button>
-        </div>
+            <Button
+              type="button"
+              onClick={() => handleSaveReport("SUBMITTED")}
+              disabled={saving || populatedEntries.length === 0}
+              className="w-full h-10 text-xs font-bold rounded-xl bg-sky-600 hover:bg-sky-700 text-white shadow-xs transition-all flex items-center justify-center gap-1.5 disabled:opacity-50"
+            >
+              {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
+              <span>Submit Final Lamination Report</span>
+            </Button>
+          </div>
+        )}
       </div>
 
       {/* Print Preview Modal */}

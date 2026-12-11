@@ -39,6 +39,7 @@ interface SpreadsheetTableProps<T extends Record<string, any>> {
   rowActions?: (row: T, index: number) => React.ReactNode;
   onCellFocus?: (rowIndex: number, columnKey: string) => void;
   onCellBlur?: (rowIndex: number, columnKey: string) => void;
+  readOnly?: boolean;
 }
 
 export function SpreadsheetTable<T extends Record<string, any>>({
@@ -61,6 +62,7 @@ export function SpreadsheetTable<T extends Record<string, any>>({
   rowActions,
   onCellFocus,
   onCellBlur,
+  readOnly = false,
 }: SpreadsheetTableProps<T>) {
   const tableRef = useRef<HTMLTableElement>(null);
   const [activeCell, setActiveCell] = useState<{ row: number; col: number } | null>(null);
@@ -323,7 +325,7 @@ export function SpreadsheetTable<T extends Record<string, any>>({
           </div>
           <div className="flex items-center gap-2 shrink-0">
             {actions}
-            {allowAddRow && onAddRow && (
+            {allowAddRow && onAddRow && !readOnly && (
               <button
                 type="button"
                 onClick={onAddRow}
@@ -344,6 +346,7 @@ export function SpreadsheetTable<T extends Record<string, any>>({
             : "w-full min-w-0 overflow-x-auto relative max-h-[620px] scrollbar-thin scrollbar-thumb-slate-300"
         }
       >
+        <fieldset disabled={readOnly} className="border-0 p-0 m-0 min-w-0 block">
         <table ref={tableRef} className="w-full text-xs border-collapse text-left border-spacing-0">
           <thead className="bg-slate-100/90 sticky top-0 z-20 backdrop-blur-sm border-b border-slate-200 shadow-sm">
             {hasGroups ? (
@@ -571,7 +574,7 @@ export function SpreadsheetTable<T extends Record<string, any>>({
                       <td className="px-2 py-1 text-center whitespace-nowrap">
                         <div className="flex items-center justify-center gap-1 opacity-80 group-hover:opacity-100 transition-opacity">
                           {rowActions && rowActions(row, rIdx)}
-                          {allowCopyRow && onCopyPrevious && !rowDisabled && (
+                          {allowCopyRow && onCopyPrevious && !rowDisabled && !readOnly && (
                             <button
                               type="button"
                               title="Copy Previous Reading"
@@ -581,7 +584,7 @@ export function SpreadsheetTable<T extends Record<string, any>>({
                               <Copy className="h-3 w-3" />
                             </button>
                           )}
-                          {allowClearRow && !rowDisabled && (
+                          {allowClearRow && !rowDisabled && !readOnly && (
                             <button
                               type="button"
                               title="Clear Row"
@@ -591,7 +594,7 @@ export function SpreadsheetTable<T extends Record<string, any>>({
                               <Eraser className="h-3 w-3" />
                             </button>
                           )}
-                          {allowDeleteRow && onDeleteRow && !rowDisabled && (
+                          {allowDeleteRow && onDeleteRow && !rowDisabled && !readOnly && (
                             <button
                               type="button"
                               title="Delete Row"
@@ -610,6 +613,7 @@ export function SpreadsheetTable<T extends Record<string, any>>({
             )}
           </tbody>
         </table>
+        </fieldset>
       </div>
     </div>
   );

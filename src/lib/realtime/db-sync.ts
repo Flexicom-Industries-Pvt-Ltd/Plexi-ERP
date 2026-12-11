@@ -114,7 +114,7 @@ export async function getLatestDatabaseSheetUpdate(
           const row = await db.tapePlantPlan.findFirst({
             where: {
               ...(date ? { date } : {}),
-              ...(shift ? { shiftName: shift } : {}),
+              ...(shift ? { OR: [{ shiftId: shift }, { shift: { name: shift } }] } : {}),
             },
             orderBy: { updatedAt: "desc" },
             select: { updatedAt: true, status: true },

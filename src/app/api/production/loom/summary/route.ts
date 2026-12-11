@@ -494,6 +494,10 @@ export async function POST(request: NextRequest) {
 
     // Action: Reset all loom assignments to blank
     if (action === "RESET_ALL_MAPPINGS") {
+      const delAuth = await requireLoomApiPermission("canDelete");
+      if (!delAuth.ok) {
+        return NextResponse.json({ error: delAuth.error }, { status: delAuth.status });
+      }
       await db.loomMachineMapping.updateMany({
         data: { loomNumbers: [], totalLooms: 0, allocationDate: null, activeShifts: [] },
       });
@@ -506,6 +510,10 @@ export async function POST(request: NextRequest) {
 
     // Action: Delete all loom assignments for a specific recipe quality
     if (action === "DELETE_RECIPE_MAPPING" || action === "CLEAR_RECIPE_LOOMS") {
+      const delAuth = await requireLoomApiPermission("canDelete");
+      if (!delAuth.ok) {
+        return NextResponse.json({ error: delAuth.error }, { status: delAuth.status });
+      }
       if (!qualityCode || typeof qualityCode !== "string") {
         return NextResponse.json({ error: "Quality Code is required." }, { status: 400 });
       }
@@ -532,6 +540,10 @@ export async function POST(request: NextRequest) {
 
       if (!qualityCode || typeof qualityCode !== "string" || !qualityCode.trim()) {
         // Unassign loom
+        const delAuth = await requireLoomApiPermission("canDelete");
+        if (!delAuth.ok) {
+          return NextResponse.json({ error: delAuth.error }, { status: delAuth.status });
+        }
         const existingMappings = await db.loomMachineMapping.findMany({
           where: { loomNumbers: { has: lNum } },
         });

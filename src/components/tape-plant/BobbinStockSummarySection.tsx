@@ -35,6 +35,7 @@ import { BobbinIssueModal } from "./BobbinIssueModal";
 import { BobbinIssueSlipModal } from "./BobbinIssueSlipModal";
 import { useProductionRealtime } from "@/hooks/useProductionRealtime";
 import { RealtimeSyncBadge } from "@/components/production/RealtimeSyncBadge";
+import { useModulePermissions } from "@/components/providers/PermissionsProvider";
 import { BobbinIssueSlipData } from "@/lib/tape-plant/print-bobbin-issue-slip";
 import {
   BobbinStockItem,
@@ -67,6 +68,7 @@ export function BobbinStockSummarySection({
   onNavigateToPostProduction,
   onNavigateToBobbinIssue,
 }: BobbinStockSummarySectionProps) {
+  const { canCreate } = useModulePermissions(["TAPE_PLANT", "PRODUCTION"]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
@@ -430,16 +432,18 @@ export function BobbinStockSummarySection({
               />
 
               {/* Quick Issue Button */}
-              <button
-                type="button"
-                onClick={() => handleQuickIssue()}
-                disabled={items.length === 0}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 active:bg-black rounded-lg shadow-xs transition-colors disabled:opacity-50 cursor-pointer"
-                title="Issue Bobbins / Crates to Looms"
-              >
-                <ArrowRightLeft className="h-3.5 w-3.5" />
-                <span>Issue to Loom</span>
-              </button>
+              {canCreate && (
+                <button
+                  type="button"
+                  onClick={() => handleQuickIssue()}
+                  disabled={items.length === 0}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 active:bg-black rounded-lg shadow-xs transition-colors disabled:opacity-50 cursor-pointer"
+                  title="Issue Bobbins / Crates to Looms"
+                >
+                  <ArrowRightLeft className="h-3.5 w-3.5" />
+                  <span>Issue to Loom</span>
+                </button>
+              )}
 
               {/* Refresh */}
               <button
@@ -711,15 +715,19 @@ export function BobbinStockSummarySection({
 
                       {/* Row Action: Quick Issue Button */}
                       <td className="py-2.5 px-3 text-center">
-                        <button
-                          type="button"
-                          onClick={() => handleQuickIssue(item.recipeQuality)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 rounded border border-slate-200/80 transition-colors cursor-pointer"
-                          title={`Issue ${item.recipeQuality} to circular loom`}
-                        >
-                          <Send className="h-3 w-3 text-slate-500" />
-                          <span>Issue</span>
-                        </button>
+                        {canCreate ? (
+                          <button
+                            type="button"
+                            onClick={() => handleQuickIssue(item.recipeQuality)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 rounded border border-slate-200/80 transition-colors cursor-pointer"
+                            title={`Issue ${item.recipeQuality} to circular loom`}
+                          >
+                            <Send className="h-3 w-3 text-slate-500" />
+                            <span>Issue</span>
+                          </button>
+                        ) : (
+                          <span className="text-slate-300 text-xs">—</span>
+                        )}
                       </td>
                     </tr>
                   );
@@ -839,15 +847,17 @@ export function BobbinStockSummarySection({
           </div>
 
           {/* Quick Issue to Loom Full Width Button */}
-          <button
-            type="button"
-            onClick={() => handleQuickIssue()}
-            disabled={items.length === 0}
-            className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 active:bg-black rounded-lg shadow-xs transition-colors disabled:opacity-50 cursor-pointer"
-          >
-            <ArrowRightLeft className="h-3.5 w-3.5" />
-            <span>Issue Bobbins / Crates to Loom</span>
-          </button>
+          {canCreate && (
+            <button
+              type="button"
+              onClick={() => handleQuickIssue()}
+              disabled={items.length === 0}
+              className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 active:bg-black rounded-lg shadow-xs transition-colors disabled:opacity-50 cursor-pointer"
+            >
+              <ArrowRightLeft className="h-3.5 w-3.5" />
+              <span>Issue Bobbins / Crates to Loom</span>
+            </button>
+          )}
         </div>
 
         {/* 3 Compact Mobile KPI Cards */}
@@ -1060,14 +1070,16 @@ export function BobbinStockSummarySection({
                     </div>
 
                     {/* Single Item Action */}
-                    <button
-                      type="button"
-                      onClick={() => handleQuickIssue(item.recipeQuality)}
-                      className="w-full inline-flex items-center justify-center gap-1.5 py-2 px-3 text-xs font-semibold text-slate-800 bg-white hover:bg-slate-100 active:bg-slate-200 rounded-lg border border-slate-200 shadow-2xs transition-colors cursor-pointer"
-                    >
-                      <Send className="h-3 w-3 text-slate-500" />
-                      <span>Issue {item.recipeQuality} to Loom</span>
-                    </button>
+                    {canCreate && (
+                      <button
+                        type="button"
+                        onClick={() => handleQuickIssue(item.recipeQuality)}
+                        className="w-full inline-flex items-center justify-center gap-1.5 py-2 px-3 text-xs font-semibold text-slate-800 bg-white hover:bg-slate-100 active:bg-slate-200 rounded-lg border border-slate-200 shadow-2xs transition-colors cursor-pointer"
+                      >
+                        <Send className="h-3 w-3 text-slate-500" />
+                        <span>Issue {item.recipeQuality} to Loom</span>
+                      </button>
+                    )}
                   </div>
                 )}
               </div>
