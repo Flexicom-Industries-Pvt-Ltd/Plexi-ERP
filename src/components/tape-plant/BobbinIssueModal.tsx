@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import { toast } from "sonner";
 import {
   X,
@@ -62,6 +62,7 @@ export function BobbinIssueModal({
   const [shifts, setShifts] = useState<{ id: string; name: string }[]>([]);
 
   const [recipeQuality, setRecipeQuality] = useState(() => defaultRecipeQuality || "");
+  const hasAutoSelectedRef = useRef(false);
   const [loomRows, setLoomRows] = useState<LoomRowItem[]>([
     { id: "loom-1", loomNumber: "", customLoom: "", crateCount: "1" },
   ]);
@@ -72,10 +73,18 @@ export function BobbinIssueModal({
 
   // Sync defaultRecipeQuality when modal opens
   useEffect(() => {
-    if (open && defaultRecipeQuality) {
-      setRecipeQuality(defaultRecipeQuality);
+    if (!open) {
+      hasAutoSelectedRef.current = false;
+      return;
     }
-  }, [open, defaultRecipeQuality]);
+    if (defaultRecipeQuality) {
+      setRecipeQuality(defaultRecipeQuality);
+      hasAutoSelectedRef.current = true;
+    } else if (!hasAutoSelectedRef.current && availableStock.length > 0 && !recipeQuality) {
+      setRecipeQuality(availableStock[0].recipeQuality);
+      hasAutoSelectedRef.current = true;
+    }
+  }, [open, defaultRecipeQuality, availableStock, recipeQuality]);
 
   // Reset rows when modal opens if empty
   useEffect(() => {
@@ -109,13 +118,6 @@ export function BobbinIssueModal({
         ]);
       });
   }, [shiftId]);
-
-  // Set default quality when opened if none selected
-  useEffect(() => {
-    if (open && availableStock.length > 0 && !recipeQuality) {
-      setRecipeQuality(defaultRecipeQuality || availableStock[0].recipeQuality);
-    }
-  }, [open, availableStock, recipeQuality, defaultRecipeQuality]);
 
   // Selected quality stock balance
   const selectedQualityStock = useMemo(() => {

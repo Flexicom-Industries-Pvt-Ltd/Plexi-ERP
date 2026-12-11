@@ -88,7 +88,7 @@ export function DynamicMasterTable({ modelConfig }: Props) {
     });
   });
 
-  const singularTitle = modelConfig.title.replace(/s$/, "");
+  const singularTitle = modelConfig.title.replace(/ies$/, "y").replace(/s$/, "");
 
   return (
     <>
@@ -217,6 +217,8 @@ export function DynamicMasterTable({ modelConfig }: Props) {
                             >
                               {field.key === "uomId" && record.uom
                                 ? record.uom.abbreviation || record.uom.name
+                                : field.key.endsWith("Id") && record[field.key.slice(0, -2)]?.name
+                                ? record[field.key.slice(0, -2)].name
                                 : field.options?.find((o) => o.value === raw)?.label ||
                                   raw ||
                                   "—"}

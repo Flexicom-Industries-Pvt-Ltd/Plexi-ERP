@@ -52,8 +52,21 @@ export function reconcileServerValvomaticReportEntries({
   }
 
   const localMap = new Map<string, ValvomaticReportItem>();
+  const uncommittedByRoll = new Map<string, { key: string; item: ValvomaticReportItem }>();
+  const uncommittedBySeq = new Map<number, { key: string; item: ValvomaticReportItem }>();
   localEntries.forEach((e, idx) => {
-    localMap.set(getValvomaticReportRowKey(e, idx), e);
+    const k = getValvomaticReportRowKey(e, idx);
+    localMap.set(k, e);
+    if (!e.id) {
+      const roll = e.rollNumber?.trim().toUpperCase();
+      if (roll && !uncommittedByRoll.has(roll)) {
+        uncommittedByRoll.set(roll, { key: k, item: e });
+      }
+      const seq = e.sequence ?? idx + 1;
+      if (!roll && !uncommittedBySeq.has(seq)) {
+        uncommittedBySeq.set(seq, { key: k, item: e });
+      }
+    }
   });
 
   const merged: ValvomaticReportItem[] = [];
@@ -74,7 +87,22 @@ export function reconcileServerValvomaticReportEntries({
       return;
     }
 
-    const localMatch = localMap.get(key);
+    let localMatch = localMap.get(key);
+    let matchedLocalKey = key;
+    if (!localMatch) {
+      const sRoll = serverEntry.rollNumber?.trim().toUpperCase();
+      const rollHit = sRoll ? uncommittedByRoll.get(sRoll) : undefined;
+      if (rollHit) {
+        localMatch = rollHit.item;
+        matchedLocalKey = rollHit.key;
+      } else if (!sRoll) {
+        const seqHit = uncommittedBySeq.get(serverEntry.sequence ?? sIdx + 1);
+        if (seqHit) {
+          localMatch = seqHit.item;
+          matchedLocalKey = seqHit.key;
+        }
+      }
+    }
 
     if (!localMatch) {
       merged.push(calculateValvomaticRow({ ...serverEntry, sequence: merged.length + 1 }));
@@ -82,9 +110,10 @@ export function reconcileServerValvomaticReportEntries({
     }
 
     processedKeys.add(key);
+    processedKeys.add(matchedLocalKey);
 
     // If this row has an actively focused cell, keep user's live keystrokes
-    if (focusedCell && focusedCell.rowKey === key) {
+    if (focusedCell && (focusedCell.rowKey === key || focusedCell.rowKey === matchedLocalKey)) {
       const activeField = focusedCell.field;
       const combined: ValvomaticReportItem = {
         ...serverEntry,

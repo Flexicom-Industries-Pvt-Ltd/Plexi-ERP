@@ -284,9 +284,35 @@ export function ConvertexWastageClient() {
 
   const autoSaveResetRef = useRef(autoSave.reset);
   autoSaveResetRef.current = autoSave.reset;
+  const fetchSeqRef = useRef(0);
+  const scopeKeyRef = useRef(`${date}|${shiftName}|${machineNo}`);
+  scopeKeyRef.current = `${date}|${shiftName}|${machineNo}`;
+
+  const resetLocalScopeBeforeSwitch = useCallback(() => {
+    void autoSave.flush({ keepalive: true });
+    autoSaveResetRef.current?.(null);
+    hasUnsavedLocalEditsRef.current = false;
+    deletedEntryIdsRef.current.clear();
+    activeFocusedCellRef.current = null;
+    setFocusedCellState(null);
+    lastSavedPayloadRef.current = "";
+    setStatus("DRAFT");
+    setOperatorName("");
+    setSupervisorName("");
+    setRemarks("");
+    setEntries([
+      createEmptyWastageRow(1),
+      createEmptyWastageRow(2),
+      createEmptyWastageRow(3),
+      createEmptyWastageRow(4),
+      createEmptyWastageRow(5),
+    ]);
+  }, [autoSave]);
 
   // Fetch wastage report & linked production rolls (never triggered by operator/supervisor edits!)
   const fetchReportData = useCallback(async (silent: boolean = false) => {
+    const reqScope = `${date}|${shiftName}|${machineNo}`;
+    const reqId = !silent ? ++fetchSeqRef.current : fetchSeqRef.current;
     if (!silent) {
       setLoading(true);
       autoSaveResetRef.current?.(null);
@@ -300,6 +326,7 @@ export function ConvertexWastageClient() {
         { cache: "no-store" }
       );
       const json = await res.json();
+      if (reqScope !== scopeKeyRef.current || (!silent && reqId !== fetchSeqRef.current)) return;
 
       if (json.linkedProduction) {
         setLinkedProductionEntries(json.linkedProduction.entries || []);
@@ -368,9 +395,9 @@ export function ConvertexWastageClient() {
         autoSaveResetRef.current?.(null);
       }
     } catch (err: any) {
-      if (!silent) toast.error(err.message || "Failed to load Convertex wastage report");
+      if (!silent && reqId === fetchSeqRef.current) toast.error(err.message || "Failed to load Convertex wastage report");
     } finally {
-      if (!silent) setLoading(false);
+      if (!silent && reqId === fetchSeqRef.current) setLoading(false);
     }
   }, [date, shiftName, machineNo]);
 
@@ -712,10 +739,10 @@ export function ConvertexWastageClient() {
               type="date"
               value={date}
               onChange={(e) => {
-                void autoSave.flush({ keepalive: true });
-                hasUnsavedLocalEditsRef.current = false;
-                deletedEntryIdsRef.current.clear();
-                setDate(e.target.value);
+                const nextDate = e.target.value;
+                if (!/^\d{4}-\d{2}-\d{2}$/.test(nextDate)) return;
+                resetLocalScopeBeforeSwitch();
+                setDate(nextDate);
               }}
               className="w-full px-3 py-1.5 text-sm border border-slate-200 rounded-md focus:ring-2 focus:ring-primary/20 focus:border-primary font-medium"
             />
@@ -728,9 +755,7 @@ export function ConvertexWastageClient() {
             <UniversalShiftSelector
               value={shiftName}
               onChange={(val) => {
-                void autoSave.flush({ keepalive: true });
-                hasUnsavedLocalEditsRef.current = false;
-                deletedEntryIdsRef.current.clear();
+                resetLocalScopeBeforeSwitch();
                 setShiftName(val);
               }}
               mode="byName"
@@ -746,9 +771,7 @@ export function ConvertexWastageClient() {
             <select
               value={machineNo}
               onChange={(e) => {
-                void autoSave.flush({ keepalive: true });
-                hasUnsavedLocalEditsRef.current = false;
-                deletedEntryIdsRef.current.clear();
+                resetLocalScopeBeforeSwitch();
                 setMachineNo(e.target.value);
               }}
               className="w-full px-3 py-1.5 text-sm border border-slate-200 rounded-md focus:ring-2 focus:ring-primary/20 focus:border-primary bg-white font-medium"

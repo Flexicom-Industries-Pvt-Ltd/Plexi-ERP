@@ -322,9 +322,35 @@ export function ConvertexDailyReportClient() {
 
   const autoSaveResetRef = useRef(autoSave.reset);
   autoSaveResetRef.current = autoSave.reset;
+  const fetchSeqRef = useRef(0);
+  const scopeKeyRef = useRef(`${date}|${shiftName}|${machineNo}`);
+  scopeKeyRef.current = `${date}|${shiftName}|${machineNo}`;
+
+  const resetLocalScopeBeforeSwitch = useCallback(() => {
+    void autoSave.flush({ keepalive: true });
+    autoSaveResetRef.current?.(null);
+    hasUnsavedLocalEditsRef.current = false;
+    deletedEntryIdsRef.current.clear();
+    activeFocusedCellRef.current = null;
+    setFocusedCellState(null);
+    lastSavedPayloadRef.current = "";
+    setStatus("DRAFT");
+    setOperatorName("");
+    setSupervisorName("");
+    setRemarks("");
+    setEntries([
+      createEmptyConvertexRow(1),
+      createEmptyConvertexRow(2),
+      createEmptyConvertexRow(3),
+      createEmptyConvertexRow(4),
+      createEmptyConvertexRow(5),
+    ]);
+  }, [autoSave]);
 
   // Fetch report data for Date, Shift, and Machine
   const fetchReportData = useCallback(async (silent: boolean = false) => {
+    const reqScope = `${date}|${shiftName}|${machineNo}`;
+    const reqId = !silent ? ++fetchSeqRef.current : fetchSeqRef.current;
     if (!silent) {
       setLoading(true);
       autoSaveResetRef.current?.(null);
@@ -338,6 +364,7 @@ export function ConvertexDailyReportClient() {
         { cache: "no-store" }
       );
       const json = await res.json();
+      if (reqScope !== scopeKeyRef.current || (!silent && reqId !== fetchSeqRef.current)) return;
 
       if (json.success && json.report) {
         const rep = json.report;
@@ -397,11 +424,11 @@ export function ConvertexDailyReportClient() {
         }
       }
     } catch (err: any) {
-      if (!silent) {
+      if (!silent && reqId === fetchSeqRef.current) {
         toast.error(err.message || "Failed to load Convertex production report");
       }
     } finally {
-      if (!silent) setLoading(false);
+      if (!silent && reqId === fetchSeqRef.current) setLoading(false);
     }
   }, [date, shiftName, machineNo]);
 
@@ -790,10 +817,10 @@ export function ConvertexDailyReportClient() {
               type="date"
               value={date}
               onChange={(e) => {
-                void autoSave.flush({ keepalive: true });
-                hasUnsavedLocalEditsRef.current = false;
-                deletedEntryIdsRef.current.clear();
-                setDate(e.target.value);
+                const nextDate = e.target.value;
+                if (!/^\d{4}-\d{2}-\d{2}$/.test(nextDate)) return;
+                resetLocalScopeBeforeSwitch();
+                setDate(nextDate);
               }}
               className="w-full px-3 py-1.5 text-sm border border-slate-200 rounded-md focus:ring-2 focus:ring-primary/20 focus:border-primary font-medium"
             />
@@ -806,9 +833,7 @@ export function ConvertexDailyReportClient() {
             <UniversalShiftSelector
               value={shiftName}
               onChange={(val) => {
-                void autoSave.flush({ keepalive: true });
-                hasUnsavedLocalEditsRef.current = false;
-                deletedEntryIdsRef.current.clear();
+                resetLocalScopeBeforeSwitch();
                 setShiftName(val);
               }}
               mode="byName"
@@ -824,9 +849,7 @@ export function ConvertexDailyReportClient() {
             <select
               value={machineNo}
               onChange={(e) => {
-                void autoSave.flush({ keepalive: true });
-                hasUnsavedLocalEditsRef.current = false;
-                deletedEntryIdsRef.current.clear();
+                resetLocalScopeBeforeSwitch();
                 setMachineNo(e.target.value);
               }}
               className="w-full px-3 py-1.5 text-sm border border-slate-200 rounded-md focus:ring-2 focus:ring-primary/20 focus:border-primary bg-white font-medium"

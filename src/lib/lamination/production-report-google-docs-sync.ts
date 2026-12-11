@@ -110,12 +110,25 @@ export function reconcileServerLaminationReportEntries({
       continue;
     }
 
+    const seqKey = `seq-${local.sequence ?? i + 1}`;
+    const positionalIncoming =
+      !local.id &&
+      !local.rollNumber?.trim() &&
+      !local.loomRollCuttingEntryId &&
+      incomingEntries[i] &&
+      !processedKeys.has(getLaminationRowKey(incomingEntries[i], i)) &&
+      (!incomingEntries[i].rollNumber || !incomingEntries[i].rollNumber.trim())
+        ? incomingEntries[i]
+        : undefined;
+
     const matchedIncoming =
       incomingByKey.get(rowKey) ||
       (local.id ? incomingByKey.get(local.id) : undefined) ||
       (local.rollNumber && local.rollNumber.trim()
         ? incomingByKey.get(`roll-${local.rollNumber.trim()}`)
-        : undefined);
+        : undefined) ||
+      (!local.id ? incomingByKey.get(seqKey) : undefined) ||
+      positionalIncoming;
 
     if (matchedIncoming) {
       const incomingKey = getLaminationRowKey(matchedIncoming, i);

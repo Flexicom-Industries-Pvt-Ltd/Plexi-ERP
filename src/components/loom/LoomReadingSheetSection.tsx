@@ -130,18 +130,15 @@ interface ReadingSheetData {
 export function LoomReadingSheetSection() {
   const { canWrite, canDelete } = useModulePermissions("LOOM");
   const isReadOnly = !canWrite;
-  const [selectedDate, setSelectedDate] = useState<string>(() => {
-    if (typeof window !== "undefined") {
-      return localStorage.getItem("loom_reading_selected_date") || new Date().toISOString().slice(0, 10);
-    }
-    return new Date().toISOString().slice(0, 10);
-  });
-  const [selectedShift, setSelectedShift] = useState<string>(() => {
-    if (typeof window !== "undefined") {
-      return localStorage.getItem("loom_reading_selected_shift") || "DAY";
-    }
-    return "DAY";
-  });
+  const [selectedDate, setSelectedDate] = useState<string>(() => new Date().toISOString().slice(0, 10));
+  const [selectedShift, setSelectedShift] = useState<string>("DAY");
+
+  useEffect(() => {
+    const savedDate = localStorage.getItem("loom_reading_selected_date");
+    const savedShift = localStorage.getItem("loom_reading_selected_shift");
+    if (savedDate) setSelectedDate(savedDate);
+    if (savedShift) setSelectedShift(savedShift);
+  }, []);
   const [loading, setLoading] = useState<boolean>(true);
   const [saving, setSaving] = useState<boolean>(false);
   const [autoSaving, setAutoSaving] = useState<boolean>(false);

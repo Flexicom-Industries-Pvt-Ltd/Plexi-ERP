@@ -19,6 +19,7 @@ export function InventoryItemsClient({
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [typeFilter, setTypeFilter] = useState("");
+  const [showInactive, setShowInactive] = useState(false);
 
   const [showModal, setShowModal] = useState(false);
   const [modalMode, setModalMode] = useState<"CREATE" | "EDIT" | "ADJUST">("CREATE");
@@ -51,22 +52,33 @@ export function InventoryItemsClient({
   });
   const [submitting, setSubmitting] = useState(false);
 
+  const fetchReferenceData = useCallback(async () => {
+    try {
+      const [resCat, resSub, resUom, resLoc] = await Promise.all([
+        fetch("/api/settings/master-data/category").then(r => r.json()),
+        fetch("/api/settings/master-data/subCategory").then(r => r.json()),
+        fetch("/api/settings/master-data/unitOfMeasurement").then(r => r.json()),
+        fetch("/api/settings/master-data/location").then(r => r.json()),
+      ]);
+      setCategories(Array.isArray(resCat) ? resCat : resCat?.data || []);
+      setSubCategories(Array.isArray(resSub) ? resSub : resSub?.data || []);
+      setUoms(Array.isArray(resUom) ? resUom : resUom?.data || []);
+      setLocations(Array.isArray(resLoc) ? resLoc : resLoc?.data || []);
+    } catch {
+      toast.error("Failed to load reference lists");
+    }
+  }, []);
+
   const fetchData = useCallback(async () => {
     setLoading(true);
     try {
       const url = new URL("/api/inventory/items", window.location.origin);
       if (search) url.searchParams.set("search", search);
       if (typeFilter) url.searchParams.set("type", typeFilter);
+      if (showInactive) url.searchParams.set("includeInactive", "true");
       url.searchParams.set("includeMovement", "true");
 
-      const [resItems, resCat, resSub, resUom, resLoc] = await Promise.all([
-        fetch(url).then(r => r.json()),
-        fetch("/api/settings/master-data/category").then(r => r.json()),
-        fetch("/api/settings/master-data/subCategory").then(r => r.json()),
-        fetch("/api/settings/master-data/unitOfMeasurement").then(r => r.json()),
-        fetch("/api/settings/master-data/location").then(r => r.json()),
-      ]);
-
+      const resItems = await fetch(url).then(r => r.json());
       const itemsList = Array.isArray(resItems)
         ? resItems
         : resItems?.data && Array.isArray(resItems.data)
@@ -74,19 +86,19 @@ export function InventoryItemsClient({
         : [];
 
       setItems(itemsList);
-      setCategories(Array.isArray(resCat) ? resCat : resCat?.data || []);
-      setSubCategories(Array.isArray(resSub) ? resSub : resSub?.data || []);
-      setUoms(Array.isArray(resUom) ? resUom : resUom?.data || []);
-      setLocations(Array.isArray(resLoc) ? resLoc : resLoc?.data || []);
     } catch {
       toast.error("Failed to load data");
     } finally {
       setLoading(false);
     }
-  }, [search, typeFilter]);
+  }, [search, typeFilter, showInactive]);
 
   useEffect(() => {
-    fetchData();
+    void fetchReferenceData();
+  }, [fetchReferenceData]);
+
+  useEffect(() => {
+    void fetchData();
   }, [fetchData]);
 
   const handleOpenModal = (mode: "CREATE" | "EDIT" | "ADJUST", item?: any) => {
@@ -200,11 +212,15 @@ export function InventoryItemsClient({
     setIsDeleting(true);
     try {
       const res = await fetch(`/api/inventory/items/${deleteTarget.id}`, { method: "DELETE" });
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(err.error || "Failed to delete item");
+        throw new Error(data.error || "Failed to delete item");
       }
-      toast.success("Item deleted successfully");
+      if (data.softDeleted) {
+        toast.info(data.message || "Item has past transactions and was safely deactivated.");
+      } else {
+        toast.success(data.message || "Item deleted successfully");
+      }
       setDeleteTarget(null);
       fetchData();
     } catch (err: any) {
@@ -241,6 +257,15 @@ export function InventoryItemsClient({
               <option key={t} value={t}>{t.replace(/_/g, " ")}</option>
             ))}
           </select>
+          <label className="inline-flex items-center gap-2 px-3 py-2 border border-slate-200 rounded-lg text-xs sm:text-sm text-slate-600 bg-white cursor-pointer select-none whitespace-nowrap">
+            <input
+              type="checkbox"
+              checked={showInactive}
+              onChange={(e) => setShowInactive(e.target.checked)}
+              className="rounded border-slate-300"
+            />
+            <span>Show Inactive</span>
+          </label>
         </div>
         {canCreate && (
           <button
@@ -344,7 +369,7 @@ export function InventoryItemsClient({
                         <Edit2 className="h-3.5 w-3.5" /> Edit
                       </button>
                     )}
-                    {canDelete && (
+                    {canDelete && item.isActive && (
                       <button
                         onClick={() => handleOpenDelete({ id: item.id, name: item.name })}
                         className="px-3 py-1.5 text-xs font-bold text-red-700 bg-red-100 hover:bg-red-200 rounded-lg flex items-center gap-1 transition-colors"
@@ -396,7 +421,14 @@ export function InventoryItemsClient({
                   return (
                     <tr key={item.id} className="hover:bg-slate-50 transition-colors">
                       <td className="px-4 py-3">
-                        <div className="font-semibold text-slate-800">{item.code}</div>
+                        <div className="flex items-center gap-2">
+                          <span className="font-semibold text-slate-800">{item.code}</span>
+                          {!item.isActive && (
+                            <span className="px-1.5 py-0.5 text-[10px] font-semibold uppercase bg-slate-100 text-slate-500 border border-slate-200 rounded">
+                              Inactive
+                            </span>
+                          )}
+                        </div>
                         <div className="text-slate-500 text-xs mt-0.5">{item.name}</div>
                       </td>
                       <td className="px-4 py-3">
@@ -444,7 +476,7 @@ export function InventoryItemsClient({
                                 <Edit2 className="h-4 w-4" />
                               </button>
                             )}
-                            {canDelete && (
+                            {canDelete && item.isActive && (
                               <button
                                 onClick={() => handleOpenDelete({ id: item.id, name: item.name })}
                                 className="p-1.5 text-slate-400 hover:text-red-600 rounded-md hover:bg-red-50 transition-colors"
