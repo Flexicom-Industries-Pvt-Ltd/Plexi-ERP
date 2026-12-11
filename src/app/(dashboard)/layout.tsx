@@ -10,6 +10,7 @@ import { redirect } from "next/navigation";
 import { isActiveRbacModule, PermissionRecord } from "@/lib/rbac-modules";
 import { isSuperAdminRole } from "@/lib/rbac";
 import { PermissionsProvider } from "@/components/providers/PermissionsProvider";
+import { KioskProvider } from "@/components/providers/KioskProvider";
 
 export default async function DashboardLayout({
   children,
@@ -41,15 +42,17 @@ export default async function DashboardLayout({
 
   return (
     <PermissionsProvider isSuperAdmin={isSuperAdmin} permissions={clientPermissions}>
-      <SidebarProvider>
-        <BreadcrumbProvider>
-          <AppSidebar user={user} allowedModules={allowedModules} />
-          <div className="flex flex-1 flex-col min-w-0 max-w-full overflow-hidden bg-background">
-            <AppHeader userName={user.name} userEmail={user.email} />
-            <DashboardMain>{children}</DashboardMain>
-          </div>
-        </BreadcrumbProvider>
-      </SidebarProvider>
+      <KioskProvider>
+        <SidebarProvider>
+          <BreadcrumbProvider>
+            <AppSidebar user={user} allowedModules={allowedModules} />
+            <div className="flex flex-1 flex-col min-w-0 max-w-full overflow-hidden bg-background">
+              <AppHeader userName={user.name} userEmail={user.email} />
+              <DashboardMain>{children}</DashboardMain>
+            </div>
+          </BreadcrumbProvider>
+        </SidebarProvider>
+      </KioskProvider>
     </PermissionsProvider>
   );
 }

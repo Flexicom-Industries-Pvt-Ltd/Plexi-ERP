@@ -21,6 +21,7 @@ import {
   UserCheck,
   Recycle,
   FileCheck2,
+  ClipboardCheck,
   X,
 } from "lucide-react";
 
@@ -43,6 +44,7 @@ import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { DesktopDownloadButton } from "@/components/desktop/DesktopDownloadButton";
 import { isSuperAdminRole } from "@/lib/rbac-utils";
+import { useKiosk } from "@/components/providers/KioskProvider";
 
 const navItems = [
   { title: "Dashboard", url: "/dashboard", icon: LayoutDashboard, module: null },
@@ -114,6 +116,7 @@ const settingsItems = [
   { title: "Users", url: "/dashboard/settings/users" },
   { title: "Roles", url: "/dashboard/settings/roles" },
   { title: "System Logs", url: "/dashboard/settings/logs" },
+  { title: "System Health", url: "/dashboard/settings/system" },
   { title: "API Documentation", url: "/dashboard/api-docs" },
 ];
 
@@ -154,6 +157,7 @@ export function AppSidebar({ user, allowedModules }: AppSidebarProps) {
   const [dataCentreOpen, setDataCentreOpen] = useState(pathname.startsWith("/dashboard/data-centre"));
 
   const { isMobile, setOpenMobile } = useSidebar();
+  const { isKiosk } = useKiosk();
 
   const [currentSearch, setCurrentSearch] = useState("");
   useEffect(() => {
@@ -197,6 +201,14 @@ export function AppSidebar({ user, allowedModules }: AppSidebarProps) {
     canReadMod("CONVERTEX") ||
     canReadMod("VALVOMATIC");
   const hasDocumentControlAccess = canReadMod("DOCUMENT_CONTROL");
+  const hasAnyProductionAccess =
+    hasTapePlantAccess ||
+    hasLoomAccess ||
+    hasLaminationAccess ||
+    hasPrintingAccess ||
+    hasConvertexAccess ||
+    hasValvomaticAccess ||
+    hasRecyclingPlantAccess;
 
   const visibleNavItems = navItems.filter(
     (item) => !item.module || canReadMod(item.module)
@@ -206,6 +218,10 @@ export function AppSidebar({ user, allowedModules }: AppSidebarProps) {
       ? hasUsersAccess
       : hasSettingsAccess
   );
+
+  if (isKiosk) {
+    return null;
+  }
 
   return (
     <Sidebar className="border-r border-border/50 bg-slate-50 shadow-sm transition-all duration-300 font-sans" variant="inset" collapsible="icon">
@@ -508,6 +524,19 @@ export function AppSidebar({ user, allowedModules }: AppSidebarProps) {
                 </CollapsibleContent>
               </SidebarMenuItem>
             </Collapsible>
+          )}
+
+          {hasAnyProductionAccess && (
+            <SidebarMenuItem key="/dashboard/production/approvals">
+              <SidebarMenuButton
+                render={<Link href="/dashboard/production/approvals" />}
+                isActive={pathname === "/dashboard/production/approvals" || pathname.startsWith("/dashboard/production/approvals/")}
+                tooltip="Shift Approvals"
+              >
+                <ClipboardCheck className="h-4 w-4" />
+                <span>Shift Approvals</span>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
           )}
 
           {hasRollTraceAccess && (

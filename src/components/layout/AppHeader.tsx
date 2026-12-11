@@ -15,15 +15,19 @@ import {
 import { Button } from "@/components/ui/button";
 import { useBreadcrumbLabel } from "@/components/layout/breadcrumb-context";
 import { ItSupportModal } from "@/components/support/ItSupportModal";
+import { ActionBellPopover } from "@/components/layout/ActionBellPopover";
+import { useKiosk } from "@/components/providers/KioskProvider";
 
 const SEGMENT_LABELS: Record<string, string> = {
   dashboard: "Dashboard",
   gate: "Gate",
   inventory: "Inventory",
   production: "Production",
+  approvals: "Shift Approvals",
   quality: "Quality Control",
   dispatch: "Dispatch",
   settings: "Settings",
+  system: "System Health",
   "data-centre": "Data Centre",
   documents: "Document Control",
   hr: "HR & Time Office",
@@ -44,9 +48,14 @@ interface AppHeaderProps {
 export function AppHeader({ userName, userEmail }: AppHeaderProps) {
   const pathname = usePathname();
   const breadcrumb = useBreadcrumbLabel();
+  const { isKiosk } = useKiosk();
   const [supportOpen, setSupportOpen] = useState(false);
 
   const paths = pathname.split("/").filter(Boolean);
+
+  if (isKiosk) {
+    return null;
+  }
 
   return (
     <>
@@ -87,17 +96,20 @@ export function AppHeader({ userName, userEmail }: AppHeaderProps) {
           </Breadcrumb>
         </div>
 
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={() => setSupportOpen(true)}
-          className="h-8 gap-1.5 px-2.5 text-xs font-medium text-muted-foreground hover:text-foreground shrink-0"
-          title="Contact IT Support"
-        >
-          <HeadphonesIcon className="h-3.5 w-3.5 text-primary" />
-          <span className="hidden sm:inline">IT Support</span>
-        </Button>
+        <div className="flex items-center gap-2 shrink-0">
+          <ActionBellPopover />
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setSupportOpen(true)}
+            className="h-8 gap-1.5 px-2.5 text-xs font-medium text-muted-foreground hover:text-foreground shrink-0 cursor-pointer"
+            title="Contact IT Support"
+          >
+            <HeadphonesIcon className="h-3.5 w-3.5 text-primary" />
+            <span className="hidden sm:inline">IT Support</span>
+          </Button>
+        </div>
       </header>
 
       <ItSupportModal

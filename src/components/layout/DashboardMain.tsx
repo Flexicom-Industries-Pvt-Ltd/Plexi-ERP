@@ -2,10 +2,22 @@
 
 import React from "react";
 import { usePathname } from "next/navigation";
+import { useKiosk } from "@/components/providers/KioskProvider";
 
 export function DashboardMain({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const { isKiosk } = useKiosk();
   const isCockpit = pathname === "/dashboard";
+
+  if (isKiosk && isCockpit) {
+    return (
+      <main className="flex-1 min-w-0 max-w-full min-h-screen overflow-y-auto lg:overflow-hidden p-4 lg:p-5 bg-slate-950 text-slate-50">
+        <div className="mx-auto max-w-[1920px] w-full min-w-0 lg:h-full">
+          {children}
+        </div>
+      </main>
+    );
+  }
 
   return (
     <main
