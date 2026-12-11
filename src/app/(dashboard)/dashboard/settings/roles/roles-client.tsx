@@ -396,20 +396,24 @@ export function RolesClient({ roles, modules }: Props) {
       </div>
 
       <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
-        <DialogContent className="sm:max-w-2xl md:max-w-3xl max-h-[90vh] flex flex-col">
-          <DialogHeader>
+        <DialogContent className="sm:max-w-2xl md:max-w-3xl max-h-[90dvh] flex flex-col gap-0 p-0 overflow-hidden">
+          <DialogHeader className="px-6 pt-5 pb-4 pr-12 border-b border-slate-200 shrink-0">
             <DialogTitle>{editingRole ? "Edit Role" : "Create New Role"}</DialogTitle>
             <DialogDescription>
               Define evidence photo policies and module-level permissions for this role.
             </DialogDescription>
           </DialogHeader>
 
-          <form onSubmit={handleSubmit} className="flex flex-col flex-1 overflow-hidden space-y-4">
+          <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0 overflow-hidden">
             <fieldset
               disabled={editingRole ? !canUpdate : !canCreate}
-              className="flex flex-col flex-1 overflow-hidden space-y-4 border-0 p-0 m-0 min-w-0"
+              className="contents"
             >
-            <div className="grid grid-cols-2 gap-4">
+            <div
+              data-testid="role-modal-scroll-body"
+              className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-6 py-4 space-y-4"
+            >
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label htmlFor="name">Role Name</Label>
                 <Input 
@@ -512,8 +516,8 @@ export function RolesClient({ roles, modules }: Props) {
               )}
             </div>
 
-            <div className="flex-1 flex flex-col min-h-0 border border-slate-200 rounded-lg overflow-hidden">
-              <div className="bg-slate-50 px-3 py-2 border-b border-slate-200 flex items-center justify-between">
+            <div className="border border-slate-200 rounded-lg overflow-hidden">
+              <div className="bg-slate-50 px-3 py-2 border-b border-slate-200 flex items-center justify-between gap-2">
                 <span className="font-semibold text-xs text-slate-800 uppercase tracking-wider">
                   Active Module Permissions ({modules.length})
                 </span>
@@ -521,72 +525,71 @@ export function RolesClient({ roles, modules }: Props) {
                   Valvomatic &amp; Convertex are governed independently
                 </span>
               </div>
-              <div className="flex-1 overflow-y-auto">
-                <div className="overflow-x-auto">
-                  <Table>
-                    <TableHeader className="bg-slate-50/50">
-                      <TableRow>
-                        <TableHead className="text-xs">Module</TableHead>
-                        <TableHead className="text-center w-16 text-xs">Read</TableHead>
-                        <TableHead className="text-center w-16 text-xs">Create</TableHead>
-                        <TableHead className="text-center w-16 text-xs">Update</TableHead>
-                        <TableHead className="text-center w-16 text-xs">Delete</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {modules.map((module) => {
-                        const meta = MODULE_META_MAP.get(module);
-                        return (
-                          <TableRow key={module} className="hover:bg-slate-50/60">
-                            <TableCell className="py-2">
-                              <div className="font-medium text-xs text-slate-900">
-                                {meta?.label || module.replace(/_/g, " ")}
+              <div className="overflow-x-auto">
+                <Table>
+                  <TableHeader className="bg-slate-50/70">
+                    <TableRow>
+                      <TableHead className="text-xs">Module</TableHead>
+                      <TableHead className="text-center w-16 text-xs">Read</TableHead>
+                      <TableHead className="text-center w-16 text-xs">Create</TableHead>
+                      <TableHead className="text-center w-16 text-xs">Update</TableHead>
+                      <TableHead className="text-center w-16 text-xs">Delete</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {modules.map((module) => {
+                      const meta = MODULE_META_MAP.get(module);
+                      return (
+                        <TableRow key={module} className="hover:bg-slate-50/60">
+                          <TableCell className="py-2">
+                            <div className="font-medium text-xs text-slate-900">
+                              {meta?.label || module.replace(/_/g, " ")}
+                            </div>
+                            {meta?.description && (
+                              <div className="text-[10px] text-slate-500">
+                                {meta.description}
                               </div>
-                              {meta?.description && (
-                                <div className="text-[10px] text-slate-500">
-                                  {meta.description}
-                                </div>
-                              )}
-                            </TableCell>
-                            <TableCell className="text-center py-2">
-                              <Checkbox
-                                checked={permissions[module]?.canRead}
-                                onCheckedChange={(c) => handleCheckboxChange(module, "canRead", !!c)}
-                              />
-                            </TableCell>
-                            <TableCell className="text-center py-2">
-                              <Checkbox
-                                checked={permissions[module]?.canCreate}
-                                onCheckedChange={(c) => handleCheckboxChange(module, "canCreate", !!c)}
-                              />
-                            </TableCell>
-                            <TableCell className="text-center py-2">
-                              <Checkbox
-                                checked={permissions[module]?.canUpdate}
-                                onCheckedChange={(c) => handleCheckboxChange(module, "canUpdate", !!c)}
-                              />
-                            </TableCell>
-                            <TableCell className="text-center py-2">
-                              <Checkbox
-                                checked={permissions[module]?.canDelete}
-                                onCheckedChange={(c) => handleCheckboxChange(module, "canDelete", !!c)}
-                              />
-                            </TableCell>
-                          </TableRow>
-                        );
-                      })}
-                    </TableBody>
-                  </Table>
-                </div>
+                            )}
+                          </TableCell>
+                          <TableCell className="text-center py-2">
+                            <Checkbox
+                              checked={permissions[module]?.canRead}
+                              onCheckedChange={(c) => handleCheckboxChange(module, "canRead", !!c)}
+                            />
+                          </TableCell>
+                          <TableCell className="text-center py-2">
+                            <Checkbox
+                              checked={permissions[module]?.canCreate}
+                              onCheckedChange={(c) => handleCheckboxChange(module, "canCreate", !!c)}
+                            />
+                          </TableCell>
+                          <TableCell className="text-center py-2">
+                            <Checkbox
+                              checked={permissions[module]?.canUpdate}
+                              onCheckedChange={(c) => handleCheckboxChange(module, "canUpdate", !!c)}
+                            />
+                          </TableCell>
+                          <TableCell className="text-center py-2">
+                            <Checkbox
+                              checked={permissions[module]?.canDelete}
+                              onCheckedChange={(c) => handleCheckboxChange(module, "canDelete", !!c)}
+                            />
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })}
+                  </TableBody>
+                </Table>
               </div>
             </div>
+            </div>
 
-            <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setIsDialogOpen(false)} className="h-9 text-xs">
+            <DialogFooter className="shrink-0 mx-0 mb-0 px-6 py-3.5 border-t border-slate-200 bg-slate-50/80">
+              <Button type="button" variant="outline" onClick={() => setIsDialogOpen(false)} className="h-9 text-xs cursor-pointer">
                 Cancel
               </Button>
               {(editingRole ? canUpdate : canCreate) && (
-                <Button type="submit" disabled={isPending} className="h-9 bg-slate-900 hover:bg-slate-800 text-white text-xs">
+                <Button type="submit" disabled={isPending} className="h-9 bg-slate-900 hover:bg-slate-800 text-white text-xs cursor-pointer">
                   {isPending ? "Saving..." : editingRole ? "Save Changes" : "Create Role"}
                 </Button>
               )}
