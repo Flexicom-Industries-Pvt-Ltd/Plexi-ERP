@@ -739,46 +739,30 @@ export function ValvomaticDailyReportClient() {
   ]);
 
   return (
-    <div
-      className={`space-y-5 pb-16 ${
-        isFullscreen
-          ? "fixed inset-0 z-50 bg-slate-100 p-4 overflow-y-auto"
-          : "max-w-[100vw] overflow-x-hidden"
-      }`}
-    >
+    <div className="space-y-5 font-sans pb-16">
       {/* Main Header Card */}
-      <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 shadow-xs">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+      <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-slate-100 pb-5">
           <div>
-            <div className="flex items-center gap-2.5">
-              <div className="p-2 bg-primary/10 text-primary rounded-lg">
-                <Layers className="h-6 w-6" />
-              </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="text-xs font-semibold uppercase tracking-wider text-primary">
-                    Cutting &amp; Bag Making
-                  </span>
-                  <span
-                    className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full ${
-                      status === "APPROVED"
-                        ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                        : status === "SUBMITTED"
-                        ? "bg-blue-50 text-blue-700 border border-blue-200"
-                        : "bg-amber-50 text-amber-700 border border-amber-200"
-                    }`}
-                  >
-                    {status}
-                  </span>
-                </div>
-                <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight mt-1">
-                  Valvomatic Machine Daily Production
-                </h1>
-                <p className="text-xs sm:text-sm text-slate-500">
-                  Daily production tracking: meters, pieces, kg, cover &amp; valve patch consumption
-                </p>
-              </div>
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-semibold uppercase tracking-wider text-primary">
+                Cutting &amp; Bag Making
+              </span>
+              <span
+                className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full ${
+                  status === "APPROVED"
+                    ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                    : status === "SUBMITTED"
+                    ? "bg-blue-50 text-blue-700 border border-blue-200"
+                    : "bg-amber-50 text-amber-700 border border-amber-200"
+                }`}
+              >
+                {status}
+              </span>
             </div>
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 mt-1">
+              Valvomatic Daily Production Report
+            </h1>
           </div>
 
           {/* Stable Non-Jumping Status + Action Buttons Strip */}
@@ -800,47 +784,52 @@ export function ValvomaticDailyReportClient() {
               />
             </div>
 
-            <div className="flex items-center justify-end gap-2 whitespace-nowrap shrink-0">
+            <div className="flex flex-wrap items-center justify-end gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => fetchReportData(false)}
+                disabled={loading}
+                className="p-2 border border-slate-200 rounded-lg hover:bg-slate-50 text-slate-600 transition-colors cursor-pointer"
+                title="Refresh sheet"
+              >
+                <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => exportValvomaticReportExcel(currentReportData)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 rounded-lg text-xs font-semibold shadow-xs transition-colors cursor-pointer"
+              >
+                <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
+                Download Excel
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setIsPrintModalOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 rounded-lg text-xs font-semibold shadow-xs transition-colors cursor-pointer"
+              >
+                <Printer className="w-4 h-4 text-slate-500" />
+                Print Report
+              </button>
+
               {!isReadOnly && (
                 <button
+                  type="button"
                   onClick={() => executeSave("SUBMITTED")}
                   disabled={saving}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white transition-colors shadow-xs disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-semibold shadow-xs transition-colors disabled:opacity-50 cursor-pointer"
                 >
-                  {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileCheck className="h-3.5 w-3.5" />}
+                  {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileCheck className="w-4 h-4" />}
                   Submit Report
                 </button>
               )}
-
-              <button
-                onClick={() => exportValvomaticReportExcel(currentReportData)}
-                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border border-slate-300 hover:bg-slate-100 text-slate-700 transition-colors shadow-xs"
-              >
-                <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" />
-                Excel
-              </button>
-
-              <button
-                onClick={() => setIsPrintModalOpen(true)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-primary hover:bg-primary/90 text-white transition-colors shadow-xs"
-              >
-                <Printer className="h-3.5 w-3.5" />
-                Print Sheet
-              </button>
-
-              <button
-                onClick={() => setIsFullscreen((prev) => !prev)}
-                className="p-2 border border-slate-300 hover:bg-slate-100 rounded-lg text-slate-600 transition-colors"
-                title={isFullscreen ? "Exit Fullscreen (Esc)" : "Fullscreen Mode"}
-              >
-                {isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
-              </button>
             </div>
           </div>
         </div>
 
         {/* Filters and Header Metadata Controls */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-3 mt-4 pt-4 border-t border-slate-200">
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 pt-4">
           <div>
             <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Date</label>
             <div className="relative">
@@ -991,82 +980,116 @@ export function ValvomaticDailyReportClient() {
       </div>
 
       {/* Main Interactive Spreadsheet Grid */}
-      <div className="hidden md:block bg-white border border-slate-200 rounded-xl shadow-xs overflow-hidden">
-        <div className="p-3 bg-slate-50/80 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+      <div
+        ref={tableContainerRef}
+        className={`hidden md:flex bg-white border border-slate-200 shadow-sm transition-all duration-200 flex-col ${
+          isFullscreen
+            ? "fixed inset-0 z-50 p-4 bg-white overflow-hidden"
+            : "rounded-xl overflow-hidden"
+        }`}
+      >
+        {/* Table Toolbar */}
+        <div className="p-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2">
-            <span className="text-xs font-bold text-slate-700 uppercase tracking-wider">
-              Production Rolls Entry Table
-            </span>
-            <span className="text-[11px] font-semibold text-slate-500 bg-white px-2 py-0.5 rounded-md border border-slate-200">
-              {entries.length} rows
-            </span>
+            <button
+              type="button"
+              onClick={() => setIsFullscreen((prev) => !prev)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-bold shadow-xs transition-colors cursor-pointer"
+              title={isFullscreen ? "Collapse to standard view (Esc)" : "Expand sheet to fullscreen"}
+            >
+              {isFullscreen ? (
+                <>
+                  <Minimize2 className="h-4 w-4 text-primary" />
+                  <span>Collapse Sheet</span>
+                </>
+              ) : (
+                <>
+                  <Maximize2 className="h-4 w-4 text-primary" />
+                  <span>Expand Sheet</span>
+                </>
+              )}
+            </button>
+
+            {!isReadOnly && (
+              <>
+                <button
+                  type="button"
+                  onClick={handleAddRow}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary hover:bg-primary/90 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer"
+                >
+                  <Plus className="h-4 w-4" />
+                  Add Row
+                </button>
+                <button
+                  type="button"
+                  onClick={handleAdd5Rows}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold shadow-xs transition-colors cursor-pointer"
+                >
+                  <Plus className="h-3.5 w-3.5 text-slate-500" />
+                  +5 Rows
+                </button>
+                {canDelete && (
+                  <button
+                    type="button"
+                    onClick={handleResetToBlank}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-600 text-xs font-semibold shadow-xs transition-colors cursor-pointer"
+                    title="Reset sheet to 5 empty blank rows"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5 text-slate-500" />
+                    Reset Blank
+                  </button>
+                )}
+              </>
+            )}
           </div>
 
-          {!isReadOnly && (
-            <div className="flex items-center gap-2">
-              <button
-                onClick={handleAddRow}
-                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 transition-colors shadow-2xs"
-              >
-                <Plus className="h-3.5 w-3.5 text-primary" />
-                Add Row
-              </button>
-              <button
-                onClick={handleAdd5Rows}
-                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 transition-colors shadow-2xs"
-              >
-                <Plus className="h-3.5 w-3.5 text-emerald-600" />
-                +5 Rows
-              </button>
-              {canDelete && (
-                <button
-                  onClick={handleResetToBlank}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-lg bg-white hover:bg-rose-50 text-rose-600 border border-rose-200 transition-colors shadow-2xs"
-                >
-                  <RotateCcw className="h-3 w-3" />
-                  Reset
-                </button>
-              )}
-            </div>
-          )}
+          <div className="flex items-center gap-3 text-xs text-slate-500">
+            <span className="font-semibold text-slate-700">
+              {entries.length} {entries.length === 1 ? "row" : "rows"}
+            </span>
+            <span>•</span>
+            <span className="text-emerald-700 font-bold">
+              {totals.totalProductionPcs.toLocaleString()} pcs ({totals.totalProductionKg.toFixed(1)} kg)
+            </span>
+          </div>
         </div>
 
         {/* Scrollable Spreadsheet Table */}
-        <div ref={tableContainerRef} className="overflow-x-auto max-h-[620px] relative">
+        <div className="overflow-x-auto flex-1 max-h-[680px]">
           <fieldset disabled={isReadOnly} className="border-0 p-0 m-0 min-w-0 block">
           <table className="w-full border-collapse text-left text-xs whitespace-nowrap min-w-[1400px]">
-            <thead className="bg-slate-100 text-slate-700 text-[11px] uppercase font-bold tracking-wider sticky top-0 z-10 border-b border-slate-300 shadow-2xs">
+            <thead className="bg-slate-900 text-white text-[11px] uppercase font-semibold tracking-wider sticky top-0 z-10">
               <tr>
-                <th className="p-2 border-r border-slate-200 text-center w-10">#</th>
-                <th className="p-2 border-r border-slate-200 min-w-[140px]">Company Name</th>
-                <th className="p-2 border-r border-slate-200 min-w-[90px]">Unit</th>
-                <th className="p-2 border-r border-slate-200 min-w-[80px]">Grade</th>
-                <th className="p-2 border-r border-slate-200 min-w-[100px] text-right">Target (Pcs)</th>
-                <th className="p-2 border-r border-slate-200 min-w-[150px] bg-amber-50/80 text-amber-950 font-black">
-                  Quality Name
+                <th className="py-2 px-2 border-r border-slate-800 text-center w-10">Sl. No.</th>
+                <th className="py-2 px-2 border-r border-slate-800 min-w-[140px]">Company Name</th>
+                <th className="py-2 px-2 border-r border-slate-800 min-w-[90px]">Unit Name</th>
+                <th className="py-2 px-2 border-r border-slate-800 min-w-[80px] text-center">Grade</th>
+                <th className="py-2 px-2 border-r border-slate-800 min-w-[100px] text-right">Target (Pcs)</th>
+                <th className="py-2 px-2 border-r border-slate-800 min-w-[150px] bg-slate-800 text-amber-300">
+                  Quality
                 </th>
-                <th className="p-2 border-r border-slate-200 min-w-[130px] text-center bg-slate-200/80 font-black">
+                <th className="py-2 px-2 border-r border-slate-800 min-w-[130px] text-center">
                   Roll No.
                 </th>
-                <th className="p-2 border-r border-slate-200 min-w-[80px] text-center">Loom #</th>
-                <th className="p-2 border-r border-slate-200 min-w-[90px] text-right">Roll Mtr</th>
-                <th className="p-2 border-r border-slate-200 min-w-[90px] text-right">Net Wt (Kg)</th>
-                <th className="p-2 border-r border-slate-200 min-w-[90px] text-right bg-sky-50 text-sky-900 font-bold">
-                  Avg (g/m)
+                <th className="py-2 px-2 border-r border-slate-800 min-w-[80px] text-center">Loom No.</th>
+                <th className="py-2 px-2 border-r border-slate-800 min-w-[90px] text-right">Roll Mtr</th>
+                <th className="py-2 px-2 border-r border-slate-800 min-w-[90px] text-right">Net Wt (Kg)</th>
+                <th className="py-2 px-2 border-r border-slate-800 min-w-[90px] text-right">
+                  Avg. (g/m)
                 </th>
-                <th className="p-2 border-r border-slate-200 min-w-[100px] text-right">Opening Meter</th>
-                <th className="p-2 border-r border-slate-200 min-w-[100px] text-right">Closing Meter</th>
-                <th className="p-2 border-r border-slate-200 min-w-[90px] text-right text-indigo-800">Cover OS</th>
-                <th className="p-2 border-r border-slate-200 min-w-[90px] text-right text-indigo-800">Cover DS</th>
-                <th className="p-2 border-r border-slate-200 min-w-[90px] text-right text-purple-800">Valve</th>
-                <th className="p-2 border-r border-slate-200 min-w-[110px] text-right bg-emerald-50 text-emerald-900 font-black">
-                  Prod (Pcs)
+                <th className="py-2 px-2 border-r border-slate-800 min-w-[100px] text-right">Opening Reading</th>
+                <th className="py-2 px-2 border-r border-slate-800 min-w-[100px] text-right">Closing Reading</th>
+                <th className="py-2 px-2 border-r border-slate-800 min-w-[90px] text-right bg-indigo-900/90">Cover OS</th>
+                <th className="py-2 px-2 border-r border-slate-800 min-w-[90px] text-right bg-indigo-900/90">Cover DS</th>
+                <th className="py-2 px-2 border-r border-slate-800 min-w-[90px] text-right bg-indigo-950">Valve Patch</th>
+                <th className="py-2 px-2 border-r border-slate-800 min-w-[110px] text-right bg-emerald-950 text-emerald-300">
+                  Prod (In Pcs)
                 </th>
-                <th className="p-2 border-r border-slate-200 min-w-[110px] text-right bg-teal-50 text-teal-900 font-black">
-                  Prod (Kg)
+                <th className="py-2 px-2 border-r border-slate-800 min-w-[110px] text-right bg-teal-950 text-teal-300">
+                  Prod (In Kg)
                 </th>
-                <th className="p-2 border-r border-slate-200 min-w-[140px]">Remarks</th>
-                <th className="p-2 text-center w-10">Action</th>
+                <th className="py-2 px-2 border-r border-slate-800 min-w-[140px]">Remarks</th>
+                <th className="py-2 px-2 text-center w-10">Act</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200 bg-white">
@@ -1463,8 +1486,8 @@ export function ValvomaticDailyReportClient() {
 
       {/* General Remarks Textarea */}
       <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs">
-        <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-          Shift Remarks &amp; Observations
+        <label className="block text-xs font-semibold uppercase text-slate-600 mb-1.5">
+          Shift Remarks
         </label>
         <textarea
           disabled={isReadOnly}
@@ -1474,8 +1497,8 @@ export function ValvomaticDailyReportClient() {
             markDirtyAndTriggerAutoSave();
           }}
           rows={2}
-          placeholder="Any machine downtime, maintenance, quality issues, or shift notes..."
-          className="w-full text-xs p-2.5 border border-slate-300 rounded-lg focus:outline-hidden focus:ring-1 focus:ring-primary disabled:bg-slate-50"
+          placeholder="Shift remarks..."
+          className="w-full text-xs p-2.5 border border-slate-200 rounded-lg focus:outline-hidden focus:ring-1 focus:ring-primary disabled:bg-slate-50"
         />
       </div>
 
