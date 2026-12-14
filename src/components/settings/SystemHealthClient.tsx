@@ -18,7 +18,6 @@ import {
   Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
-import { SettingsShellHeader } from "@/components/settings/SettingsShellHeader";
 import { useModulePermissions } from "@/components/providers/PermissionsProvider";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -59,7 +58,6 @@ function formatDateTime(iso: string | null): string {
 
 export function SystemHealthClient({ initialData }: SystemHealthClientProps) {
   const { canUpdate } = useModulePermissions("SETTINGS");
-  const { canRead: hasUsersAccess } = useModulePermissions("USERS");
   const [data, setData] = useState<SystemHealthSnapshot>(initialData);
   const [refreshing, setRefreshing] = useState(false);
   const [runningAction, setRunningAction] = useState<MaintenanceAction | null>(
@@ -117,11 +115,6 @@ export function SystemHealthClient({ initialData }: SystemHealthClientProps) {
 
   return (
     <div className="space-y-6">
-      <SettingsShellHeader
-        hasSettingsAccess={true}
-        hasUsersAccess={hasUsersAccess}
-      />
-
       {/* Top Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-3 bg-white border border-slate-200 rounded-xl px-4 py-3 shadow-xs">
         <div className="flex items-center gap-3">
