@@ -170,41 +170,31 @@ export function ValvomaticProductionSummaryClient() {
     <div className="space-y-5 pb-16 max-w-[100vw] overflow-x-hidden">
       {/* Main Filter and Controls Header Card */}
       <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 shadow-xs">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-2.5">
-              <div className="p-2 bg-primary/10 text-primary rounded-lg">
-                <BarChart3 className="h-6 w-6" />
-              </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="text-xs font-semibold uppercase tracking-wider text-sky-700">
-                    Analytics & Reporting
-                  </span>
-                  {loading ? (
-                    <span className="inline-flex items-center gap-1.5 text-xs text-sky-700 bg-sky-50/80 px-2.5 py-0.5 rounded-full border border-sky-200 font-medium">
-                      <RefreshCw className="h-3 w-3 animate-spin text-sky-600" />
-                      Refreshing...
-                    </span>
-                  ) : lastRefreshedAt ? (
-                    <span className="inline-flex items-center gap-1.5 text-xs text-emerald-700 bg-emerald-50/80 px-2.5 py-0.5 rounded-full border border-emerald-200 font-medium">
-                      <CheckCircle2 className="h-3 w-3 text-emerald-600" />
-                      Live Summary ({lastRefreshedAt})
-                    </span>
-                  ) : null}
-                </div>
-                <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight mt-1">
-                  Valvomatic Production & Wastage Summary
-                </h1>
-                <p className="text-xs sm:text-sm text-slate-500">
-                  Comprehensive performance analytics, quality breakdowns, and scrap stream diagnostics
-                </p>
-              </div>
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-slate-100 pb-4">
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-semibold uppercase tracking-wider text-sky-700">
+                Production Analytics
+              </span>
+              {loading ? (
+                <span className="inline-flex items-center gap-1.5 text-xs text-sky-700 bg-sky-50/80 px-2.5 py-0.5 rounded-full border border-sky-200 font-medium">
+                  <RefreshCw className="h-3 w-3 animate-spin text-sky-600" />
+                  Refreshing...
+                </span>
+              ) : lastRefreshedAt ? (
+                <span className="inline-flex items-center gap-1.5 text-xs text-emerald-700 bg-emerald-50/80 px-2.5 py-0.5 rounded-full border border-emerald-200 font-medium">
+                  <CheckCircle2 className="h-3 w-3 text-emerald-600" />
+                  Live Summary ({lastRefreshedAt})
+                </span>
+              ) : null}
             </div>
+            <h1 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
+              Valvomatic Production &amp; Wastage Summary
+            </h1>
           </div>
 
-          {/* Action buttons */}
-          <div className="flex flex-wrap items-center gap-2">
+          {/* Sync Status + Action buttons */}
+          <div className="flex flex-col items-start lg:items-end gap-2 shrink-0">
             <RealtimeSyncBadge
               isConnected={realtime.isConnected}
               lastUpdatedBy={realtime.lastUpdatedBy}
@@ -213,32 +203,34 @@ export function ValvomaticProductionSummaryClient() {
               isSelfUpdate={realtime.isSelfUpdate}
             />
 
-            <button
-              onClick={() => fetchSummary()}
-              disabled={loading}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg border border-slate-300 hover:bg-slate-100 text-slate-700 transition-colors shadow-xs disabled:opacity-50"
-            >
-              <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
-              Refresh
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                onClick={() => fetchSummary()}
+                disabled={loading}
+                className="p-2 border border-slate-300 bg-white hover:bg-slate-50 rounded-lg text-slate-600 transition-colors shadow-2xs disabled:opacity-50"
+                title="Refresh Summary"
+              >
+                <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin text-primary" : ""}`} />
+              </button>
 
-            <button
-              onClick={handleExportExcel}
-              disabled={!summaryData || loading}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg border border-slate-300 hover:bg-slate-100 text-slate-700 transition-colors shadow-xs disabled:opacity-50"
-            >
-              <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" />
-              Excel Export
-            </button>
+              <button
+                onClick={handleExportExcel}
+                disabled={!summaryData || loading}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 transition-colors shadow-2xs disabled:opacity-50"
+              >
+                <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" />
+                Download Excel
+              </button>
 
-            <button
-              onClick={() => setIsPrintModalOpen(true)}
-              disabled={!summaryData || loading}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-primary hover:bg-primary/90 text-white transition-colors shadow-xs disabled:opacity-50"
-            >
-              <Printer className="h-3.5 w-3.5" />
-              Print Executive Summary
-            </button>
+              <button
+                onClick={() => setIsPrintModalOpen(true)}
+                disabled={!summaryData || loading}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg bg-slate-900 hover:bg-slate-800 text-white transition-colors shadow-xs disabled:opacity-50"
+              >
+                <Printer className="h-3.5 w-3.5" />
+                Print Summary
+              </button>
+            </div>
           </div>
         </div>
 
@@ -402,26 +394,26 @@ export function ValvomaticProductionSummaryClient() {
 
       {/* Breakdown View Tabs */}
       <div className="bg-white border border-slate-200 rounded-xl shadow-xs overflow-hidden">
-        <div className="border-b border-slate-200 px-4 pt-3 flex items-center gap-4">
+        <div className="border-b border-slate-200 px-4 py-3 bg-slate-50/70 flex flex-wrap items-center gap-2">
           <button
             onClick={() => setActiveTab("qualities")}
-            className={`pb-3 text-xs font-bold uppercase tracking-wider transition-colors border-b-2 ${
+            className={`px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors ${
               activeTab === "qualities"
-                ? "border-primary text-primary"
-                : "border-transparent text-slate-500 hover:text-slate-900"
+                ? "bg-slate-900 text-white shadow-2xs"
+                : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-100 hover:text-slate-900"
             }`}
           >
-            1. Quality Breakdown ({summaryData?.qualities.length || 0})
+            Quality Breakdown ({summaryData?.qualities.length || 0})
           </button>
           <button
             onClick={() => setActiveTab("wastage")}
-            className={`pb-3 text-xs font-bold uppercase tracking-wider transition-colors border-b-2 ${
+            className={`px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors ${
               activeTab === "wastage"
-                ? "border-primary text-primary"
-                : "border-transparent text-slate-500 hover:text-slate-900"
+                ? "bg-slate-900 text-white shadow-2xs"
+                : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-100 hover:text-slate-900"
             }`}
           >
-            2. Scrap Stream Diagnostics
+            Scrap Stream Diagnostics
           </button>
         </div>
 
@@ -431,32 +423,32 @@ export function ValvomaticProductionSummaryClient() {
             {/* Desktop Table View */}
             <div className="hidden md:block overflow-x-auto">
               <table className="w-full border-collapse text-left text-xs whitespace-nowrap">
-                <thead className="bg-slate-100 text-slate-700 text-[11px] uppercase font-bold tracking-wider border-b border-slate-300">
+                <thead className="bg-slate-900 text-white text-[11px] uppercase font-bold tracking-wider border-b border-slate-700">
                   <tr>
-                    <th className="p-2.5 border-r border-slate-200 text-center w-10">#</th>
-                    <th className="p-2.5 border-r border-slate-200 min-w-[200px] bg-amber-50/80 text-amber-950 font-black">
+                    <th className="p-2.5 border-r border-slate-700 text-center w-12">Sl. No.</th>
+                    <th className="p-2.5 border-r border-slate-700 min-w-[200px] text-amber-300 font-bold">
                       Quality Name
                     </th>
-                    <th className="p-2.5 border-r border-slate-200 text-center min-w-[80px]">Rolls</th>
-                    <th className="p-2.5 border-r border-slate-200 text-right min-w-[120px] bg-emerald-50 text-emerald-900 font-black">
+                    <th className="p-2.5 border-r border-slate-700 text-center min-w-[80px]">Rolls</th>
+                    <th className="p-2.5 border-r border-slate-700 text-right min-w-[120px] bg-emerald-950/60 text-emerald-200 font-bold">
                       Bags (Pcs)
                     </th>
-                    <th className="p-2.5 border-r border-slate-200 text-right min-w-[110px] bg-teal-50 text-teal-900 font-black">
+                    <th className="p-2.5 border-r border-slate-700 text-right min-w-[110px] text-teal-300 font-bold">
                       Gross (Kg)
                     </th>
-                    <th className="p-2.5 border-r border-slate-200 text-right min-w-[100px]">Total Mtrs</th>
-                    <th className="p-2.5 border-r border-slate-200 text-right min-w-[100px]">Net Wt (Kg)</th>
-                    <th className="p-2.5 border-r border-slate-200 text-right min-w-[90px]">Avg GSM</th>
-                    <th className="p-2.5 border-r border-slate-200 text-right min-w-[90px] text-indigo-700">Cover OS</th>
-                    <th className="p-2.5 border-r border-slate-200 text-right min-w-[90px] text-indigo-700">Cover DS</th>
-                    <th className="p-2.5 border-r border-slate-200 text-right min-w-[90px] text-purple-700">Valve</th>
-                    <th className="p-2.5 border-r border-slate-200 text-right min-w-[100px] bg-rose-50 text-rose-900 font-bold">
+                    <th className="p-2.5 border-r border-slate-700 text-right min-w-[100px]">Total Mtrs</th>
+                    <th className="p-2.5 border-r border-slate-700 text-right min-w-[100px]">Net Wt (Kg)</th>
+                    <th className="p-2.5 border-r border-slate-700 text-right min-w-[90px]">Avg GSM</th>
+                    <th className="p-2.5 border-r border-slate-700 text-right min-w-[90px] text-indigo-300">Cover OS</th>
+                    <th className="p-2.5 border-r border-slate-700 text-right min-w-[90px] text-indigo-300">Cover DS</th>
+                    <th className="p-2.5 border-r border-slate-700 text-right min-w-[90px] text-purple-300">Valve</th>
+                    <th className="p-2.5 border-r border-slate-700 text-right min-w-[100px] bg-rose-950/60 text-rose-200 font-bold">
                       Scrap (Kg)
                     </th>
-                    <th className="p-2.5 border-r border-slate-200 text-right min-w-[90px] bg-amber-50 text-amber-900 font-bold">
+                    <th className="p-2.5 border-r border-slate-700 text-right min-w-[90px] text-amber-300 font-bold">
                       Scrap %
                     </th>
-                    <th className="p-2.5 text-right min-w-[120px] bg-emerald-50 text-emerald-900 font-black">
+                    <th className="p-2.5 text-right min-w-[120px] bg-emerald-950/60 text-emerald-200 font-bold">
                       Net Good (Kg)
                     </th>
                   </tr>

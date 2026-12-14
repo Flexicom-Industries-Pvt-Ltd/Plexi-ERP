@@ -661,114 +661,99 @@ export function ValvomaticWastageClient() {
   }, [date, shiftName, machineNo, operatorName, supervisorName, status, remarks, totals, entries]);
 
   return (
-    <div
-      className={`space-y-4 pb-16 ${
-        isFullscreen
-          ? "fixed inset-0 z-50 bg-slate-100 p-4 overflow-y-auto"
-          : "max-w-[100vw] overflow-x-hidden"
-      }`}
-    >
+    <div className="space-y-4 pb-16 max-w-[100vw] overflow-x-hidden">
       {/* Header Panel */}
       <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 shadow-xs">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-2.5">
-              <div className="p-2 bg-amber-500/10 text-amber-700 rounded-lg">
-                <Layers className="h-6 w-6" />
-              </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="text-xs font-semibold uppercase tracking-wider text-amber-700">
-                    Cutting &amp; Bag Making
-                  </span>
-                  <span
-                    className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full ${
-                      status === "APPROVED"
-                        ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                        : status === "SUBMITTED"
-                        ? "bg-blue-50 text-blue-700 border border-blue-200"
-                        : "bg-amber-50 text-amber-700 border border-amber-200"
-                    }`}
-                  >
-                    {status}
-                  </span>
-
-                  {/* Auto-Save Live Status Indicator */}
-                  <AutoSaveStatusPill
-                    autoSaving={autoSave.isAutoSaving}
-                    lastAutoSavedAt={autoSave.lastAutoSavedAt}
-                    saveError={autoSave.autoSaveError}
-                    onRetry={() => void autoSave.flush()}
-                    savedPrefix="All changes saved"
-                  />
-                </div>
-                <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight mt-1">
-                  Valvomatic Machine Wastage Report
-                </h1>
-                <p className="text-xs sm:text-sm text-slate-500">
-                  Track roll-wise scrap: loom, lamination, printing, machine, &amp; cover patch wastage
-                </p>
-              </div>
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-semibold uppercase tracking-wider text-amber-700">
+                Wastage Accounting
+              </span>
+              <span
+                className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full ${
+                  status === "APPROVED"
+                    ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                    : status === "SUBMITTED"
+                    ? "bg-blue-50 text-blue-700 border border-blue-200"
+                    : "bg-amber-50 text-amber-700 border border-amber-200"
+                }`}
+              >
+                {status}
+              </span>
             </div>
+            <h1 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
+              Valvomatic Wastage Report
+            </h1>
           </div>
 
-          {/* Action Buttons */}
-          <div className="flex flex-wrap items-center gap-2">
-            <RealtimeSyncBadge
-              isConnected={realtime.isConnected}
-              lastUpdatedBy={realtime.lastUpdatedBy}
-              lastUpdatedAt={realtime.lastUpdatedAt}
-              lastAction={realtime.lastAction}
-              isSelfUpdate={realtime.isSelfUpdate}
-            />
+          {/* Sync Status + Action Buttons */}
+          <div className="flex flex-col items-start lg:items-end gap-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <RealtimeSyncBadge
+                isConnected={realtime.isConnected}
+                lastUpdatedBy={realtime.lastUpdatedBy}
+                lastUpdatedAt={realtime.lastUpdatedAt}
+                lastAction={realtime.lastAction}
+                isSelfUpdate={realtime.isSelfUpdate}
+              />
+              <AutoSaveStatusPill
+                autoSaving={autoSave.isAutoSaving}
+                lastAutoSavedAt={autoSave.lastAutoSavedAt}
+                saveError={autoSave.autoSaveError}
+                onRetry={() => void autoSave.flush()}
+                savedPrefix="All changes saved"
+              />
+            </div>
 
-            {/* 1-Click Sync from Daily Production */}
-            {!isReadOnly && (
+            <div className="flex flex-wrap items-center gap-2">
               <button
-                onClick={handleSyncFromDailyProduction}
-                disabled={linkedProductionEntries.length === 0}
-                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-300 transition-colors shadow-2xs disabled:opacity-40"
-                title="Populate roll numbers and production weights from saved daily report"
+                onClick={() => fetchWastageData(false)}
+                disabled={loading}
+                className="p-2 border border-slate-300 bg-white hover:bg-slate-50 rounded-lg text-slate-600 transition-colors shadow-2xs disabled:opacity-50"
+                title="Refresh Wastage Data"
               >
-                <ArrowDownToLine className="h-3.5 w-3.5 text-sky-600" />
-                <span>Sync Rolls ({linkedProductionEntries.length})</span>
+                <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin text-primary" : ""}`} />
               </button>
-            )}
 
-            {!isReadOnly && (
+              {!isReadOnly && linkedProductionEntries.length > 0 && (
+                <button
+                  onClick={handleSyncFromDailyProduction}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-300 transition-colors shadow-2xs"
+                  title="Populate roll numbers and production weights from saved daily report"
+                >
+                  <ArrowDownToLine className="h-3.5 w-3.5 text-sky-600" />
+                  <span>Sync Rolls ({linkedProductionEntries.length})</span>
+                </button>
+              )}
+
               <button
-                onClick={() => executeSave("SUBMITTED")}
-                disabled={saving}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white transition-colors shadow-xs disabled:opacity-50"
+                onClick={() => exportValvomaticWastageReportExcel(currentReportData)}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 transition-colors shadow-2xs"
               >
-                {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileCheck className="h-3.5 w-3.5" />}
-                Submit Report
+                <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" />
+                Download Excel
               </button>
-            )}
 
-            <button
-              onClick={() => exportValvomaticWastageReportExcel(currentReportData)}
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border border-slate-300 hover:bg-slate-100 text-slate-700 transition-colors shadow-xs"
-            >
-              <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" />
-              Excel
-            </button>
+              <button
+                onClick={() => setIsPrintModalOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 transition-colors shadow-2xs"
+              >
+                <Printer className="h-3.5 w-3.5 text-slate-600" />
+                Print Report
+              </button>
 
-            <button
-              onClick={() => setIsPrintModalOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-primary hover:bg-primary/90 text-white transition-colors shadow-xs"
-            >
-              <Printer className="h-3.5 w-3.5" />
-              Print Sheet
-            </button>
-
-            <button
-              onClick={() => setIsFullscreen((prev) => !prev)}
-              className="p-2 border border-slate-300 hover:bg-slate-100 rounded-lg text-slate-600 transition-colors"
-              title={isFullscreen ? "Exit Fullscreen (Esc)" : "Fullscreen Mode"}
-            >
-              {isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
-            </button>
+              {!isReadOnly && (
+                <button
+                  onClick={() => executeSave("SUBMITTED")}
+                  disabled={saving}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg bg-slate-900 hover:bg-slate-800 text-white transition-colors shadow-xs disabled:opacity-50"
+                >
+                  {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileCheck className="h-3.5 w-3.5" />}
+                  Submit Wastage
+                </button>
+              )}
+            </div>
           </div>
         </div>
 
@@ -904,89 +889,113 @@ export function ValvomaticWastageClient() {
       </div>
 
       {/* Main Wastage Table Card */}
-      <div className="hidden md:block bg-white border border-slate-200 rounded-xl shadow-xs overflow-hidden">
-        <div className="p-3 bg-slate-50/80 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-bold text-slate-700 uppercase tracking-wider">
-              Wastage Entries Breakdown Table
-            </span>
-            <span className="text-[11px] font-semibold text-slate-500 bg-white px-2 py-0.5 rounded-md border border-slate-200">
-              {entries.length} rolls
-            </span>
+      <div
+        className={`hidden md:block bg-white border border-slate-200 shadow-xs overflow-hidden ${
+          isFullscreen
+            ? "fixed inset-0 z-50 p-4 flex flex-col rounded-none border-0"
+            : "rounded-xl"
+        }`}
+      >
+        <div className="p-3 bg-slate-50/80 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              onClick={() => setIsFullscreen((prev) => !prev)}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 transition-colors shadow-2xs"
+              title={isFullscreen ? "Collapse Sheet (Esc)" : "Expand Sheet"}
+            >
+              {isFullscreen ? (
+                <>
+                  <Minimize2 className="h-3.5 w-3.5 text-slate-600" />
+                  <span>Collapse Sheet</span>
+                </>
+              ) : (
+                <>
+                  <Maximize2 className="h-3.5 w-3.5 text-slate-600" />
+                  <span>Expand Sheet</span>
+                </>
+              )}
+            </button>
+
+            {!isReadOnly && (
+              <>
+                <button
+                  onClick={handleAddRow}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 transition-colors shadow-2xs"
+                >
+                  <Plus className="h-3.5 w-3.5 text-primary" />
+                  Add Row
+                </button>
+                <button
+                  onClick={handleAdd5Rows}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 transition-colors shadow-2xs"
+                >
+                  <Plus className="h-3.5 w-3.5 text-emerald-600" />
+                  +5 Rows
+                </button>
+                {canDelete && (
+                  <button
+                    onClick={handleResetToBlank}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-lg bg-white hover:bg-rose-50 text-rose-600 border border-rose-200 transition-colors shadow-2xs"
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    Reset
+                  </button>
+                )}
+              </>
+            )}
           </div>
 
-          {!isReadOnly && (
-            <div className="flex items-center gap-2">
-              <button
-                onClick={handleAddRow}
-                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 transition-colors shadow-2xs"
-              >
-                <Plus className="h-3.5 w-3.5 text-primary" />
-                Add Row
-              </button>
-              <button
-                onClick={handleAdd5Rows}
-                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 transition-colors shadow-2xs"
-              >
-                <Plus className="h-3.5 w-3.5 text-emerald-600" />
-                +5 Rows
-              </button>
-              {canDelete && (
-                <button
-                  onClick={handleResetToBlank}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-lg bg-white hover:bg-rose-50 text-rose-600 border border-rose-200 transition-colors shadow-2xs"
-                >
-                  <RotateCcw className="h-3 w-3" />
-                  Reset
-                </button>
-              )}
-            </div>
-          )}
+          <span className="text-[11px] font-semibold text-slate-500">
+            {entries.length} rolls
+          </span>
         </div>
 
         {/* Scrollable Table Grid */}
-        <div ref={tableContainerRef} className="overflow-x-auto max-h-[620px] relative">
+        <div
+          ref={tableContainerRef}
+          className={`overflow-x-auto relative ${isFullscreen ? "flex-1 overflow-y-auto" : "max-h-[620px]"}`}
+        >
           <fieldset disabled={isReadOnly} className="border-0 p-0 m-0 min-w-0 block">
           <table className="w-full border-collapse text-left text-xs whitespace-nowrap min-w-[1400px]">
-            <thead className="bg-slate-100 text-slate-700 text-[11px] uppercase font-bold tracking-wider sticky top-0 z-10 border-b border-slate-300 shadow-2xs">
+            <thead className="bg-slate-900 text-white text-[11px] uppercase font-bold tracking-wider sticky top-0 z-10 border-b border-slate-700 shadow-2xs">
               <tr>
-                <th rowSpan={2} className="p-2 border-r border-slate-200 text-center w-10">#</th>
-                <th rowSpan={2} className="p-2 border-r border-slate-200 min-w-[170px] bg-amber-50/80 text-amber-950 font-black">
+                <th rowSpan={2} className="p-2 border-r border-slate-700 text-center w-12">Sl. No.</th>
+                <th rowSpan={2} className="p-2 border-r border-slate-700 min-w-[170px] text-amber-300 font-bold">
                   Quality Name
                 </th>
-                <th rowSpan={2} className="p-2 border-r border-slate-200 min-w-[130px] text-center bg-slate-200/80 font-black">
+                <th rowSpan={2} className="p-2 border-r border-slate-700 min-w-[130px] text-center font-bold">
                   Roll No.
                 </th>
-                <th rowSpan={2} className="p-2 border-r border-slate-200 min-w-[110px] text-right bg-teal-50 text-teal-900 font-black">
+                <th rowSpan={2} className="p-2 border-r border-slate-700 min-w-[110px] text-right text-teal-300 font-bold">
                   Gross Prod (Kg)
                 </th>
-                <th colSpan={2} className="p-1 border-b border-r border-slate-300 text-center">Loom Waste</th>
-                <th colSpan={2} className="p-1 border-b border-r border-slate-300 text-center">Lam Waste</th>
-                <th colSpan={2} className="p-1 border-b border-r border-slate-300 text-center">Print Waste</th>
-                <th colSpan={2} className="p-1 border-b border-r border-slate-300 text-center">Machine Waste</th>
-                <th colSpan={2} className="p-1 border-b border-r border-slate-300 text-center">Cover Patch Waste</th>
-                <th colSpan={2} className="p-1 border-b border-r border-slate-300 text-center bg-rose-50 text-rose-900 font-bold">
+                <th colSpan={2} className="p-1 border-b border-r border-slate-700 text-center">Loom Waste</th>
+                <th colSpan={2} className="p-1 border-b border-r border-slate-700 text-center">Lam Waste</th>
+                <th colSpan={2} className="p-1 border-b border-r border-slate-700 text-center">Print Waste</th>
+                <th colSpan={2} className="p-1 border-b border-r border-slate-700 text-center">Machine Waste</th>
+                <th colSpan={2} className="p-1 border-b border-r border-slate-700 text-center">Cover Patch Waste</th>
+                <th colSpan={2} className="p-1 border-b border-r border-slate-700 text-center bg-rose-950/60 text-rose-200 font-bold">
                   Total Wastage
                 </th>
-                <th rowSpan={2} className="p-2 border-r border-slate-200 min-w-[120px] text-right bg-emerald-50 text-emerald-900 font-black">
+                <th rowSpan={2} className="p-2 border-r border-slate-700 min-w-[120px] text-right bg-emerald-950/60 text-emerald-200 font-bold">
                   Net Prod (Kg)
                 </th>
-                <th rowSpan={2} className="p-2 border-r border-slate-200 min-w-[140px]">Remarks</th>
+                <th rowSpan={2} className="p-2 border-r border-slate-700 min-w-[140px]">Remarks</th>
                 <th rowSpan={2} className="p-2 text-center w-10">Action</th>
               </tr>
-              <tr className="text-[10px] text-slate-600 bg-slate-100">
-                <th className="p-1 border-r border-slate-200 text-right min-w-[65px]">Kg</th>
-                <th className="p-1 border-r border-slate-200 text-right min-w-[55px] text-[9px] text-slate-400">%</th>
-                <th className="p-1 border-r border-slate-200 text-right min-w-[65px]">Kg</th>
-                <th className="p-1 border-r border-slate-200 text-right min-w-[55px] text-[9px] text-slate-400">%</th>
-                <th className="p-1 border-r border-slate-200 text-right min-w-[65px]">Kg</th>
-                <th className="p-1 border-r border-slate-200 text-right min-w-[55px] text-[9px] text-slate-400">%</th>
-                <th className="p-1 border-r border-slate-200 text-right min-w-[65px]">Kg</th>
-                <th className="p-1 border-r border-slate-200 text-right min-w-[55px] text-[9px] text-slate-400">%</th>
-                <th className="p-1 border-r border-slate-200 text-right min-w-[65px]">Kg</th>
-                <th className="p-1 border-r border-slate-200 text-right min-w-[55px] text-[9px] text-slate-400">%</th>
-                <th className="p-1 border-r border-slate-200 text-right min-w-[70px] bg-rose-50/80 text-rose-900 font-bold">Kg</th>
-                <th className="p-1 border-r border-slate-200 text-right min-w-[60px] bg-rose-50/80 text-rose-800 text-[9px]">%</th>
+              <tr className="text-[10px] text-slate-300 bg-slate-800">
+                <th className="p-1 border-r border-slate-700 text-right min-w-[65px]">Kg</th>
+                <th className="p-1 border-r border-slate-700 text-right min-w-[55px] text-[9px] text-slate-400">%</th>
+                <th className="p-1 border-r border-slate-700 text-right min-w-[65px]">Kg</th>
+                <th className="p-1 border-r border-slate-700 text-right min-w-[55px] text-[9px] text-slate-400">%</th>
+                <th className="p-1 border-r border-slate-700 text-right min-w-[65px]">Kg</th>
+                <th className="p-1 border-r border-slate-700 text-right min-w-[55px] text-[9px] text-slate-400">%</th>
+                <th className="p-1 border-r border-slate-700 text-right min-w-[65px]">Kg</th>
+                <th className="p-1 border-r border-slate-700 text-right min-w-[55px] text-[9px] text-slate-400">%</th>
+                <th className="p-1 border-r border-slate-700 text-right min-w-[65px]">Kg</th>
+                <th className="p-1 border-r border-slate-700 text-right min-w-[55px] text-[9px] text-slate-400">%</th>
+                <th className="p-1 border-r border-slate-700 text-right min-w-[70px] bg-rose-950/40 text-rose-200 font-bold">Kg</th>
+                <th className="p-1 border-r border-slate-700 text-right min-w-[60px] bg-rose-950/40 text-rose-300 text-[9px]">%</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200 bg-white">
@@ -1249,9 +1258,9 @@ export function ValvomaticWastageClient() {
         </div>
 
         {/* Remarks Section */}
-        <div className="p-3 bg-slate-50 border-t border-slate-200">
+        <div className="p-3 bg-slate-50 border-t border-slate-200 shrink-0">
           <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
-            Wastage Remarks / Scrap Observations / Recycling Route
+            Wastage Remarks
           </label>
           <textarea
             rows={2}
@@ -1261,7 +1270,7 @@ export function ValvomaticWastageClient() {
               setRemarks(e.target.value);
               markDirtyAndTriggerAutoSave();
             }}
-            placeholder="Add any specific observations for this shift's scrap generation..."
+            placeholder="Shift notes or remarks..."
             className="w-full text-xs p-2.5 border border-slate-200 rounded-lg focus:outline-hidden focus:ring-1 focus:ring-primary bg-white disabled:bg-slate-50"
           />
         </div>
