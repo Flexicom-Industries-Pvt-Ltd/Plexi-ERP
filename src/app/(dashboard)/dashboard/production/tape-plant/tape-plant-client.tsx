@@ -150,6 +150,8 @@ export function TapePlantClient() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const tabParam = searchParams.get("tab") as TapePlantTab | null;
+  const dateParam = searchParams.get("date");
+  const shiftIdParam = searchParams.get("shiftId");
 
   const activeTab: TapePlantTab =
     tabParam && TABS.some((t) => t.id === tabParam) ? tabParam : "planning";
@@ -158,9 +160,22 @@ export function TapePlantClient() {
     router.replace(`/dashboard/production/tape-plant?tab=${tabId}`, { scroll: false });
   };
 
-  const [selectedDate, setSelectedDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [selectedDate, setSelectedDate] = useState(() =>
+    dateParam && /^\d{4}-\d{2}-\d{2}$/.test(dateParam)
+      ? dateParam
+      : new Date().toISOString().slice(0, 10)
+  );
   const { shifts, allowDayNight } = useProductionShifts();
-  const [selectedShiftId, setSelectedShiftId] = useState("ALL");
+  const [selectedShiftId, setSelectedShiftId] = useState(() => shiftIdParam || "ALL");
+
+  useEffect(() => {
+    if (dateParam && /^\d{4}-\d{2}-\d{2}$/.test(dateParam)) {
+      setSelectedDate(dateParam);
+    }
+    if (shiftIdParam) {
+      setSelectedShiftId(shiftIdParam);
+    }
+  }, [dateParam, shiftIdParam]);
 
   useEffect(() => {
     if (shifts.length > 0 && (!selectedShiftId || selectedShiftId === "ALL")) {

@@ -4,6 +4,7 @@ import { requireLaminationApiPermission } from "@/lib/lamination/permissions";
 import { calculateWastage } from "@/lib/lamination/lamination-wastage-types";
 import { logEvent } from "@/lib/logging";
 import { emitProductionSync } from "@/lib/realtime/production-bus";
+import { approvedSheetLockedResponse, isSheetApproved } from "@/lib/production/approval-lock";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -144,6 +145,14 @@ export async function POST(request: NextRequest) {
 
     if (!date || !shiftName) {
       return NextResponse.json({ error: "Date and Shift are required" }, { status: 400 });
+    }
+
+    const existingReport = await db.laminationWastageReport.findUnique({
+      where: { date_shiftName: { date, shiftName } },
+      select: { status: true, approvedBy: true },
+    });
+    if (existingReport && isSheetApproved(existingReport.status)) {
+      return approvedSheetLockedResponse("Lamination Wastage Report", existingReport.approvedBy);
     }
 
     const calculated = calculateWastage(

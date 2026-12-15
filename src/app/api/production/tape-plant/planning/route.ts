@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { approvedSheetLockedResponse } from "@/lib/production/approval-lock";
 import { db } from "@/lib/db";
 import { requireTapePlantApiPermission } from "@/lib/tape-plant/permissions";
 import { emitProductionSync } from "@/lib/realtime/production-bus";
@@ -180,6 +181,14 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Date and Shift are required" }, { status: 400 });
     }
 
+    const existingApproved = await db.tapePlantPlan.findFirst({
+      where: shiftId.toUpperCase() === "ALL" ? { date, status: "APPROVED" } : { date, shiftId, status: "APPROVED" },
+      select: { approvedBy: true },
+    });
+    if (existingApproved) {
+      return approvedSheetLockedResponse("Tape Plant Planning Sheet", existingApproved.approvedBy);
+    }
+
     // Resolve fallback shift dynamically if shiftId is ALL
     let defaultFirstShiftId = shiftId;
     if (shiftId.toUpperCase() === "ALL") {
@@ -222,7 +231,7 @@ export async function POST(request: NextRequest) {
           remarks: item.remarks || null,
           materials: Array.isArray(item.materials) ? item.materials : [],
           isDayNight: Boolean(item.isDayNight),
-          status: item.status || status || "SAVED",
+          status: (item.status === "SUBMITTED" || status === "SUBMITTED") ? "SUBMITTED" : (item.status || status || "DRAFT"),
         };
 
         let record;

@@ -77,7 +77,6 @@ function createEmptyConvertexRow(sequence: number): ConvertexReportItem {
 
 export function ConvertexDailyReportClient() {
   const { canWrite, canDelete } = useModulePermissions(["CONVERTEX", "PRODUCTION"]);
-  const isReadOnly = !canWrite;
   const [date, setDate] = useState<string>(() => format(new Date(), "yyyy-MM-dd"));
   const [shiftName, setShiftName] = useState<string>("Day Shift");
   const [machineNo, setMachineNo] = useState<string>("Convertex-1");
@@ -87,6 +86,17 @@ export function ConvertexDailyReportClient() {
   const [operatorName, setOperatorName] = useState<string>("");
   const [supervisorName, setSupervisorName] = useState<string>("");
   const [status, setStatus] = useState<"DRAFT" | "SUBMITTED" | "APPROVED">("DRAFT");
+  const isReadOnly = !canWrite || status === "APPROVED";
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const urlDate = params.get("date");
+    const urlShift = params.get("shift");
+    const urlMachine = params.get("machine");
+    if (urlDate && /^\d{4}-\d{2}-\d{2}$/.test(urlDate)) setDate(urlDate);
+    if (urlShift) setShiftName(urlShift);
+    if (urlMachine) setMachineNo(urlMachine);
+  }, []);
   const [remarks, setRemarks] = useState<string>("");
 
   // Start with 5 clean rows

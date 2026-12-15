@@ -111,6 +111,11 @@ const recyclingPlantItems = [
   { title: "Reports Register", url: "/dashboard/production/recycling-plant/register" },
 ];
 
+const shiftApprovalsItems = [
+  { title: "Pending Queue", url: "/dashboard/production/approvals" },
+  { title: "Approved Register", url: "/dashboard/production/approvals/approved" },
+];
+
 const settingsItems = [
   { title: "General Settings", url: "/dashboard/settings/organization" },
   { title: "Users", url: "/dashboard/settings/users" },
@@ -153,6 +158,7 @@ export function AppSidebar({ user, allowedModules }: AppSidebarProps) {
   const [convertexOpen, setConvertexOpen] = useState(pathname.startsWith("/dashboard/production/convertex"));
   const [valvomaticOpen, setValvomaticOpen] = useState(pathname.startsWith("/dashboard/production/valvomatic"));
   const [recyclingPlantOpen, setRecyclingPlantOpen] = useState(pathname.startsWith("/dashboard/production/recycling-plant"));
+  const [shiftApprovalsOpen, setShiftApprovalsOpen] = useState(pathname.startsWith("/dashboard/production/approvals"));
   const [settingsOpen, setSettingsOpen] = useState(pathname.startsWith("/dashboard/settings"));
   const [dataCentreOpen, setDataCentreOpen] = useState(pathname.startsWith("/dashboard/data-centre"));
 
@@ -527,16 +533,35 @@ export function AppSidebar({ user, allowedModules }: AppSidebarProps) {
           )}
 
           {hasAnyProductionAccess && (
-            <SidebarMenuItem key="/dashboard/production/approvals">
-              <SidebarMenuButton
-                render={<Link href="/dashboard/production/approvals" />}
-                isActive={pathname === "/dashboard/production/approvals" || pathname.startsWith("/dashboard/production/approvals/")}
-                tooltip="Shift Approvals"
-              >
-                <ClipboardCheck className="h-4 w-4" />
-                <span>Shift Approvals</span>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
+            <Collapsible open={shiftApprovalsOpen} onOpenChange={setShiftApprovalsOpen} className="group/collapsible">
+              <SidebarMenuItem>
+                <CollapsibleTrigger render={<SidebarMenuButton tooltip="Shift Approvals" />}>
+                  <ClipboardCheck className="h-4 w-4" />
+                  <span>Shift Approvals</span>
+                  <ChevronDown className="ml-auto transition-transform group-data-[state=open]/collapsible:rotate-180" />
+                </CollapsibleTrigger>
+                <CollapsibleContent>
+                  <SidebarMenuSub>
+                    {shiftApprovalsItems.map((subItem) => {
+                      const isBaseUrl = subItem.url === "/dashboard/production/approvals";
+                      const isSubActive = isBaseUrl
+                        ? pathname === subItem.url
+                        : pathname === subItem.url || pathname.startsWith(subItem.url + "/");
+                      return (
+                        <SidebarMenuSubItem key={subItem.url}>
+                          <SidebarMenuSubButton
+                            render={<Link href={subItem.url} />}
+                            isActive={isSubActive}
+                          >
+                            <span>{subItem.title}</span>
+                          </SidebarMenuSubButton>
+                        </SidebarMenuSubItem>
+                      );
+                    })}
+                  </SidebarMenuSub>
+                </CollapsibleContent>
+              </SidebarMenuItem>
+            </Collapsible>
           )}
 
           {hasRollTraceAccess && (

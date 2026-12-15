@@ -48,7 +48,6 @@ const RpPrintPreviewModal = dynamic(
 
 export function RpProductionSheet() {
   const { canWrite, canDelete } = useModulePermissions(["RECYCLING_PLANT", "PRODUCTION"]);
-  const isReadOnly = !canWrite;
   const searchParams = useSearchParams();
   const initialDate = searchParams.get("date") || format(new Date(), "yyyy-MM-dd");
 
@@ -56,6 +55,7 @@ export function RpProductionSheet() {
   const [report, setReport] = useState<RpProductionReportData>(() =>
     createDefaultRpProductionReport(initialDate, ["Day Shift", "Night Shift"], 1)
   );
+  const isReadOnly = !canWrite || report.status === "APPROVED";
   const [prevMonthBaseline, setPrevMonthBaseline] =
     useState<RpProductionReportData | null>(null);
   const [previousDateCarried, setPreviousDateCarried] = useState<string | null>(null);

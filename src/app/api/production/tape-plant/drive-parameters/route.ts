@@ -5,6 +5,7 @@ import { emitProductionSync } from "@/lib/realtime/production-bus";
 import { invalidateSyncCache } from "@/lib/realtime/db-sync";
 import { resolveShiftIdForTime, normalizeTimeSlot } from "@/lib/tape-plant/telemetry-time-slots";
 import { triggerOpportunisticPhotoPrune } from "@/lib/production/photo-retention";
+import { approvedSheetLockedResponse } from "@/lib/production/approval-lock";
 
 export const dynamic = "force-dynamic";
 
@@ -72,13 +73,22 @@ export async function POST(request: NextRequest) {
 
   try {
     const body = await request.json();
-    const { date, shiftId, records, operatorName, operatorId, deletedTimes, clientId } = body;
+    const { date, shiftId, records, operatorName, operatorId, deletedTimes, clientId, status } = body;
 
     if (!date || !shiftId || !Array.isArray(records)) {
       return NextResponse.json({ error: "Date, Shift, and Records array are required" }, { status: 400 });
     }
 
     const isAll = shiftId.toUpperCase() === "ALL";
+    const nextStatus = status === "SUBMITTED" ? "SUBMITTED" : status === "DRAFT" ? "DRAFT" : undefined;
+
+    const existingApproved = await db.tapePlantDriveParameter.findFirst({
+      where: isAll ? { date, status: "APPROVED" } : { date, shiftId, status: "APPROVED" },
+      select: { approvedBy: true },
+    });
+    if (existingApproved) {
+      return approvedSheetLockedResponse("Tape Plant Drive Parameters", existingApproved.approvedBy);
+    }
 
     // Load active shifts to satisfy foreign key constraint when shiftId is ALL
     const activeShifts = await db.shift.findMany({
@@ -162,6 +172,7 @@ export async function POST(request: NextRequest) {
           eloPercent: r.eloPercent !== "" && r.eloPercent !== null && r.eloPercent !== undefined ? Number(r.eloPercent) : null,
           spacerWidth: r.spacerWidth !== "" && r.spacerWidth !== null && r.spacerWidth !== undefined ? Number(r.spacerWidth) : null,
           numberOfTape: r.numberOfTape !== "" && r.numberOfTape !== null && r.numberOfTape !== undefined ? parseInt(String(r.numberOfTape), 10) : null,
+          ...(nextStatus ? { status: nextStatus } : {}),
         };
 
         const existingList = existingByTime.get(normTime);
@@ -215,6 +226,13 @@ export async function POST(request: NextRequest) {
           }
         }
       }
+
+      if (nextStatus) {
+        await tx.tapePlantDriveParameter.updateMany({
+          where: isAll ? { date } : { date, shiftId },
+          data: { status: nextStatus },
+        });
+      }
     });
 
     const updated = await db.tapePlantDriveParameter.findMany({
@@ -226,7 +244,7 @@ export async function POST(request: NextRequest) {
     emitProductionSync({
       module: "tape-plant",
       sheet: "drive-parameter",
-      action: "SAVE",
+      action: nextStatus === "SUBMITTED" ? "SUBMIT" : "SAVE",
       date,
       shift: shiftId,
       clientId,

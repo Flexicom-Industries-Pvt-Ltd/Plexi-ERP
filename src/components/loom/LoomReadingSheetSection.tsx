@@ -129,15 +129,27 @@ interface ReadingSheetData {
 
 export function LoomReadingSheetSection() {
   const { canWrite, canDelete } = useModulePermissions("LOOM");
-  const isReadOnly = !canWrite;
   const [selectedDate, setSelectedDate] = useState<string>(() => new Date().toISOString().slice(0, 10));
   const [selectedShift, setSelectedShift] = useState<string>("DAY");
+  const [sheetStatus, setSheetStatus] = useState<string>("DRAFT");
+  const isReadOnly = !canWrite || sheetStatus === "APPROVED";
 
   useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const urlDate = params.get("date");
+    const urlShift = params.get("shift");
     const savedDate = localStorage.getItem("loom_reading_selected_date");
     const savedShift = localStorage.getItem("loom_reading_selected_shift");
-    if (savedDate) setSelectedDate(savedDate);
-    if (savedShift) setSelectedShift(savedShift);
+    if (urlDate && /^\d{4}-\d{2}-\d{2}$/.test(urlDate)) {
+      setSelectedDate(urlDate);
+    } else if (savedDate) {
+      setSelectedDate(savedDate);
+    }
+    if (urlShift) {
+      setSelectedShift(urlShift);
+    } else if (savedShift) {
+      setSelectedShift(savedShift);
+    }
   }, []);
   const [loading, setLoading] = useState<boolean>(true);
   const [saving, setSaving] = useState<boolean>(false);
@@ -161,7 +173,6 @@ export function LoomReadingSheetSection() {
   const [approvedBy, setApprovedBy] = useState<string>("");
   const [totalWastageKg, setTotalWastageKg] = useState<string>("0");
   const [sheetRemarks, setSheetRemarks] = useState<string>("");
-  const [sheetStatus, setSheetStatus] = useState<string>("DRAFT");
 
   // Filters & Search - Default to active looms as requested
   const [searchTerm, setSearchTerm] = useState<string>("");
