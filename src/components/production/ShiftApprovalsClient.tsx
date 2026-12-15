@@ -52,6 +52,7 @@ export function ShiftApprovalsClient({ initialData }: ShiftApprovalsClientProps)
   const [statusFilter, setStatusFilter] =
     useState<ApprovalSheetStatusFilter>("SUBMITTED");
   const [sectionFilter, setSectionFilter] = useState<string>("ALL");
+  const [sheetTypeFilter, setSheetTypeFilter] = useState<string>("ALL");
   const [dateFilter, setDateFilter] = useState<string>("");
   const [search, setSearch] = useState<string>("");
   const [loading, setLoading] = useState(false);
@@ -63,16 +64,23 @@ export function ShiftApprovalsClient({ initialData }: ShiftApprovalsClientProps)
   const [remarks, setRemarks] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
+  const availableSheetTypes = useMemo(() => {
+    if (sectionFilter === "ALL") return data.sheetTypes;
+    return data.sheetTypes.filter((s) => s.sectionModule === sectionFilter);
+  }, [data.sheetTypes, sectionFilter]);
+
   const fetchQueue = useCallback(
     async (
       nextStatus: ApprovalSheetStatusFilter,
       nextSection: string,
+      nextSheetType: string,
       nextDate: string
     ) => {
       setLoading(true);
       try {
         const params = new URLSearchParams({ status: nextStatus });
         if (nextSection !== "ALL") params.set("section", nextSection);
+        if (nextSheetType !== "ALL") params.set("sheetType", nextSheetType);
         if (nextDate) params.set("date", nextDate);
 
         const res = await fetch(`/api/production/approvals?${params.toString()}`, {
@@ -148,7 +156,7 @@ export function ShiftApprovalsClient({ initialData }: ShiftApprovalsClientProps)
       );
       setReviewTarget(null);
       setRemarks("");
-      await fetchQueue(statusFilter, sectionFilter, dateFilter);
+      await fetchQueue(statusFilter, sectionFilter, sheetTypeFilter, dateFilter);
     } catch (err: any) {
       toast.error(err?.message || "Failed to update sheet status");
     } finally {
@@ -170,27 +178,37 @@ export function ShiftApprovalsClient({ initialData }: ShiftApprovalsClientProps)
           </div>
           <div>
             <h1 className="text-base sm:text-lg font-bold tracking-tight text-slate-900">
-              Unified Shift Approval Queue
+              Pending Shift Approval Queue
             </h1>
             <p className="text-xs text-slate-500">
-              Review, approve, or return submitted shift reports across your
-              permitted production sections ({data.accessibleSections.length}{" "}
-              visible, {writableSectionCount} approvable)
+              Review, approve, or return submitted shift sheets across all{" "}
+              {data.sheetTypes.length} production sheets ({data.accessibleSections.length}{" "}
+              lines visible, {writableSectionCount} approvable)
             </p>
           </div>
         </div>
 
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          disabled={loading}
-          onClick={() => void fetchQueue(statusFilter, sectionFilter, dateFilter)}
-          className="h-8 gap-1.5 text-xs cursor-pointer"
-        >
-          <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
-          Refresh Queue
-        </Button>
+        <div className="flex items-center gap-2">
+          <Link
+            href="/dashboard/production/approvals/approved"
+            className="inline-flex items-center gap-1.5 h-8 px-3 rounded-md border border-emerald-200 bg-emerald-50/70 text-emerald-700 hover:bg-emerald-100/70 text-xs font-medium transition-colors"
+          >
+            <CheckCircle2 className="h-3.5 w-3.5" />
+            Approved Register ({data.counts.approved})
+          </Link>
+
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={loading}
+            onClick={() => void fetchQueue(statusFilter, sectionFilter, sheetTypeFilter, dateFilter)}
+            className="h-8 gap-1.5 text-xs cursor-pointer"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+            Refresh
+          </Button>
+        </div>
       </div>
 
       {/* KPI Strip */}
@@ -199,7 +217,7 @@ export function ShiftApprovalsClient({ initialData }: ShiftApprovalsClientProps)
           type="button"
           onClick={() => {
             setStatusFilter("SUBMITTED");
-            void fetchQueue("SUBMITTED", sectionFilter, dateFilter);
+            void fetchQueue("SUBMITTED", sectionFilter, sheetTypeFilter, dateFilter);
           }}
           className={`text-left p-3.5 rounded-xl border transition-all cursor-pointer ${
             statusFilter === "SUBMITTED"
@@ -219,29 +237,8 @@ export function ShiftApprovalsClient({ initialData }: ShiftApprovalsClientProps)
         <button
           type="button"
           onClick={() => {
-            setStatusFilter("APPROVED");
-            void fetchQueue("APPROVED", sectionFilter, dateFilter);
-          }}
-          className={`text-left p-3.5 rounded-xl border transition-all cursor-pointer ${
-            statusFilter === "APPROVED"
-              ? "border-emerald-400 bg-emerald-50/60 shadow-xs"
-              : "border-slate-200 bg-white hover:border-slate-300"
-          }`}
-        >
-          <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-            Approved Sheets
-          </div>
-          <div className="mt-1 text-2xl font-bold text-emerald-700 tabular-nums">
-            {data.counts.approved}
-          </div>
-          <p className="text-[11px] text-slate-500">Signed off across lines</p>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
             setStatusFilter("DRAFT");
-            void fetchQueue("DRAFT", sectionFilter, dateFilter);
+            void fetchQueue("DRAFT", sectionFilter, sheetTypeFilter, dateFilter);
           }}
           className={`text-left p-3.5 rounded-xl border transition-all cursor-pointer ${
             statusFilter === "DRAFT"
@@ -262,7 +259,7 @@ export function ShiftApprovalsClient({ initialData }: ShiftApprovalsClientProps)
           type="button"
           onClick={() => {
             setStatusFilter("ALL");
-            void fetchQueue("ALL", sectionFilter, dateFilter);
+            void fetchQueue("ALL", sectionFilter, sheetTypeFilter, dateFilter);
           }}
           className={`text-left p-3.5 rounded-xl border transition-all cursor-pointer ${
             statusFilter === "ALL"
@@ -271,13 +268,27 @@ export function ShiftApprovalsClient({ initialData }: ShiftApprovalsClientProps)
           }`}
         >
           <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-            Total Active Sheets
+            Total Tracked
           </div>
           <div className="mt-1 text-2xl font-bold text-slate-900 tabular-nums">
             {data.counts.submitted + data.counts.approved + data.counts.draft}
           </div>
           <p className="text-[11px] text-slate-500">All statuses combined</p>
         </button>
+
+        <Link
+          href="/dashboard/production/approvals/approved"
+          className="text-left p-3.5 rounded-xl border border-emerald-200 bg-emerald-50/40 hover:bg-emerald-50/80 hover:border-emerald-300 transition-all block"
+        >
+          <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-emerald-700">
+            <span>Approved Register</span>
+            <ExternalLink className="h-3 w-3" />
+          </div>
+          <div className="mt-1 text-2xl font-bold text-emerald-700 tabular-nums">
+            {data.counts.approved}
+          </div>
+          <p className="text-[11px] text-emerald-700/80">Open signed-off audit log</p>
+        </Link>
       </div>
 
       {/* Filters */}
@@ -294,7 +305,8 @@ export function ShiftApprovalsClient({ initialData }: ShiftApprovalsClientProps)
             onChange={(e) => {
               const next = e.target.value;
               setSectionFilter(next);
-              void fetchQueue(statusFilter, next, dateFilter);
+              setSheetTypeFilter("ALL");
+              void fetchQueue(statusFilter, next, "ALL", dateFilter);
             }}
             className="h-9 px-2.5 text-xs bg-white border border-slate-200 rounded-lg text-slate-700 focus:outline-none focus:border-slate-900"
           >
@@ -306,6 +318,24 @@ export function ShiftApprovalsClient({ initialData }: ShiftApprovalsClientProps)
             ))}
           </select>
 
+          <select
+            aria-label="Filter by sheet type"
+            value={sheetTypeFilter}
+            onChange={(e) => {
+              const next = e.target.value;
+              setSheetTypeFilter(next);
+              void fetchQueue(statusFilter, sectionFilter, next, dateFilter);
+            }}
+            className="h-9 px-2.5 text-xs bg-white border border-slate-200 rounded-lg text-slate-700 focus:outline-none focus:border-slate-900"
+          >
+            <option value="ALL">All Sheet Types</option>
+            {availableSheetTypes.map((st) => (
+              <option key={st.sheetType} value={st.sheetType}>
+                {sectionFilter === "ALL" ? `${st.sectionLabel} — ${st.sheetLabel}` : st.sheetLabel}
+              </option>
+            ))}
+          </select>
+
           <input
             type="date"
             aria-label="Filter by date"
@@ -313,7 +343,7 @@ export function ShiftApprovalsClient({ initialData }: ShiftApprovalsClientProps)
             onChange={(e) => {
               const next = e.target.value;
               setDateFilter(next);
-              void fetchQueue(statusFilter, sectionFilter, next);
+              void fetchQueue(statusFilter, sectionFilter, sheetTypeFilter, next);
             }}
             className="h-9 px-2.5 text-xs bg-white border border-slate-200 rounded-lg text-slate-700 focus:outline-none focus:border-slate-900"
           />
@@ -325,7 +355,7 @@ export function ShiftApprovalsClient({ initialData }: ShiftApprovalsClientProps)
               size="sm"
               onClick={() => {
                 setDateFilter("");
-                void fetchQueue(statusFilter, sectionFilter, "");
+                void fetchQueue(statusFilter, sectionFilter, sheetTypeFilter, "");
               }}
               className="h-9 px-2 text-xs text-slate-500"
             >

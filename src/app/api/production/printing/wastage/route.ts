@@ -5,6 +5,7 @@ import { calculatePrintingWastage } from "@/lib/printing/printing-types";
 import { logEvent } from "@/lib/logging";
 import { emitProductionSync } from "@/lib/realtime/production-bus";
 import { Module } from "@/generated/prisma";
+import { approvedSheetLockedResponse, isSheetApproved } from "@/lib/production/approval-lock";
 
 export const dynamic = "force-dynamic";
 
@@ -124,6 +125,14 @@ export async function POST(request: NextRequest) {
         { error: "Date and Shift are required" },
         { status: 400 }
       );
+    }
+
+    const existingReport = await db.printingWastageReport.findUnique({
+      where: { date_shiftName: { date, shiftName } },
+      select: { status: true, approvedBy: true },
+    });
+    if (existingReport && isSheetApproved(existingReport.status)) {
+      return approvedSheetLockedResponse("Printing Wastage Report", existingReport.approvedBy);
     }
 
     let prodKg = Number(totalProductionKg) || 0;

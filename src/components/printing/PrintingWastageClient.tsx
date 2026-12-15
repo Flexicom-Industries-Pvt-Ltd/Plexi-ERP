@@ -36,12 +36,20 @@ const SHIFTS = ["Day Shift", "Night Shift", "General Shift"];
 
 export function PrintingWastageClient() {
   const { canWrite } = useModulePermissions(["PRINTING", "PRODUCTION"]);
-  const isReadOnly = !canWrite;
   const [date, setDate] = useState<string>(() => new Date().toISOString().slice(0, 10));
   const [shiftName, setShiftName] = useState<string>("Day Shift");
   const [operatorName, setOperatorName] = useState<string>("");
   const [supervisorName, setSupervisorName] = useState<string>("");
   const [status, setStatus] = useState<"DRAFT" | "SUBMITTED" | "APPROVED">("DRAFT");
+  const isReadOnly = !canWrite || status === "APPROVED";
+
+  useEffect(() => {
+    const sp = new URLSearchParams(window.location.search);
+    const d = sp.get("date");
+    const s = sp.get("shift");
+    if (d && /^\d{4}-\d{2}-\d{2}$/.test(d)) setDate(d);
+    if (s) setShiftName(s);
+  }, []);
   const [remarks, setRemarks] = useState<string>("");
 
   // Base production numbers (auto-pulled from Daily Production)

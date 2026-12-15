@@ -24,6 +24,7 @@ const SEGMENT_LABELS: Record<string, string> = {
   inventory: "Inventory",
   production: "Production",
   approvals: "Shift Approvals",
+  approved: "Approved Register",
   quality: "Quality Control",
   dispatch: "Dispatch",
   settings: "Settings",

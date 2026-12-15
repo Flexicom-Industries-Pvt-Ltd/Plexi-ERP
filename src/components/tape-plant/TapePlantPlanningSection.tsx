@@ -140,7 +140,8 @@ interface TapePlantPlanningSectionProps {
 
 export function TapePlantPlanningSection({ date, shiftId, shiftName, shifts }: TapePlantPlanningSectionProps) {
   const { canWrite, canDelete } = useModulePermissions(["TAPE_PLANT", "PRODUCTION"]);
-  const isReadOnly = !canWrite;
+  const [status, setStatus] = useState("SAVED");
+  const isReadOnly = !canWrite || status === "APPROVED";
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [autoSaving, setAutoSaving] = useState(false);
@@ -148,7 +149,6 @@ export function TapePlantPlanningSection({ date, shiftId, shiftName, shifts }: T
   const isInitialLoadedRef = useRef(false);
   const lastSavedPayloadRef = useRef("");
   const lastUserEditTimeRef = useRef<number>(0);
-  const [status, setStatus] = useState("SAVED");
   const [showPrintModal, setShowPrintModal] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
 
@@ -247,7 +247,9 @@ export function TapePlantPlanningSection({ date, shiftId, shiftName, shifts }: T
           carriedOverFromShift: p.carriedOverFromShift || undefined,
         }));
         setRecipePlans(loaded);
-        const currentStatus = data.plans[0]?.status === "SUBMITTED" ? "SUBMITTED" : "SAVED";
+        const rawStatus = data.plans[0]?.status;
+        const currentStatus =
+          rawStatus === "APPROVED" ? "APPROVED" : rawStatus === "SUBMITTED" ? "SUBMITTED" : "SAVED";
         setStatus(currentStatus);
         lastSavedPayloadRef.current = JSON.stringify({
           date,
@@ -312,7 +314,9 @@ export function TapePlantPlanningSection({ date, shiftId, shiftName, shifts }: T
           carriedOverFromShift: data.carriedOverFromShift || undefined,
         };
         setRecipePlans([single]);
-        const currentStatus = data.status === "SUBMITTED" ? "SUBMITTED" : "SAVED";
+        const rawStatus = data.status;
+        const currentStatus =
+          rawStatus === "APPROVED" ? "APPROVED" : rawStatus === "SUBMITTED" ? "SUBMITTED" : "SAVED";
         setStatus(currentStatus);
       } else {
         const defaultShift = availableShifts[0];
@@ -973,12 +977,14 @@ export function TapePlantPlanningSection({ date, shiftId, shiftName, shifts }: T
               <h2 className="text-base font-bold text-slate-900 tracking-tight">Tape Plant Planning</h2>
               <span
                 className={`text-[11px] font-bold uppercase px-2.5 py-0.5 rounded-full border ${
-                  status === "SUBMITTED"
-                    ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                  status === "APPROVED"
+                    ? "bg-emerald-50 text-emerald-700 border-emerald-300"
+                    : status === "SUBMITTED"
+                    ? "bg-sky-50 text-sky-700 border-sky-200"
                     : "bg-blue-50 text-blue-700 border-blue-200"
                 }`}
               >
-                {status === "SUBMITTED" ? "SUBMITTED" : "SAVED"}
+                {status === "APPROVED" ? "APPROVED • LOCKED" : status === "SUBMITTED" ? "SUBMITTED" : "SAVED"}
               </span>
             </div>
             <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 mt-1">
@@ -1048,8 +1054,10 @@ export function TapePlantPlanningSection({ date, shiftId, shiftName, shifts }: T
             <div className="flex flex-wrap items-center gap-1.5 text-xs">
               <span
                 className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full border ${
-                  status === "SUBMITTED"
-                    ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                  status === "APPROVED"
+                    ? "bg-emerald-50 text-emerald-700 border-emerald-300"
+                    : status === "SUBMITTED"
+                    ? "bg-sky-50 text-sky-700 border-sky-200"
                     : "bg-blue-50 text-blue-700 border-blue-200"
                 }`}
               >

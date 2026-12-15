@@ -43,12 +43,20 @@ const WastagePrintModal = dynamic(
 
 export function LaminationWastageClient() {
   const { canWrite } = useModulePermissions(["LAMINATION", "PRODUCTION"]);
-  const isReadOnly = !canWrite;
   const [date, setDate] = useState<string>(format(new Date(), "yyyy-MM-dd"));
   const [shiftName, setShiftName] = useState<string>("Day Shift");
   const [operatorName, setOperatorName] = useState<string>("");
   const [contractorName, setContractorName] = useState<string>("");
   const [status, setStatus] = useState<"DRAFT" | "SUBMITTED" | "APPROVED">("DRAFT");
+  const isReadOnly = !canWrite || status === "APPROVED";
+
+  useEffect(() => {
+    const sp = new URLSearchParams(window.location.search);
+    const d = sp.get("date");
+    const s = sp.get("shift");
+    if (d && /^\d{4}-\d{2}-\d{2}$/.test(d)) setDate(d);
+    if (s) setShiftName(s);
+  }, []);
   const [remarks, setRemarks] = useState<string>("");
 
   // Base Quantities (auto-pulled from respective shift reports)

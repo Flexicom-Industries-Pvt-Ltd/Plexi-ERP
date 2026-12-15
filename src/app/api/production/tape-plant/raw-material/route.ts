@@ -4,6 +4,7 @@ import { requireTapePlantApiPermission } from "@/lib/tape-plant/permissions";
 import { emitProductionSync } from "@/lib/realtime/production-bus";
 import { invalidateSyncCache } from "@/lib/realtime/db-sync";
 import { triggerOpportunisticPhotoPrune } from "@/lib/production/photo-retention";
+import { approvedSheetLockedResponse } from "@/lib/production/approval-lock";
 
 export const dynamic = "force-dynamic";
 
@@ -69,13 +70,22 @@ export async function POST(request: NextRequest) {
 
   try {
     const body = await request.json();
-    const { date, shiftId, records, operatorName, operatorId, deletedMaterials, clientId } = body;
+    const { date, shiftId, records, operatorName, operatorId, deletedMaterials, clientId, status } = body;
 
     if (!date || !shiftId || !Array.isArray(records)) {
       return NextResponse.json({ error: "Date, Shift, and Records array are required" }, { status: 400 });
     }
 
     const isAll = shiftId.toUpperCase() === "ALL";
+    const nextStatus = status === "SUBMITTED" ? "SUBMITTED" : status === "DRAFT" ? "DRAFT" : undefined;
+
+    const existingApproved = await db.tapePlantRawMaterial.findFirst({
+      where: isAll ? { date, status: "APPROVED" } : { date, shiftId, status: "APPROVED" },
+      select: { approvedBy: true },
+    });
+    if (existingApproved) {
+      return approvedSheetLockedResponse("Tape Plant Raw Material", existingApproved.approvedBy);
+    }
 
     // Resolve active shift to satisfy foreign key constraint when shiftId is ALL
     const defaultShift = await db.shift.findFirst({
@@ -153,6 +163,7 @@ export async function POST(request: NextRequest) {
           settingPercent: r.settingPercent !== "" && r.settingPercent !== null && r.settingPercent !== undefined ? Number(r.settingPercent) : null,
           actualPercent: r.actualPercent !== "" && r.actualPercent !== null && r.actualPercent !== undefined ? Number(r.actualPercent) : null,
           wastage: r.wastage !== "" && r.wastage !== null && r.wastage !== undefined ? Number(r.wastage) : null,
+          ...(nextStatus ? { status: nextStatus } : {}),
         };
 
         const existingList = existingByMaterial.get(matKey);
@@ -177,6 +188,13 @@ export async function POST(request: NextRequest) {
           existingByMaterial.set(matKey, [created]);
         }
       }
+
+      if (nextStatus) {
+        await tx.tapePlantRawMaterial.updateMany({
+          where: isAll ? { date } : { date, shiftId },
+          data: { status: nextStatus },
+        });
+      }
     });
 
     const updated = await db.tapePlantRawMaterial.findMany({
@@ -188,7 +206,7 @@ export async function POST(request: NextRequest) {
     emitProductionSync({
       module: "tape-plant",
       sheet: "raw-material",
-      action: "SAVE",
+      action: nextStatus === "SUBMITTED" ? "SUBMIT" : "SAVE",
       date,
       shift: shiftId,
       clientId,
