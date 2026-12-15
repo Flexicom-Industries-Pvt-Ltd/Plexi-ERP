@@ -4,6 +4,7 @@ import { requireLoomApiPermission } from "@/lib/loom/permissions";
 import { logAudit } from "@/lib/audit-logger";
 import { emitProductionSync } from "@/lib/realtime/production-bus";
 import { triggerOpportunisticPhotoPrune } from "@/lib/production/photo-retention";
+import { approvedSheetLockedResponse, isSheetApproved } from "@/lib/production/approval-lock";
 import { getNormalizedShiftCandidates } from "@/lib/loom/reading-sheet-google-docs-sync";
 import {
   LoomRollCuttingEntryItem,
@@ -499,6 +500,10 @@ export async function POST(request: NextRequest) {
       });
 
       const targetShiftName = existingReport?.shiftName || shiftName;
+
+      if (existingReport && isSheetApproved(existingReport.status)) {
+        return approvedSheetLockedResponse("Loom Roll Cutting Report", existingReport.approvedBy);
+      }
 
       // Upsert report header
       const savedReport = await db.loomRollCuttingReport.upsert({

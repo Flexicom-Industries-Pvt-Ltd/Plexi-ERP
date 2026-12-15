@@ -7,6 +7,7 @@ import { logAudit } from "@/lib/audit-logger";
 import { withResourceLock } from "@/lib/concurrency-lock";
 import { emitProductionSync } from "@/lib/realtime/production-bus";
 import { triggerOpportunisticPhotoPrune } from "@/lib/production/photo-retention";
+import { approvedSheetLockedResponse, isSheetApproved } from "@/lib/production/approval-lock";
 import { getNormalizedShiftCandidates } from "@/lib/loom/reading-sheet-google-docs-sync";
 import {
   SyncableReadingEntry,
@@ -528,6 +529,15 @@ export async function POST(request: NextRequest) {
 
         const targetShiftName = existingSheet?.shiftName || shiftName;
         resolvedShiftNameForSync = targetShiftName;
+
+        if (existingSheet && isSheetApproved(existingSheet.status)) {
+          throw Object.assign(
+            new Error(
+              `Loom 2-Hr Reading Sheet is already APPROVED${existingSheet.approvedBy ? ` by ${existingSheet.approvedBy}` : ""} and locked from edits. Return it to Draft in Shift Approvals before editing.`
+            ),
+            { statusCode: 409 }
+          );
+        }
 
         const isNight = candidateShiftNames.some(
           (n) => n.toUpperCase().includes("NIGHT") || n.toUpperCase().includes("SHIFT B")
@@ -1157,7 +1167,10 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ error: `Unknown action: ${action}` }, { status: 400 });
   } catch (error: any) {
-    console.error("POST /api/production/loom/reading-sheet error:", error);
-    return NextResponse.json({ error: error.message || "Failed to process reading sheet action" }, { status: 500 });
+    const status = typeof error?.statusCode === "number" ? error.statusCode : 500;
+    if (status >= 500) {
+      console.error("POST /api/production/loom/reading-sheet error:", error);
+    }
+    return NextResponse.json({ error: error.message || "Failed to process reading sheet action" }, { status });
   }
 }

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { approvedSheetLockedResponse } from "@/lib/production/approval-lock";
 import { db } from "@/lib/db";
 import { requireTapePlantApiPermission } from "@/lib/tape-plant/permissions";
 import { emitProductionSync } from "@/lib/realtime/production-bus";
@@ -269,6 +270,14 @@ export async function POST(request: NextRequest) {
 
     if (!date || !shiftId) {
       return NextResponse.json({ error: "Date and Shift are required" }, { status: 400 });
+    }
+
+    const existingApproved = await db.tapePlantPostProduction.findFirst({
+      where: shiftId.toUpperCase() === "ALL" ? { date, status: "APPROVED" } : { date, shiftId, status: "APPROVED" },
+      select: { approvedBy: true },
+    });
+    if (existingApproved) {
+      return approvedSheetLockedResponse("Tape Plant Post-Production", existingApproved.approvedBy);
     }
 
     if (shiftId.toUpperCase() === "ALL" && Array.isArray(entries) && entries.length > 0) {

@@ -1703,8 +1703,10 @@ model TapePlantPlan {
   remarks         String?
   materials       Json     @default("[]") // Array of { material, quantity, percentage }
   isDayNight      Boolean  @default(false) // Whether this plan entry spans across Day + Night (2 shifts)
-  status          String   @default("DRAFT") // DRAFT | SUBMITTED
-  createdAt       DateTime @default(now())
+  status          String    @default("DRAFT") // DRAFT | SUBMITTED | APPROVED
+  approvedBy      String?
+  approvedAt      DateTime?
+  createdAt       DateTime  @default(now())
   updatedAt       DateTime @updatedAt
 
   shift Shift @relation(fields: [shiftId], references: [id])
@@ -1748,12 +1750,18 @@ model TapePlantTemperatureReading {
   h2             Float?
   housingWater   Float?
   hotAirTemp     Float?
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  status         String    @default("DRAFT") // DRAFT | SUBMITTED | APPROVED
+  remarks        String?
+  approvedBy     String?
+  approvedAt     DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
 
   shift Shift @relation(fields: [shiftId], references: [id])
 
   @@index([date, shiftId])
+  @@index([status])
+  @@index([status, date])
   @@index([createdAt])
 }
 
@@ -1799,12 +1807,18 @@ model TapePlantDriveParameter {
   eloPercent      Float?
   spacerWidth     Float?
   numberOfTape    Int?
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  status          String    @default("DRAFT") // DRAFT | SUBMITTED | APPROVED
+  remarks         String?
+  approvedBy      String?
+  approvedAt      DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
 
   shift Shift @relation(fields: [shiftId], references: [id])
 
   @@index([date, shiftId])
+  @@index([status])
+  @@index([status, date])
   @@index([createdAt])
 }
 
@@ -1825,12 +1839,18 @@ model TapePlantRawMaterial {
   settingPercent Float?
   actualPercent  Float?
   wastage        Float?
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  status         String    @default("DRAFT") // DRAFT | SUBMITTED | APPROVED
+  remarks        String?
+  approvedBy     String?
+  approvedAt     DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
 
   shift Shift @relation(fields: [shiftId], references: [id])
 
   @@index([date, shiftId])
+  @@index([status])
+  @@index([status, date])
   @@index([createdAt])
 }
 
@@ -1848,16 +1868,20 @@ model TapePlantPostProduction {
   wastePercent       Float?
   netProductionKg    Float    @default(0)
   entries            Json     @default("[]") // Array of per-recipe outputs: { id, planId, recipeQuality, plannedProductionKg, productionDoneKg, gapKg, wasteKg, wastePercent, netProductionKg, remarks }
-  qualityChecks      Json     @default("[]") // Array of { time, colour, denier, width, strength, eloPercent, spacerWidth, remarks }
-  status             String   @default("DRAFT") // DRAFT | SUBMITTED
-  createdAt          DateTime @default(now())
-  updatedAt          DateTime @updatedAt
+  qualityChecks      Json      @default("[]") // Array of { time, colour, denier, width, strength, eloPercent, spacerWidth, remarks }
+  status             String    @default("DRAFT") // DRAFT | SUBMITTED | APPROVED
+  remarks            String?
+  approvedBy         String?
+  approvedAt         DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
 
   shift Shift @relation(fields: [shiftId], references: [id])
 
   @@unique([date, shiftId])
   @@index([date])
   @@index([shiftId])
+  @@index([status])
 }
 
 model TapePlantBobbinIssue {
@@ -2030,6 +2054,7 @@ model LoomReadingSheet {
   preparedBy                String?
   checkedBy                 String?
   approvedBy                String?
+  approvedAt                DateTime?
   totalLoomProductionMeters Float              @default(0)
   totalLoomProductionKg     Float              @default(0)
   totalWastageKg            Float              @default(0)
@@ -2098,6 +2123,7 @@ model LoomRollCuttingReport {
   preparedBy            String?                // User email / name
   checkedBy             String?
   approvedBy            String?
+  approvedAt            DateTime?
   totalRollsCount       Int                    @default(0)
   totalMeters           Float                  @default(0)
   totalGrossWtKg        Float                  @default(0)
@@ -2196,6 +2222,8 @@ model LaminationProductionReport {
   helperCount         Int                         @default(0) // No. of Helper
   supervisorName      String?
   status              String                      @default("DRAFT") // "DRAFT" | "SUBMITTED" | "APPROVED"
+  approvedBy          String?
+  approvedAt          DateTime?
   remarks             String?
   totalRollMtrs       Float                       @default(0)
   totalNetWtBefore    Float                       @default(0)
@@ -2268,6 +2296,8 @@ model LaminationRawMaterialReport {
   machineTotalKg Float                              @default(0)
   diffTotalKg    Float                              @default(0)
   status         String                             @default("DRAFT") // "DRAFT" | "SUBMITTED" | "APPROVED"
+  approvedBy     String?
+  approvedAt     DateTime?
   remarks        String?
   entries        LaminationRawMaterialReportEntry[]
   createdAt      DateTime                           @default(now())
@@ -2317,6 +2347,8 @@ model LaminationWastageReport {
   totalWastageKg    Float    @default(0) // lumpsWastageKg + fabricWastageKg
   totalWastagePct   Float    @default(0) // (totalWastageKg / totalBaseKg) * 100
   status            String   @default("DRAFT") // "DRAFT" | "SUBMITTED" | "APPROVED"
+  approvedBy        String?
+  approvedAt        DateTime?
   remarks           String?
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
@@ -2338,6 +2370,8 @@ model PrintingDailyReport {
   operatorId          String?
   supervisorName      String?
   status              String                     @default("DRAFT") // "DRAFT" | "SUBMITTED" | "APPROVED"
+  approvedBy          String?
+  approvedAt          DateTime?
   remarks             String?
   totalRolls          Int                        @default(0)
   totalProductionMtrs Float                      @default(0)
@@ -2436,6 +2470,8 @@ model PrintingRawMaterialReport {
   totalConsumedKg    Float                              @default(0) // Total in Kg
   overallMileage     Float                              @default(0) // totalPrintMtrs / totalConsumedKg
   status             String                             @default("DRAFT") // "DRAFT" | "SUBMITTED" | "APPROVED"
+  approvedBy         String?
+  approvedAt         DateTime?
   remarks            String?
   entries            PrintingRawMaterialReportEntry[]
   createdAt          DateTime                           @default(now())
@@ -2484,6 +2520,8 @@ model PrintingWastageReport {
   totalWastageKg           Float    @default(0) // laminationFabricWasteKg + printFabricWasteKg
   totalWastagePct          Float    @default(0) // (totalWastageKg / totalProductionKg) * 100
   status                   String   @default("DRAFT") // "DRAFT" | "SUBMITTED" | "APPROVED"
+  approvedBy               String?
+  approvedAt               DateTime?
   remarks                  String?
   createdAt                DateTime @default(now())
   updatedAt                DateTime @updatedAt
@@ -2505,6 +2543,8 @@ model ConvertexDailyReport {
   operatorId          String?
   supervisorName      String?
   status              String                      @default("DRAFT") // "DRAFT" | "SUBMITTED" | "APPROVED"
+  approvedBy          String?
+  approvedAt          DateTime?
   remarks             String?
   totalRolls          Int                         @default(0)
   totalRollMtr        Float                       @default(0)
@@ -2585,6 +2625,8 @@ model ConvertexWastageReport {
   operatorId             String?
   supervisorName         String?
   status                 String                        @default("DRAFT") // "DRAFT" | "SUBMITTED" | "APPROVED"
+  approvedBy             String?
+  approvedAt             DateTime?
   remarks                String?
   totalProductionKg      Float                         @default(0) // Production in kg
   totalLoomWasteKg       Float                         @default(0)
@@ -2652,6 +2694,8 @@ model ValvomaticDailyReport {
   operatorId          String?
   supervisorName      String?
   status              String                       @default("DRAFT") // "DRAFT" | "SUBMITTED" | "APPROVED"
+  approvedBy          String?
+  approvedAt          DateTime?
   remarks             String?
   totalRolls          Int                          @default(0)
   totalRollMtr        Float                        @default(0)
@@ -2732,6 +2776,8 @@ model ValvomaticWastageReport {
   operatorId              String?
   supervisorName          String?
   status                  String                         @default("DRAFT") // "DRAFT" | "SUBMITTED" | "APPROVED"
+  approvedBy              String?
+  approvedAt              DateTime?
   remarks                 String?
   totalProductionKg       Float                          @default(0) // Production in kg
   totalLoomWasteKg        Float                          @default(0)
@@ -2999,8 +3045,10 @@ model RpWastageCollectionReport {
   sections       Json     @default("[]") // 8 departmental sections with shift values and custom rows
   marginBlocks   Json     @default("{}") // Bobbin Cleaning, Segregation, Old Bobbin Cutting, Note Box
   summaryTotalKg Float    @default(0)
-  grandTotalKg   Float    @default(0)
-  status         String   @default("DRAFT") // DRAFT | SUBMITTED | APPROVED
+  grandTotalKg   Float     @default(0)
+  status         String    @default("DRAFT") // DRAFT | SUBMITTED | APPROVED
+  approvedBy     String?
+  approvedAt     DateTime?
   remarks        String?
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
@@ -3027,8 +3075,10 @@ model RpProductionReport {
   totalLumpsMtd              Float    @default(0)
   totalDispatchOnDate        Float    @default(0)
   totalDispatchMtd           Float    @default(0)
-  totalClosingStock          Float    @default(0)
-  status                     String   @default("DRAFT") // DRAFT | SUBMITTED | APPROVED
+  totalClosingStock          Float     @default(0)
+  status                     String    @default("DRAFT") // DRAFT | SUBMITTED | APPROVED
+  approvedBy                 String?
+  approvedAt                 DateTime?
   remarks                    String?
   createdAt                  DateTime @default(now())
   updatedAt                  DateTime @updatedAt

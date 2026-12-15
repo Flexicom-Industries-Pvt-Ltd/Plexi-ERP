@@ -3,6 +3,7 @@ import { Module } from "@/generated/prisma";
 import { db } from "@/lib/db";
 import cache from "@/lib/cache";
 import { ProductionApprovalsService } from "../production-approvals.service";
+import { isSheetApproved } from "@/lib/production/approval-lock";
 import { emitProductionSync } from "@/lib/realtime/production-bus";
 import { logAudit } from "@/lib/audit-logger";
 import { logEvent } from "@/lib/logging";
@@ -13,10 +14,16 @@ vi.mock("@/lib/db", () => {
     count: vi.fn().mockResolvedValue(0),
     findUnique: vi.fn().mockResolvedValue(null),
     update: vi.fn().mockResolvedValue({}),
+    updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+    groupBy: vi.fn().mockResolvedValue([]),
   });
   return {
     db: {
+      productionShift: mkDelegate(),
       tapePlantPlan: mkDelegate(),
+      tapePlantTemperatureReading: mkDelegate(),
+      tapePlantDriveParameter: mkDelegate(),
+      tapePlantRawMaterial: mkDelegate(),
       tapePlantPostProduction: mkDelegate(),
       loomReadingSheet: mkDelegate(),
       loomRollCuttingReport: mkDelegate(),
@@ -153,6 +160,8 @@ describe("ProductionApprovalsService", () => {
       id: "loom-1",
       sheetType: "loom-reading",
       status: "APPROVED",
+      approvedBy: "Plant Head",
+      approvedAt: expect.any(String),
     });
     expect(db.loomReadingSheet.update).toHaveBeenCalledWith({
       where: { id: "loom-1" },
@@ -160,6 +169,7 @@ describe("ProductionApprovalsService", () => {
         status: "APPROVED",
         remarks: "Verified all readings",
         approvedBy: "Plant Head",
+        approvedAt: expect.any(Date),
       },
     });
     expect(invSpy).toHaveBeenCalledWith("dashboard:*");
@@ -167,5 +177,62 @@ describe("ProductionApprovalsService", () => {
     expect(emitProductionSync).toHaveBeenCalled();
     expect(logAudit).toHaveBeenCalled();
     expect(logEvent).toHaveBeenCalled();
+  });
+
+  it("exposes all 19 sheet types and approves grouped tape-plant-temperature slots atomically", async () => {
+    vi.mocked(db.tapePlantTemperatureReading.findMany).mockResolvedValue([
+      {
+        id: "t-1",
+        date: "2026-12-15",
+        shiftId: "shift-day",
+        shift: { name: "Day Shift" },
+        status: "SUBMITTED",
+        remarks: null,
+        operatorName: "Amit",
+        timeSlot: "08:00",
+        updatedAt: new Date("2026-12-15T08:00:00Z"),
+      } as any,
+    ]);
+
+    const queue = await ProductionApprovalsService.listQueue({
+      userId: "u-sa",
+      isSuperAdmin: true,
+      permissions: [],
+    });
+    expect(queue.sheetTypes).toHaveLength(19);
+    expect(isSheetApproved("APPROVED")).toBe(true);
+    expect(isSheetApproved("SUBMITTED")).toBe(false);
+
+    const res = await ProductionApprovalsService.reviewSheet(
+      {
+        userId: "u-sa",
+        userName: "QA Approver",
+        isSuperAdmin: true,
+        permissions: [],
+      },
+      {
+        sheetType: "tape-plant-temperature",
+        id: "2026-12-15__shift-day",
+        decision: "APPROVE",
+        remarks: "Temp OK",
+      }
+    );
+
+    expect(res).toEqual({
+      id: "2026-12-15__shift-day",
+      sheetType: "tape-plant-temperature",
+      status: "APPROVED",
+      approvedBy: "QA Approver",
+      approvedAt: expect.any(String),
+    });
+    expect(db.tapePlantTemperatureReading.updateMany).toHaveBeenCalledWith({
+      where: { date: "2026-12-15", shiftId: "shift-day" },
+      data: {
+        status: "APPROVED",
+        remarks: "Temp OK",
+        approvedBy: "QA Approver",
+        approvedAt: expect.any(Date),
+      },
+    });
   });
 });

@@ -74,7 +74,6 @@ function createEmptyRow(seq: number): PrintingReportItem {
 
 export function PrintingDailyReportClient() {
   const { canWrite, canDelete } = useModulePermissions(["PRINTING", "PRODUCTION"]);
-  const isReadOnly = !canWrite;
   const [date, setDate] = useState<string>(format(new Date(), "yyyy-MM-dd"));
   const [shiftName, setShiftName] = useState<string>("Day Shift");
   // Machine No is removed from UI as requested, defaults to "Machine-1" under the hood
@@ -83,6 +82,15 @@ export function PrintingDailyReportClient() {
   const [operatorName, setOperatorName] = useState<string>("");
   const [supervisorName, setSupervisorName] = useState<string>("");
   const [status, setStatus] = useState<"DRAFT" | "SUBMITTED" | "APPROVED">("DRAFT");
+  const isReadOnly = !canWrite || status === "APPROVED";
+
+  useEffect(() => {
+    const sp = new URLSearchParams(window.location.search);
+    const d = sp.get("date");
+    const s = sp.get("shift");
+    if (d && /^\d{4}-\d{2}-\d{2}$/.test(d)) setDate(d);
+    if (s) setShiftName(s);
+  }, []);
   const [remarks, setRemarks] = useState<string>("");
 
   // Start with clean blank rows as requested (no dummy prefill data)

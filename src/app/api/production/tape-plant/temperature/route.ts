@@ -5,6 +5,7 @@ import { emitProductionSync } from "@/lib/realtime/production-bus";
 import { invalidateSyncCache } from "@/lib/realtime/db-sync";
 import { resolveShiftIdForTime } from "@/lib/tape-plant/telemetry-time-slots";
 import { triggerOpportunisticPhotoPrune } from "@/lib/production/photo-retention";
+import { approvedSheetLockedResponse } from "@/lib/production/approval-lock";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -71,13 +72,22 @@ export async function POST(request: NextRequest) {
 
   try {
     const body = await request.json();
-    const { date, shiftId, readings, operatorName, operatorId, deletedTimes, clientId } = body;
+    const { date, shiftId, readings, operatorName, operatorId, deletedTimes, clientId, status } = body;
 
     if (!date || !shiftId || !Array.isArray(readings)) {
       return NextResponse.json({ error: "Date, Shift, and Readings array are required" }, { status: 400 });
     }
 
     const isAll = shiftId.toUpperCase() === "ALL";
+    const nextStatus = status === "SUBMITTED" ? "SUBMITTED" : status === "DRAFT" ? "DRAFT" : undefined;
+
+    const existingApproved = await db.tapePlantTemperatureReading.findFirst({
+      where: isAll ? { date, status: "APPROVED" } : { date, shiftId, status: "APPROVED" },
+      select: { approvedBy: true },
+    });
+    if (existingApproved) {
+      return approvedSheetLockedResponse("Tape Plant Process Temperature", existingApproved.approvedBy);
+    }
 
     // Load active shifts to satisfy foreign key constraint when shiftId is ALL
     const activeShifts = await db.shift.findMany({
@@ -176,6 +186,7 @@ export async function POST(request: NextRequest) {
             ? Number(r.h1)
             : null,
           hotAirTemp: r.hotAirTemp !== "" && r.hotAirTemp !== null && r.hotAirTemp !== undefined ? Number(r.hotAirTemp) : null,
+          ...(nextStatus ? { status: nextStatus } : {}),
         };
 
         if (existing) {
@@ -190,6 +201,13 @@ export async function POST(request: NextRequest) {
           existingMap.set(rowKey, created);
         }
       }
+
+      if (nextStatus) {
+        await tx.tapePlantTemperatureReading.updateMany({
+          where: isAll ? { date } : { date, shiftId },
+          data: { status: nextStatus },
+        });
+      }
     });
 
     const updated = await db.tapePlantTemperatureReading.findMany({
@@ -201,7 +219,7 @@ export async function POST(request: NextRequest) {
     emitProductionSync({
       module: "tape-plant",
       sheet: "temperature",
-      action: "SAVE",
+      action: nextStatus === "SUBMITTED" ? "SUBMIT" : "SAVE",
       date,
       shift: shiftId,
       clientId: clientId || null,

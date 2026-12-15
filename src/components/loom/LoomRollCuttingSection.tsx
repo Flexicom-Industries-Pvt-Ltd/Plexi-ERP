@@ -110,7 +110,8 @@ interface AvailableSupervisor {
 export function LoomRollCuttingSection() {
   const { canWrite, canDelete } = useModulePermissions("LOOM");
   const contractorPerm = useModulePermissions(["DATA_CENTRE", "PRODUCTION", "SETTINGS"]);
-  const isReadOnly = !canWrite;
+  const [reportStatus, setReportStatus] = useState("DRAFT");
+  const isReadOnly = !canWrite || reportStatus === "APPROVED";
   const isReadOnlyRef = useRef(isReadOnly);
   isReadOnlyRef.current = isReadOnly;
   const [loading, setLoading] = useState(true);
@@ -122,7 +123,14 @@ export function LoomRollCuttingSection() {
   const [selectedDate, setSelectedDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [selectedShift, setSelectedShift] = useState("Day Shift");
   const [supervisorName, setSupervisorName] = useState("");
-  const [reportStatus, setReportStatus] = useState("DRAFT");
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const urlDate = params.get("date");
+    const urlShift = params.get("shift");
+    if (urlDate && /^\d{4}-\d{2}-\d{2}$/.test(urlDate)) setSelectedDate(urlDate);
+    if (urlShift) setSelectedShift(urlShift);
+  }, []);
   const [reportRemarks, setReportRemarks] = useState("");
 
   const [entries, setEntries] = useState<LoomRollCuttingEntryItem[]>(() =>

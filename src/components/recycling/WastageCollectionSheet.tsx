@@ -46,7 +46,6 @@ const RpPrintPreviewModal = dynamic(
 
 export function WastageCollectionSheet() {
   const { canWrite, canDelete } = useModulePermissions(["RECYCLING_PLANT", "PRODUCTION"]);
-  const isReadOnly = !canWrite;
   const searchParams = useSearchParams();
   const initialDate = searchParams.get("date") || format(new Date(), "yyyy-MM-dd");
 
@@ -54,6 +53,7 @@ export function WastageCollectionSheet() {
   const [report, setReport] = useState<RpWastageCollectionData>(() =>
     createDefaultWastageReport(initialDate, ["Day Shift", "Night Shift"], 1)
   );
+  const isReadOnly = !canWrite || report.status === "APPROVED";
   const [prevMonthBaseline, setPrevMonthBaseline] =
     useState<RpWastageCollectionData | null>(null);
   const [migrationPending, setMigrationPending] = useState(false);

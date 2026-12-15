@@ -375,7 +375,9 @@ export function ProcessTemperatureSection({
   shiftName,
 }: ProcessTemperatureSectionProps) {
   const { canWrite, canDelete } = useModulePermissions(["TAPE_PLANT", "PRODUCTION"]);
-  const isReadOnly = !canWrite;
+  const [sheetStatus, setSheetStatus] = useState<"DRAFT" | "SUBMITTED" | "APPROVED">("DRAFT");
+  const [approvedBy, setApprovedBy] = useState<string | null>(null);
+  const isReadOnly = !canWrite || sheetStatus === "APPROVED";
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [autoSaving, setAutoSaving] = useState(false);
@@ -486,8 +488,18 @@ export function ProcessTemperatureSection({
         }
       );
       if (!res.ok) return;
-      const data: Partial<TemperatureReading & { operatorName?: string; operatorId?: string }>[] = await res.json();
+      const data: Partial<TemperatureReading & { operatorName?: string; operatorId?: string; status?: string; approvedBy?: string | null }>[] = await res.json();
       if (!data) return;
+
+      if (data.length > 0) {
+        const allApproved = data.every((r) => r.status === "APPROVED");
+        const anySubmitted = data.some((r) => r.status === "SUBMITTED");
+        setSheetStatus(allApproved ? "APPROVED" : anySubmitted ? "SUBMITTED" : "DRAFT");
+        setApprovedBy(data.find((r) => r.approvedBy)?.approvedBy || null);
+      } else {
+        setSheetStatus("DRAFT");
+        setApprovedBy(null);
+      }
 
       const opName = (data && data[0]?.operatorName) || "";
       const opId = (data && data[0]?.operatorId) || "";
@@ -652,7 +664,7 @@ export function ProcessTemperatureSection({
     return () => clearTimeout(timer);
   }, [readings, operatorName, operatorId, date, shiftId, realtime, isReadOnly]);
 
-  const handleSave = async () => {
+  const handleSave = async (targetStatus?: "SUBMITTED") => {
     if (isReadOnly) return;
     setSaving(true);
     try {
@@ -662,6 +674,7 @@ export function ProcessTemperatureSection({
         shiftId,
         operatorName,
         operatorId,
+        ...(targetStatus ? { status: targetStatus } : {}),
         readings: readings.map((r) => ({
           ...r,
           photoUrl: r.photoUrl || null,
@@ -681,12 +694,19 @@ export function ProcessTemperatureSection({
         throw new Error(err.error || "Failed to save readings");
       }
 
+      if (targetStatus === "SUBMITTED") {
+        setSheetStatus("SUBMITTED");
+      }
       lastSavedPayloadRef.current = serializeTemperaturePayload(date, shiftId, operatorName, operatorId, readings);
       hasUnsavedLocalEditsRef.current = false;
       deletedTimesRef.current.clear();
       setLastAutoSavedAt(new Date());
-      realtime.broadcastSync({ action: "SAVE", date, shift: shiftId });
-      toast.success("Process temperature readings saved");
+      realtime.broadcastSync({ action: targetStatus === "SUBMITTED" ? "SUBMIT" : "SAVE", date, shift: shiftId });
+      toast.success(
+        targetStatus === "SUBMITTED"
+          ? "Process temperature sheet submitted for approval"
+          : "Process temperature readings saved"
+      );
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to save readings");
     } finally {
@@ -1266,7 +1286,20 @@ export function ProcessTemperatureSection({
             <Thermometer className="h-4 w-4 sm:h-5 sm:w-5" />
           </div>
           <div>
-            <h2 className="text-sm sm:text-base font-bold text-slate-900">2. Process Temperature</h2>
+            <div className="flex items-center gap-2">
+              <h2 className="text-sm sm:text-base font-bold text-slate-900">2. Process Temperature</h2>
+              <span
+                className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full border ${
+                  sheetStatus === "APPROVED"
+                    ? "bg-emerald-50 text-emerald-700 border-emerald-300"
+                    : sheetStatus === "SUBMITTED"
+                    ? "bg-sky-50 text-sky-700 border-sky-200"
+                    : "bg-slate-100 text-slate-600 border-slate-200"
+                }`}
+              >
+                {sheetStatus === "APPROVED" ? `APPROVED${approvedBy ? ` • ${approvedBy}` : ""}` : sheetStatus}
+              </span>
+            </div>
             <p className="text-[11px] text-slate-500">Real-time zone temperatures & telemetry log</p>
           </div>
         </div>
@@ -1316,15 +1349,26 @@ export function ProcessTemperatureSection({
             </button>
 
             {!isReadOnly && (
-              <button
-                type="button"
-                disabled={saving}
-                onClick={handleSave}
-                className="inline-flex items-center gap-1.5 px-4 py-2 bg-primary hover:bg-primary/90 text-white text-xs font-semibold rounded-lg shadow-xs transition-all active:scale-95 disabled:opacity-50 h-8 cursor-pointer"
-              >
-                {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
-                Save Log
-              </button>
+              <>
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => handleSave()}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-primary hover:bg-primary/90 text-white text-xs font-semibold rounded-lg shadow-xs transition-all active:scale-95 disabled:opacity-50 h-8 cursor-pointer"
+                >
+                  {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+                  Save Log
+                </button>
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => handleSave("SUBMITTED")}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-lg shadow-xs transition-all active:scale-95 disabled:opacity-50 h-8 cursor-pointer"
+                >
+                  <CheckCircle className="h-3.5 w-3.5" />
+                  Submit
+                </button>
+              </>
             )}
           </div>
         </div>
@@ -1378,15 +1422,26 @@ export function ProcessTemperatureSection({
               </button>
 
               {!isReadOnly && (
-                <button
-                  type="button"
-                  disabled={saving}
-                  onClick={handleSave}
-                  className="inline-flex items-center gap-1 px-3.5 py-1.5 bg-primary hover:bg-primary/90 text-white text-xs font-semibold rounded-lg shadow-xs transition-all active:scale-95 disabled:opacity-50 cursor-pointer"
-                >
-                  {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
-                  <span>Save</span>
-                </button>
+                <>
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => handleSave()}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 bg-primary hover:bg-primary/90 text-white text-xs font-semibold rounded-lg shadow-xs transition-all active:scale-95 disabled:opacity-50 cursor-pointer"
+                  >
+                    {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+                    <span>Save</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => handleSave("SUBMITTED")}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-lg shadow-xs transition-all active:scale-95 disabled:opacity-50 cursor-pointer"
+                  >
+                    <CheckCircle className="h-3.5 w-3.5" />
+                    <span>Submit</span>
+                  </button>
+                </>
               )}
             </div>
           </div>
