@@ -8,6 +8,7 @@ import {
 } from "@/lib/printing/printing-types";
 import { logEvent } from "@/lib/logging";
 import { emitProductionSync } from "@/lib/realtime/production-bus";
+import { approvedSheetLockedResponse, isSheetApproved } from "@/lib/production/approval-lock";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -127,6 +128,14 @@ export async function POST(request: NextRequest) {
         { error: "Date and Shift are required" },
         { status: 400 }
       );
+    }
+
+    const existingReport = await db.printingDailyReport.findUnique({
+      where: { date_shiftName_machineNo: { date, shiftName, machineNo } },
+      select: { status: true, approvedBy: true },
+    });
+    if (existingReport && isSheetApproved(existingReport.status)) {
+      return approvedSheetLockedResponse("Printing Daily Report", existingReport.approvedBy);
     }
 
     // Recalculate row GSM and overall totals to guarantee integrity

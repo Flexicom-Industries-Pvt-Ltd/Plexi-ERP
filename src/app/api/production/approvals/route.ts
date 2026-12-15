@@ -13,6 +13,9 @@ export const dynamic = "force-dynamic";
 
 const SHEET_TYPES: [ApprovalSheetType, ...ApprovalSheetType[]] = [
   "tape-plant-plan",
+  "tape-plant-temperature",
+  "tape-plant-drive",
+  "tape-plant-raw",
   "tape-plant-post",
   "loom-reading",
   "loom-roll-cutting",
@@ -61,13 +64,22 @@ export async function GET(request: NextRequest) {
       ? rawStatus
       : "SUBMITTED";
   const section = searchParams.get("section");
+  const sheetType = searchParams.get("sheetType");
   const date = searchParams.get("date");
+  const dateFrom = searchParams.get("dateFrom");
+  const dateTo = searchParams.get("dateTo");
+  const rawLimit = Number(searchParams.get("limit"));
+  const limitPerType = Number.isFinite(rawLimit) && rawLimit > 0 ? rawLimit : undefined;
 
   try {
     const data = await ProductionApprovalsService.listQueue(ctx, {
       status,
       section,
+      sheetType,
       date,
+      dateFrom,
+      dateTo,
+      limitPerType,
     });
 
     if (data.accessibleSections.length === 0) {

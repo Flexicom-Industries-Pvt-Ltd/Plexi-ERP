@@ -51,7 +51,8 @@ interface PostProductionSectionProps {
 
 export function PostProductionSection({ date, shiftId, shiftName }: PostProductionSectionProps) {
   const { canWrite } = useModulePermissions(["TAPE_PLANT", "PRODUCTION"]);
-  const isReadOnly = !canWrite;
+  const [status, setStatus] = useState("SAVED");
+  const isReadOnly = !canWrite || status === "APPROVED";
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -60,7 +61,6 @@ export function PostProductionSection({ date, shiftId, shiftName }: PostProducti
   const isInitialLoadedRef = useRef(false);
   const lastSavedPayloadRef = useRef("");
   const lastUserEditTimeRef = useRef<number>(0);
-  const [status, setStatus] = useState("SAVED");
   const [operatorName, setOperatorName] = useState("");
   const [operatorId, setOperatorId] = useState("");
   const [entries, setEntries] = useState<RecipePostProductionEntry[]>([]);
@@ -90,7 +90,12 @@ export function PostProductionSection({ date, shiftId, shiftName }: PostProducti
         const data = await res.json();
 
         const postProd = data.postProduction;
-        const currentStatus = postProd?.status === "SUBMITTED" ? "SUBMITTED" : "SAVED";
+        const currentStatus =
+          postProd?.status === "APPROVED"
+            ? "APPROVED"
+            : postProd?.status === "SUBMITTED"
+            ? "SUBMITTED"
+            : "SAVED";
         setStatus(currentStatus);
         const opName = postProd?.operatorName || "";
         const opId = postProd?.operatorId || "";
@@ -326,12 +331,14 @@ export function PostProductionSection({ date, shiftId, shiftName }: PostProducti
               <h2 className="text-base font-bold text-slate-900 leading-tight">5. Post Production Entry</h2>
               <span
                 className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full border ${
-                  status === "SUBMITTED"
-                    ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                  status === "APPROVED"
+                    ? "bg-emerald-50 text-emerald-700 border-emerald-300"
+                    : status === "SUBMITTED"
+                    ? "bg-sky-50 text-sky-700 border-sky-200"
                     : "bg-blue-50 text-blue-700 border-blue-200"
                 }`}
               >
-                {status === "SUBMITTED" ? "SUBMITTED" : "SAVED"}
+                {status === "APPROVED" ? "APPROVED • LOCKED" : status === "SUBMITTED" ? "SUBMITTED" : "SAVED"}
               </span>
             </div>
             <p className="text-[11px] text-slate-500">Actual production reconciliation, waste tracking &amp; efficiency</p>
@@ -436,12 +443,14 @@ export function PostProductionSection({ date, shiftId, shiftName }: PostProducti
             <div className="flex items-center gap-2">
               <span
                 className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full border ${
-                  status === "SUBMITTED"
-                    ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                  status === "APPROVED"
+                    ? "bg-emerald-50 text-emerald-700 border-emerald-300"
+                    : status === "SUBMITTED"
+                    ? "bg-sky-50 text-sky-700 border-sky-200"
                     : "bg-blue-50 text-blue-700 border-blue-200"
                 }`}
               >
-                {status === "SUBMITTED" ? "SUBMITTED" : "SAVED"}
+                {status === "APPROVED" ? "APPROVED • LOCKED" : status === "SUBMITTED" ? "SUBMITTED" : "SAVED"}
               </span>
               {autoSaving ? (
                 <span className="p-1 bg-slate-100 text-slate-500 rounded text-[10px] inline-flex items-center gap-1">

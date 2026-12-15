@@ -187,7 +187,9 @@ export function reconcileServerRawMaterialRows(
 
 export function RawMaterialSection({ date, shiftId, shiftName }: RawMaterialSectionProps) {
   const { canWrite, canDelete } = useModulePermissions(["TAPE_PLANT", "PRODUCTION"]);
-  const isReadOnly = !canWrite;
+  const [sheetStatus, setSheetStatus] = useState<"DRAFT" | "SUBMITTED" | "APPROVED">("DRAFT");
+  const [approvedBy, setApprovedBy] = useState<string | null>(null);
+  const isReadOnly = !canWrite || sheetStatus === "APPROVED";
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [autoSaving, setAutoSaving] = useState(false);
@@ -254,6 +256,16 @@ export function RawMaterialSection({ date, shiftId, shiftName }: RawMaterialSect
       if (!res.ok) return;
       const data: any[] = await res.json();
       if (!data) return;
+
+      if (data.length > 0) {
+        const allApproved = data.every((r) => r.status === "APPROVED");
+        const anySubmitted = data.some((r) => r.status === "SUBMITTED");
+        setSheetStatus(allApproved ? "APPROVED" : anySubmitted ? "SUBMITTED" : "DRAFT");
+        setApprovedBy(data.find((r) => r.approvedBy)?.approvedBy || null);
+      } else {
+        setSheetStatus("DRAFT");
+        setApprovedBy(null);
+      }
 
       const opName = (data && data[0]?.operatorName) || "";
       const opId = (data && data[0]?.operatorId) || "";
@@ -414,7 +426,7 @@ export function RawMaterialSection({ date, shiftId, shiftName }: RawMaterialSect
     return () => clearTimeout(timer);
   }, [records, operatorName, operatorId, date, shiftId, realtime, isReadOnly]);
 
-  const handleSave = async () => {
+  const handleSave = async (targetStatus?: "SUBMITTED") => {
     if (isReadOnly) return;
     setSaving(true);
     try {
@@ -424,6 +436,7 @@ export function RawMaterialSection({ date, shiftId, shiftName }: RawMaterialSect
         shiftId,
         operatorName,
         operatorId,
+        ...(targetStatus ? { status: targetStatus } : {}),
         records: records.map((r) => ({
           ...r,
           photoUrl: r.photoUrl || null,
@@ -443,12 +456,19 @@ export function RawMaterialSection({ date, shiftId, shiftName }: RawMaterialSect
         throw new Error(err.error || "Failed to save raw materials");
       }
 
+      if (targetStatus === "SUBMITTED") {
+        setSheetStatus("SUBMITTED");
+      }
       lastSavedPayloadRef.current = serializeRawMaterialPayload(date, shiftId, operatorName, operatorId, records);
       hasUnsavedLocalEditsRef.current = false;
       deletedMaterialsRef.current.clear();
       setLastAutoSavedAt(new Date());
-      realtime.broadcastSync({ action: "SAVE", date, shift: shiftId });
-      toast.success("Raw material position & consumption saved");
+      realtime.broadcastSync({ action: targetStatus === "SUBMITTED" ? "SUBMIT" : "SAVE", date, shift: shiftId });
+      toast.success(
+        targetStatus === "SUBMITTED"
+          ? "Raw material sheet submitted for approval"
+          : "Raw material position & consumption saved"
+      );
     } catch (err: any) {
       toast.error(err.message || "Failed to save raw materials");
     } finally {
@@ -689,7 +709,20 @@ export function RawMaterialSection({ date, shiftId, shiftName }: RawMaterialSect
             <FlaskConical className="h-5 w-5" />
           </div>
           <div>
-            <h2 className="text-base font-bold text-slate-900 leading-tight">4. Raw Material Movement</h2>
+            <div className="flex items-center gap-2">
+              <h2 className="text-base font-bold text-slate-900 leading-tight">4. Raw Material Movement</h2>
+              <span
+                className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full border ${
+                  sheetStatus === "APPROVED"
+                    ? "bg-emerald-50 text-emerald-700 border-emerald-300"
+                    : sheetStatus === "SUBMITTED"
+                    ? "bg-sky-50 text-sky-700 border-sky-200"
+                    : "bg-slate-100 text-slate-600 border-slate-200"
+                }`}
+              >
+                {sheetStatus === "APPROVED" ? `APPROVED${approvedBy ? ` • ${approvedBy}` : ""}` : sheetStatus}
+              </span>
+            </div>
             <p className="text-[11px] text-slate-500">Raw material stock balances, batch mixing &amp; consumption</p>
           </div>
         </div>
@@ -739,15 +772,26 @@ export function RawMaterialSection({ date, shiftId, shiftName }: RawMaterialSect
             </button>
 
             {!isReadOnly && (
-              <button
-                type="button"
-                disabled={saving}
-                onClick={handleSave}
-                className="inline-flex items-center gap-1.5 px-4 py-2 bg-primary hover:bg-primary/90 text-white text-xs font-semibold rounded-lg shadow-xs transition-all active:scale-95 disabled:opacity-50 h-8 cursor-pointer"
-              >
-                {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
-                Save Log
-              </button>
+              <>
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => handleSave()}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-primary hover:bg-primary/90 text-white text-xs font-semibold rounded-lg shadow-xs transition-all active:scale-95 disabled:opacity-50 h-8 cursor-pointer"
+                >
+                  {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+                  Save Log
+                </button>
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => handleSave("SUBMITTED")}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-lg shadow-xs transition-all active:scale-95 disabled:opacity-50 h-8 cursor-pointer"
+                >
+                  <CheckCircle className="h-3.5 w-3.5" />
+                  Submit
+                </button>
+              </>
             )}
           </div>
         </div>
@@ -801,15 +845,26 @@ export function RawMaterialSection({ date, shiftId, shiftName }: RawMaterialSect
               </button>
 
               {!isReadOnly && (
-                <button
-                  type="button"
-                  disabled={saving}
-                  onClick={handleSave}
-                  className="inline-flex items-center gap-1 px-3.5 py-1.5 bg-primary hover:bg-primary/90 text-white text-xs font-semibold rounded-lg shadow-xs transition-all active:scale-95 disabled:opacity-50 cursor-pointer"
-                >
-                  {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
-                  <span>Save</span>
-                </button>
+                <>
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => handleSave()}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 bg-primary hover:bg-primary/90 text-white text-xs font-semibold rounded-lg shadow-xs transition-all active:scale-95 disabled:opacity-50 cursor-pointer"
+                  >
+                    {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+                    <span>Save</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => handleSave("SUBMITTED")}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-lg shadow-xs transition-all active:scale-95 disabled:opacity-50 cursor-pointer"
+                  >
+                    <CheckCircle className="h-3.5 w-3.5" />
+                    <span>Submit</span>
+                  </button>
+                </>
               )}
             </div>
           </div>

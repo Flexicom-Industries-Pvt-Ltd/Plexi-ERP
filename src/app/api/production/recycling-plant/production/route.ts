@@ -8,6 +8,7 @@ import {
 } from "@/lib/recycling/rp-types";
 import { logEvent } from "@/lib/logging";
 import { emitProductionSync } from "@/lib/realtime/production-bus";
+import { approvedSheetLockedResponse, isSheetApproved } from "@/lib/production/approval-lock";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -187,6 +188,14 @@ export async function POST(request: NextRequest) {
 
     if (!date) {
       return NextResponse.json({ error: "Date is required" }, { status: 400 });
+    }
+
+    const existingReport = await db.rpProductionReport.findUnique({
+      where: { date },
+      select: { status: true, approvedBy: true },
+    });
+    if (existingReport && isSheetApproved(existingReport.status)) {
+      return approvedSheetLockedResponse("RP Production Report", existingReport.approvedBy);
     }
 
     const activeShifts = await getActiveShiftNames();

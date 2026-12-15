@@ -58,7 +58,6 @@ import { useModulePermissions } from "@/components/providers/PermissionsProvider
 
 export function LaminationReportClient() {
   const { canWrite, canDelete } = useModulePermissions(["LAMINATION", "PRODUCTION"]);
-  const isReadOnly = !canWrite;
   const todayStr = useMemo(() => {
     const d = new Date();
     const yyyy = d.getFullYear();
@@ -73,6 +72,15 @@ export function LaminationReportClient() {
   const [helperCount, setHelperCount] = useState<number>(3);
   const [supervisorName, setSupervisorName] = useState<string>("");
   const [status, setStatus] = useState<"DRAFT" | "SUBMITTED" | "APPROVED">("DRAFT");
+  const isReadOnly = !canWrite || status === "APPROVED";
+
+  useEffect(() => {
+    const sp = new URLSearchParams(window.location.search);
+    const d = sp.get("date");
+    const s = sp.get("shift");
+    if (d && /^\d{4}-\d{2}-\d{2}$/.test(d)) setDate(d);
+    if (s) setShiftName(s);
+  }, []);
   const [remarks, setRemarks] = useState<string>("");
   const [reportId, setReportId] = useState<string | undefined>(undefined);
 
