@@ -34,6 +34,8 @@ describe("detectSafeImageType", () => {
 describe("SupportService.submitTicket", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    delete process.env.SUPPORT_PORTAL_URL;
+    delete process.env.SUPPORT_PORTAL_API_KEY;
   });
 
   it("sends email via system SMTP with Reply-To set to reporting user and attaches screenshot", async () => {
@@ -192,5 +194,52 @@ describe("SupportService.submitTicket", () => {
         action: "IT_SUPPORT_TICKET_DELIVERY_FAILED",
       })
     );
+  });
+
+  it("forwards ticket and screenshot to standalone Support Portal when env is configured", async () => {
+    process.env.SUPPORT_PORTAL_URL = "http://127.0.0.1:3001";
+    process.env.SUPPORT_PORTAL_API_KEY = "fxs_plexi_testkey123";
+
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          ok: true,
+          data: {
+            ticketRef: "SUP-2026-0007",
+            trackingUrl: "http://127.0.0.1:3001/track/SUP-2026-0007?t=abc",
+            deliveredByEmail: true,
+            recipientEmail: "it@flexicom.com",
+            supportPhone: "Ext 101",
+          },
+        }),
+        { status: 201, headers: { "Content-Type": "application/json" } }
+      )
+    );
+
+    const pngBuf = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);
+    const res = await SupportService.submitTicket({
+      reporterName: "Line Supervisor",
+      reporterEmail: "sup@flexicom.com",
+      subject: "Convertex export blank",
+      message: "Excel export gives blank sheet on Convertex-1.",
+      pageUrl: "/dashboard/production/convertex",
+      attachment: {
+        filename: "err.png",
+        content: pngBuf,
+        contentType: "image/png",
+      },
+    });
+
+    expect(res.ticketRef).toBe("SUP-2026-0007");
+    expect(res.portalPersisted).toBe(true);
+    expect(res.trackingUrl).toBe("http://127.0.0.1:3001/track/SUP-2026-0007?t=abc");
+    expect(fetchSpy).toHaveBeenCalledWith(
+      "http://127.0.0.1:3001/api/v1/ingest/tickets",
+      expect.objectContaining({
+        method: "POST",
+        headers: { "x-app-key": "fxs_plexi_testkey123" },
+      })
+    );
+    fetchSpy.mockRestore();
   });
 });

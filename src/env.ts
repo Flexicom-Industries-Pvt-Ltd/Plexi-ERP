@@ -12,6 +12,8 @@ export const env = createEnv({
       .default("development"),
     DATABASE_URL: z.string().url("A valid Database URL is required for Prisma"),
     AUTH_SECRET: z.string().min(1, "AUTH_SECRET is required"),
+    SUPPORT_PORTAL_URL: z.string().url().optional(),
+    SUPPORT_PORTAL_API_KEY: z.string().min(8).optional(),
     // Add other server secrets here (e.g., API_KEYS)
   },
 
@@ -32,6 +34,8 @@ export const env = createEnv({
     NODE_ENV: process.env.NODE_ENV,
     DATABASE_URL: process.env.DATABASE_URL,
     AUTH_SECRET: process.env.AUTH_SECRET,
+    SUPPORT_PORTAL_URL: process.env.SUPPORT_PORTAL_URL,
+    SUPPORT_PORTAL_API_KEY: process.env.SUPPORT_PORTAL_API_KEY,
     NEXT_PUBLIC_APP_URL: process.env.NEXT_PUBLIC_APP_URL,
   },
   
