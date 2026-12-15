@@ -36,6 +36,9 @@ interface TicketConfirmation {
   deliveredByEmail: boolean;
   recipientEmail: string;
   supportPhone: string;
+  trackingUrl?: string;
+  portalPersisted?: boolean;
+  emailWarning?: string | null;
 }
 
 const MAX_BYTES = 3 * 1024 * 1024;
@@ -199,9 +202,9 @@ export function ItSupportModal({
       }
 
       const d = unwrapApiData<TicketConfirmation>(json);
-      if (!d || !d.deliveredByEmail) {
+      if (!d || (!d.deliveredByEmail && !d.portalPersisted)) {
         throw new Error(
-          "Email was not dispatched because SMTP or IT Support recipient is unconfigured."
+          "Ticket could not be delivered because SMTP or Support Portal is unconfigured."
         );
       }
 
@@ -308,13 +311,25 @@ export function ItSupportModal({
                   <CheckCircle2 className="h-5 w-5 text-emerald-600 shrink-0 mt-0.5" />
                   <div className="space-y-1">
                     <p className="text-sm font-semibold text-emerald-950">
-                      Message sent ({result.ticketRef})
+                      {result.portalPersisted ? `Ticket Logged (${result.ticketRef})` : `Message sent (${result.ticketRef})`}
                     </p>
                     <p className="text-xs text-emerald-800 leading-relaxed">
                       {result.deliveredByEmail
                         ? `Delivered to ${result.recipientEmail}. Replies from IT will arrive directly at ${reporterEmail}.`
-                        : "Logged for IT Administration. Contact the support desk directly if urgent."}
+                        : result.emailWarning || "Logged in IT Support Portal. Contact the support desk directly if urgent."}
                     </p>
+                    {result.trackingUrl && (
+                      <div className="pt-1.5">
+                        <a
+                          href={result.trackingUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 rounded-md bg-emerald-700 hover:bg-emerald-800 px-3 py-1.5 text-[11px] font-semibold text-white transition-colors"
+                        >
+                          Open Live Ticket Tracker &rarr;
+                        </a>
+                      </div>
+                    )}
                   </div>
                 </div>
 

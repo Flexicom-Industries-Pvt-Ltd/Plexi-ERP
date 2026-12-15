@@ -70,12 +70,84 @@ export class SupportService {
     deliveredByEmail: boolean;
     recipientEmail: string;
     supportPhone: string;
+    trackingUrl?: string;
+    portalPersisted?: boolean;
+    emailWarning?: string | null;
   }> {
+    const cleanName = sanitizeHeaderName(params.reporterName) || "ERP User";
+    const cleanEmail = params.reporterEmail.trim().toLowerCase();
+
+    const portalUrl = process.env.SUPPORT_PORTAL_URL?.trim().replace(/\/+$/, "");
+    const portalKey = process.env.SUPPORT_PORTAL_API_KEY?.trim();
+
+    if (portalUrl && portalKey) {
+      try {
+        const fd = new FormData();
+        fd.set("reporterName", cleanName);
+        fd.set("reporterEmail", cleanEmail);
+        if (params.userRole) fd.set("reporterRole", params.userRole);
+        fd.set("subject", params.subject.trim());
+        fd.set("description", params.message.trim());
+        if (params.pageUrl) fd.set("pageUrl", params.pageUrl);
+        if (params.ip) fd.set("clientIp", params.ip);
+        fd.set(
+          "source",
+          params.pageUrl?.includes("/login") ? "LOGIN" : "IN_APP"
+        );
+        if (params.attachment) {
+          fd.set(
+            "screenshot",
+            new Blob([new Uint8Array(params.attachment.content)], {
+              type: params.attachment.contentType,
+            }),
+            params.attachment.filename
+          );
+        }
+
+        const ingestRes = await fetch(`${portalUrl}/api/v1/ingest/tickets`, {
+          method: "POST",
+          headers: { "x-app-key": portalKey },
+          body: fd,
+          signal: AbortSignal.timeout(10000),
+        });
+        const json = await ingestRes.json().catch(() => null);
+
+        if (ingestRes.ok && json?.data?.ticketRef) {
+          await logEvent({
+            userId: params.userId,
+            module: "SUPPORT",
+            severity: "NOTICE",
+            action: "IT_SUPPORT_TICKET_SENT_TO_PORTAL",
+            payload: {
+              ticketRef: json.data.ticketRef,
+              reporterName: cleanName,
+              reporterEmail: cleanEmail,
+              subject: params.subject,
+              deliveredByEmail: Boolean(json.data.deliveredByEmail),
+              trackingUrl: json.data.trackingUrl || null,
+            },
+            ip: params.ip,
+            userAgent: params.userAgent,
+          }).catch(() => {});
+
+          return {
+            ticketRef: json.data.ticketRef,
+            deliveredByEmail: Boolean(json.data.deliveredByEmail),
+            recipientEmail: json.data.recipientEmail || "",
+            supportPhone: json.data.supportPhone || "",
+            trackingUrl: json.data.trackingUrl || undefined,
+            portalPersisted: true,
+            emailWarning: json.data.emailWarning || null,
+          };
+        }
+      } catch (err) {
+        console.warn("[SupportService] Portal ingest unavailable, falling back to local SMTP:", err);
+      }
+    }
+
     const ticketRef = `SUP-${randomBytes(4).toString("hex").toUpperCase()}`;
     const cfg = await MailService.getRuntimeConfig();
 
-    const cleanName = sanitizeHeaderName(params.reporterName) || "ERP User";
-    const cleanEmail = params.reporterEmail.trim().toLowerCase();
     const replyToHeader = `"${cleanName}" <${cleanEmail}>`;
 
     if (!cfg.enabled || !cfg.host || !cfg.user || !cfg.pass) {
