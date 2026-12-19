@@ -252,3 +252,75 @@ export function buildMaterialsForRecipeMode(
 
   return rows;
 }
+
+export interface PlanningMaterialItem {
+  material: string;
+  quantity: number | string;
+  percentage: number | string;
+}
+
+/**
+ * Updates a single Planning material row with bidirectional sync against plannedQtyKg:
+ * - Editing `percentage` recalculates `quantity = round2(plannedQty * pct / 100)`.
+ * - Editing `quantity` recalculates `percentage = round2((qty / plannedQty) * 100)`.
+ */
+export function updateMaterialRowBidirectional(
+  materials: PlanningMaterialItem[],
+  rowIndex: number,
+  field: "material" | "quantity" | "percentage",
+  rawValue: string,
+  plannedQtyKg: number | string
+): PlanningMaterialItem[] {
+  const plannedQty = Number(plannedQtyKg);
+  const hasValidPlan = Number.isFinite(plannedQty) && plannedQty > 0;
+  const trimmed = rawValue.trim();
+
+  return materials.map((m, idx) => {
+    if (idx !== rowIndex) return m;
+    if (field === "material") {
+      return { ...m, material: rawValue };
+    }
+    if (field === "percentage") {
+      if (trimmed === "") return { ...m, percentage: "", quantity: "" };
+      const pct = Number(trimmed);
+      if (!Number.isFinite(pct) || !hasValidPlan) {
+        return { ...m, percentage: rawValue };
+      }
+      return { ...m, percentage: rawValue, quantity: round2((plannedQty * pct) / 100) };
+    }
+    if (trimmed === "") return { ...m, quantity: "", percentage: "" };
+    const qty = Number(trimmed);
+    if (!Number.isFinite(qty) || !hasValidPlan) {
+      return { ...m, quantity: rawValue };
+    }
+    return { ...m, quantity: rawValue, percentage: round2((qty / plannedQty) * 100) };
+  });
+}
+
+/** Rescales Planning material quantities when Planned KG changes. */
+export function rescaleMaterialsForPlannedQty(
+  materials: PlanningMaterialItem[],
+  newPlannedQtyKg: number | string
+): PlanningMaterialItem[] {
+  const plannedQty = Number(newPlannedQtyKg);
+  const hasValidPlan = Number.isFinite(plannedQty) && plannedQty > 0;
+
+  return materials.map((m) => {
+    const pctStr = m.percentage === null || m.percentage === undefined ? "" : String(m.percentage).trim();
+    const qtyStr = m.quantity === null || m.quantity === undefined ? "" : String(m.quantity).trim();
+
+    if (pctStr !== "" && Number.isFinite(Number(pctStr))) {
+      return {
+        ...m,
+        quantity: hasValidPlan ? round2((plannedQty * Number(pctStr)) / 100) : "",
+      };
+    }
+    if (qtyStr !== "" && Number.isFinite(Number(qtyStr)) && hasValidPlan) {
+      return {
+        ...m,
+        percentage: round2((Number(qtyStr) / plannedQty) * 100),
+      };
+    }
+    return m;
+  });
+}
