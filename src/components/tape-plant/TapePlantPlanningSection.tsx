@@ -1443,69 +1443,109 @@ export function TapePlantPlanningSection({ date, shiftId, shiftName, shifts }: T
                       </td>
                     </tr>
 
-                    {/* ── Expandable Materials Sub-Row ── */}
+                    {/* ── Expandable Materials Sub-Row (Pinned compact sticky panel, zero horizontal scroll) ── */}
                     {isExpanded && (
-                      <tr className={`${isActive ? "bg-sky-50/20" : "bg-slate-50/50"} border-b border-slate-200`}>
-                        <td className="sticky left-0 z-10 bg-inherit border-r border-slate-200"></td>
-                        <td colSpan={18} className="px-3 py-2.5">
-                          <div className="flex flex-wrap items-start gap-4">
-                            {/* Material mini-table */}
-                            <div className="flex-1 min-w-[320px]">
-                              <div className="flex items-center gap-2 mb-1.5">
-                                <FlaskConical className="h-3.5 w-3.5 text-slate-500" />
-                                <span className="text-xs font-bold text-slate-700 uppercase tracking-wider">
-                                  Material Composition — {plan.recipeQuality || `#${index + 1}`}
-                                </span>
-                                <span
-                                  className={`text-xs font-mono font-bold px-2 py-0.5 rounded border ${
-                                    rowMaterialTotalPct === 100
-                                      ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                                      : rowMaterialTotalPct > 100
-                                      ? "bg-red-50 text-red-700 border-red-200"
-                                      : "bg-slate-100 text-slate-600 border-slate-200"
-                                  }`}
-                                >
-                                  {rowMaterialTotalPct.toFixed(1)}%
-                                </span>
-                                <span className="text-xs font-mono text-slate-500">
-                                  = {rowMaterialTotalQty.toLocaleString()} KG
-                                </span>
+                      <tr className={`${isActive ? "bg-sky-50/25" : "bg-slate-50/60"} border-b border-slate-200`}>
+                        <td colSpan={19} className="p-0">
+                          <div className="sticky left-0 z-10 w-[min(480px,calc(100vw-2rem))] px-3 py-2">
+                            <div className="bg-white border border-slate-200 rounded-lg shadow-xs overflow-hidden">
+                              <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 bg-slate-50 border-b border-slate-200">
+                                <div className="flex items-center gap-1.5 min-w-0">
+                                  <FlaskConical className="h-3.5 w-3.5 text-slate-500 shrink-0" />
+                                  <span className="text-[11px] font-bold text-slate-700 uppercase tracking-wide truncate">
+                                    {plan.recipeQuality || `Row #${index + 1}`}
+                                  </span>
+                                </div>
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                  <span
+                                    className={`text-[11px] font-mono font-bold px-1.5 py-0.5 rounded border ${
+                                      rowMaterialTotalPct === 100
+                                        ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                        : rowMaterialTotalPct > 100
+                                        ? "bg-red-50 text-red-700 border-red-200"
+                                        : "bg-slate-100 text-slate-600 border-slate-200"
+                                    }`}
+                                  >
+                                    {rowMaterialTotalPct.toFixed(1)}%
+                                  </span>
+                                  <span className="text-[11px] font-mono font-semibold text-slate-600">
+                                    = {rowMaterialTotalQty.toLocaleString()} KG
+                                  </span>
+                                </div>
                               </div>
-                              <table className="w-full text-xs border-collapse border border-slate-200 rounded-lg overflow-hidden">
+
+                              <table className="w-full text-[11px] border-collapse table-fixed">
                                 <thead>
-                                  <tr className="bg-slate-100">
-                                    <th className="px-2.5 py-1.5 text-left font-bold text-slate-600 border-r border-slate-200 w-[120px]">Material</th>
-                                    <th className="px-2.5 py-1.5 text-right font-bold text-slate-600 border-r border-slate-200 w-[120px]">Qty (KG)</th>
-                                    <th className="px-2.5 py-1.5 text-right font-bold text-slate-600 w-[90px]">%</th>
+                                  <tr className="bg-slate-100/80 border-b border-slate-200">
+                                    <th className="px-2 py-1 text-left font-bold text-slate-600 border-r border-slate-200">Material</th>
+                                    <th className="px-2 py-1 text-right font-bold text-slate-600 border-r border-slate-200 w-[108px]">Qty (KG)</th>
+                                    <th className="px-2 py-1 text-right font-bold text-slate-600 w-[82px]">%</th>
+                                    {!isReadOnly && <th className="w-[30px]" />}
                                   </tr>
                                 </thead>
                                 <tbody>
                                   {plan.materials.map((m, mIdx) => (
-                                    <tr key={mIdx} className="border-t border-slate-100 hover:bg-sky-50/30">
-                                      <td className="px-2 py-1 border-r border-slate-200">
-                                        <input type="text" value={m.material}
+                                    <tr key={mIdx} className="border-t border-slate-100 hover:bg-sky-50/40">
+                                      <td className="px-1.5 py-0.5 border-r border-slate-200">
+                                        <input
+                                          type="text"
+                                          value={m.material}
                                           onChange={(e) => handleMaterialFieldChangeForRow(index, mIdx, "material", e.target.value)}
-                                          className="w-full h-7 px-1.5 text-xs font-semibold text-slate-800 bg-transparent outline-none focus:bg-sky-50 rounded" />
+                                          className="w-full h-6 px-1 text-[11px] font-semibold text-slate-800 bg-transparent outline-none focus:bg-sky-50 rounded"
+                                        />
                                       </td>
-                                      <td className="px-2 py-1 border-r border-slate-200">
-                                        <input type="number" step="0.01" value={m.quantity} placeholder="0"
+                                      <td className="px-1.5 py-0.5 border-r border-slate-200">
+                                        <input
+                                          type="number"
+                                          step="0.01"
+                                          value={m.quantity}
+                                          placeholder="0"
                                           onChange={(e) => handleMaterialFieldChangeForRow(index, mIdx, "quantity", e.target.value)}
-                                          className="w-full h-7 px-1.5 text-xs font-mono text-slate-800 bg-transparent outline-none focus:bg-sky-50 rounded text-right" />
+                                          className="w-full h-6 px-1 text-[11px] font-mono text-slate-800 bg-transparent outline-none focus:bg-sky-50 rounded text-right tabular-nums"
+                                        />
                                       </td>
-                                      <td className="px-2 py-1">
-                                        <input type="number" step="0.01" value={m.percentage} placeholder="0"
+                                      <td className="px-1.5 py-0.5">
+                                        <input
+                                          type="number"
+                                          step="0.01"
+                                          value={m.percentage}
+                                          placeholder="0"
                                           onChange={(e) => handleMaterialFieldChangeForRow(index, mIdx, "percentage", e.target.value)}
-                                          className="w-full h-7 px-1.5 text-xs font-mono text-slate-800 bg-transparent outline-none focus:bg-sky-50 rounded text-right" />
+                                          className="w-full h-6 px-1 text-[11px] font-mono text-slate-800 bg-transparent outline-none focus:bg-sky-50 rounded text-right tabular-nums"
+                                        />
                                       </td>
+                                      {!isReadOnly && (
+                                        <td className="px-1 py-0.5 text-center border-l border-slate-100">
+                                          <button
+                                            type="button"
+                                            onClick={() => handleMaterialsChangeForRow(index, plan.materials.filter((_, i) => i !== mIdx))}
+                                            className="text-slate-300 hover:text-red-500 p-0.5 rounded transition-colors cursor-pointer"
+                                            title="Remove material"
+                                          >
+                                            <Trash2 className="h-3 w-3" />
+                                          </button>
+                                        </td>
+                                      )}
                                     </tr>
                                   ))}
                                 </tbody>
                               </table>
+
                               {!isReadOnly && (
-                                <div className="flex items-center gap-2 mt-1.5">
-                                  <button type="button" onClick={() => updatePlanAt(index, { materials: [...plan.materials, { material: "", quantity: "", percentage: "" }] })}
-                                    className="text-xs font-semibold text-slate-600 hover:text-slate-800 hover:bg-slate-100 px-2.5 py-1 rounded transition-colors cursor-pointer inline-flex items-center gap-1 border border-slate-200 bg-white shadow-sm">
+                                <div className="px-2 py-1 bg-slate-50/70 border-t border-slate-200 flex items-center justify-between">
+                                  <button
+                                    type="button"
+                                    onClick={() => updatePlanAt(index, { materials: [...plan.materials, { material: "", quantity: "", percentage: "" }] })}
+                                    className="text-[11px] font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-100 px-2 py-0.5 rounded transition-colors cursor-pointer inline-flex items-center gap-1 border border-slate-200 bg-white"
+                                  >
                                     <Plus className="h-3 w-3" /> Add Material
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => toggleRowExpand(index)}
+                                    className="text-[11px] font-medium text-slate-500 hover:text-slate-800 px-1.5 py-0.5 rounded cursor-pointer"
+                                  >
+                                    Close
                                   </button>
                                 </div>
                               )}
