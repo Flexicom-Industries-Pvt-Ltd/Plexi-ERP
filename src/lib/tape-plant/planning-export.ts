@@ -9,20 +9,17 @@ import {
   TAPE_MATERIAL_RP_YELLOW,
 } from "./material-names";
 
+import {
+  resolvePlanningShiftLabel,
+  ShiftLookupItem,
+} from "./print-planning-sheet";
+
 export interface PlanningExportOptions {
   date: string;
   shiftName: string;
   status: string;
   plans: RecipePlanItem[];
-}
-
-function getShiftLabel(plan: RecipePlanItem, fallbackShiftName?: string): string {
-  if (plan.isDayNight) return "Day+Night (24h)";
-  if (plan.carriedOverFromShift) return plan.carriedOverFromShift;
-  if (plan.shiftName) return plan.shiftName;
-  if (plan.shiftId === "shift_night" || plan.shiftId?.toLowerCase().includes("night")) return "Night Shift";
-  if (plan.shiftId === "shift_day" || plan.shiftId?.toLowerCase().includes("day")) return "Day Shift";
-  return fallbackShiftName || "Day Shift";
+  shifts?: ShiftLookupItem[];
 }
 
 export async function generateTapePlantPlanningExcel({
@@ -30,6 +27,7 @@ export async function generateTapePlantPlanningExcel({
   shiftName,
   status,
   plans,
+  shifts,
 }: PlanningExportOptions) {
   const XLSX = await import("xlsx");
   const wb = XLSX.utils.book_new();
@@ -173,7 +171,7 @@ export async function generateTapePlantPlanningExcel({
     dataRows.push([
       idx + 1,
       plan.recipeQuality || `Recipe #${idx + 1}`,
-      getShiftLabel(plan, shiftName),
+      resolvePlanningShiftLabel(plan, shiftName, shifts, "excel"),
       plan.tapeType || "LPP",
       formatRpModeLabel(plan.rpMode),
       plan.denier !== "" ? Number(plan.denier) : "",

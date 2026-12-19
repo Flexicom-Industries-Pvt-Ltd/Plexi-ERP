@@ -48,7 +48,7 @@ export async function GET(request: NextRequest) {
             shiftName: "Day + Night (24h)",
           });
         } else {
-          const sName = p.shift?.name || (p.shiftId === "shift_night" ? "Night Shift" : "Day Shift");
+          const sName = p.shift?.name || (p.shiftId === "shift_night" ? "Night" : "Day");
           effectivePlans.push({
             ...p,
             shiftName: sName,
@@ -114,8 +114,9 @@ export async function GET(request: NextRequest) {
           ...cp,
           id: `temp-carry-${cp.id}`,
           shiftId,
+          shiftName: "Day + Night (24h)",
           isDayNight: true,
-          carriedOverFromShift: cp.shift?.name || "Day Shift",
+          carriedOverFromShift: cp.shift?.name || "Day",
           status: "SAVED",
         }));
       }
@@ -136,22 +137,27 @@ export async function GET(request: NextRequest) {
             ...cp,
             id: `temp-carry-${cp.id}`,
             shiftId,
+            shiftName: "Day + Night (24h)",
             isDayNight: true,
-            carriedOverFromShift: cp.shift?.name || "Day Shift",
+            carriedOverFromShift: cp.shift?.name || "Day",
             status: plans[0]?.status || "SAVED",
           })),
         ];
       }
     }
 
-    const totalPlannedKg = effectivePlans.reduce((acc, p) => acc + (p.plannedQtyKg || 0), 0);
+    const enrichedPlans = effectivePlans.map((p: any) => ({
+      ...p,
+      shiftName: p.isDayNight ? "Day + Night (24h)" : p.shiftName || p.shift?.name || (p.shiftId?.includes("night") ? "Night" : "Day"),
+    }));
+    const totalPlannedKg = enrichedPlans.reduce((acc, p) => acc + (p.plannedQtyKg || 0), 0);
 
     return NextResponse.json(
       {
-        plans: effectivePlans,
-        count: effectivePlans.length,
+        plans: enrichedPlans,
+        count: enrichedPlans.length,
         totalPlannedKg,
-        ...(effectivePlans[0] || {}),
+        ...(enrichedPlans[0] || {}),
       },
       {
         headers: {
@@ -240,15 +246,22 @@ export async function POST(request: NextRequest) {
             where: { id: item.id },
             update: payload,
             create: payload,
+            include: { shift: true },
           });
         } else {
           record = await tx.tapePlantPlan.create({
             data: payload,
+            include: { shift: true },
           });
         }
 
         submittedIds.push(record.id);
-        results.push(record);
+        results.push({
+          ...record,
+          shiftName: record.isDayNight
+            ? "Day + Night (24h)"
+            : record.shift?.name || (record.shiftId?.includes("night") ? "Night" : "Day"),
+        });
       }
 
       // If explicit plans array was sent, remove any existing plans not included in submittedIds
