@@ -280,11 +280,11 @@ export async function POST(request: NextRequest) {
       }
 
       if (!match) {
-        if (/night/i.test(rawShift)) {
+        if (/night|^b$|shift\s*b/i.test(rawShift)) {
           match = await db.shift.findFirst({
             where: { name: { contains: "Night", mode: "insensitive" } },
           });
-        } else if (/day/i.test(rawShift)) {
+        } else if (/day|^a$|shift\s*a/i.test(rawShift)) {
           match = await db.shift.findFirst({
             where: { name: { contains: "Day", mode: "insensitive" } },
           });
@@ -297,8 +297,8 @@ export async function POST(request: NextRequest) {
       } else {
         resolvedShiftId = null;
         if (!resolvedShiftName) {
-          if (/night/i.test(rawShift)) resolvedShiftName = "Night Shift";
-          else if (/day/i.test(rawShift)) resolvedShiftName = "Day Shift";
+          if (/night|^b$|shift\s*b/i.test(rawShift)) resolvedShiftName = "Night";
+          else if (/day|^a$|shift\s*a/i.test(rawShift)) resolvedShiftName = "Day";
           else resolvedShiftName = rawShift;
         }
       }
