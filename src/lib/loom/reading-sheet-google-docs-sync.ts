@@ -20,23 +20,25 @@ export function getNormalizedShiftCandidates(shiftName: string): string[] {
   const candidates = new Set<string>([clean, upper, clean.toLowerCase()]);
 
   if (
+    upper === "A" ||
     upper === "DAY" ||
     upper === "DAY SHIFT" ||
     upper === "SHIFT A" ||
     upper === "SHIFT A (DAY)" ||
     upper.includes("(DAY)")
   ) {
-    ["DAY", "Day Shift", "Day", "Shift A", "Shift A (Day)", "DAY SHIFT", "SHIFT A (DAY)"].forEach((c) =>
+    ["A", "DAY", "Day", "Day Shift", "Shift A", "Shift A (Day)", "DAY SHIFT", "SHIFT A (DAY)"].forEach((c) =>
       candidates.add(c)
     );
   } else if (
+    upper === "B" ||
     upper === "NIGHT" ||
     upper === "NIGHT SHIFT" ||
     upper === "SHIFT B" ||
     upper === "SHIFT B (NIGHT)" ||
     upper.includes("(NIGHT)")
   ) {
-    ["NIGHT", "Night Shift", "Night", "Shift B", "Shift B (Night)", "NIGHT SHIFT", "SHIFT B (NIGHT)"].forEach((c) =>
+    ["B", "NIGHT", "Night", "Night Shift", "Shift B", "Shift B (Night)", "NIGHT SHIFT", "SHIFT B (NIGHT)"].forEach((c) =>
       candidates.add(c)
     );
   }

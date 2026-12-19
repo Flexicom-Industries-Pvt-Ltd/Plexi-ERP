@@ -72,8 +72,8 @@ export function useProductionShifts(options?: { includeDayNight?: boolean }) {
       return data.shifts;
     }
     return [
-      { id: "shift_day", name: "Day Shift", startTime: "08:00", endTime: "20:00", isNightShift: false },
-      { id: "shift_night", name: "Night Shift", startTime: "20:00", endTime: "08:00", isNightShift: true },
+      { id: "shift_day", name: "Day", startTime: "08:00", endTime: "20:00", isNightShift: false },
+      { id: "shift_night", name: "Night", startTime: "20:00", endTime: "08:00", isNightShift: true },
     ];
   }, [data]);
 
