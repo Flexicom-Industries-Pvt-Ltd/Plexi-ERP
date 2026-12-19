@@ -14,6 +14,8 @@ import { RecipePlanItem } from "./TapePlantPlanningSection";
 import { generateTapePlantPlanningExcel } from "@/lib/tape-plant/planning-export";
 import {
   generatePlanningSheetHtml,
+  resolvePlanningShiftLabel,
+  ShiftLookupItem,
 } from "@/lib/tape-plant/print-planning-sheet";
 import { WhatsAppShareButton } from "@/components/shared/WhatsAppShareButton";
 import { issueAndPrintDocument } from "@/lib/document-control/client-issue";
@@ -26,6 +28,7 @@ interface PlanningPrintPreviewModalProps {
   shiftName: string;
   status: string;
   plans: RecipePlanItem[];
+  shifts?: ShiftLookupItem[];
 }
 
 import {
@@ -54,27 +57,6 @@ function formatPct(val: number | string | undefined | null): string {
   return Number.isInteger(num) ? `${num}%` : `${num.toFixed(1)}%`;
 }
 
-function getShiftLabel(p: RecipePlanItem, defaultShiftName?: string): string {
-  if (p.isDayNight) return "DAY+NIGHT";
-  if (p.shiftName) {
-    const s = p.shiftName.toUpperCase();
-    if (s.includes("NIGHT")) return "NIGHT";
-    if (s.includes("DAY")) return "DAY";
-    return p.shiftName.replace(/Shift/i, "").trim().toUpperCase();
-  }
-  if (p.shiftId) {
-    if (p.shiftId.toLowerCase().includes("night")) return "NIGHT";
-    if (p.shiftId.toLowerCase().includes("day")) return "DAY";
-    return p.shiftId.toUpperCase();
-  }
-  if (defaultShiftName && defaultShiftName.toUpperCase() !== "ALL" && !defaultShiftName.toUpperCase().includes("ALL")) {
-    if (defaultShiftName.toUpperCase().includes("NIGHT")) return "NIGHT";
-    if (defaultShiftName.toUpperCase().includes("DAY")) return "DAY";
-    return defaultShiftName.replace(/Shift/i, "").trim().toUpperCase();
-  }
-  return "DAY";
-}
-
 export function PlanningPrintPreviewModal({
   open,
   onClose,
@@ -82,6 +64,7 @@ export function PlanningPrintPreviewModal({
   shiftName,
   status,
   plans,
+  shifts,
 }: PlanningPrintPreviewModalProps) {
   if (!open) return null;
 
@@ -150,12 +133,12 @@ export function PlanningPrintPreviewModal({
   const handleDirectPrint = () => {
     void issueAndPrintDocument({
       descriptor: documentMeta,
-      generateHtml: () => generatePlanningSheetHtml({ date, shiftName, status, plans }),
+      generateHtml: () => generatePlanningSheetHtml({ date, shiftName, status, plans, shifts }),
     });
   };
 
   const handleExportExcel = () => {
-    generateTapePlantPlanningExcel({ date, shiftName, status, plans });
+    generateTapePlantPlanningExcel({ date, shiftName, status, plans, shifts });
   };
 
   return (
@@ -199,7 +182,7 @@ export function PlanningPrintPreviewModal({
           <div className="flex items-center gap-2">
             <WhatsAppShareButton
               getHtml={() =>
-                generatePlanningSheetHtml({ date, shiftName, status, plans })
+                generatePlanningSheetHtml({ date, shiftName, status, plans, shifts })
               }
               fileName={docRef}
               title={`Tape Plant Shift Plan (${date})`}
@@ -368,7 +351,7 @@ export function PlanningPrintPreviewModal({
                           )}
                         </td>
                         <td className="p-2 border-r border-slate-200 text-center font-mono font-bold text-[10px] uppercase text-slate-700">
-                          {getShiftLabel(p, shiftName)}
+                          {resolvePlanningShiftLabel(p, shiftName, shifts)}
                         </td>
                         <td className="p-2 border-r border-slate-200 text-center font-medium">
                           {p.tapeType}
@@ -539,7 +522,7 @@ export function PlanningPrintPreviewModal({
                             {p.recipeQuality}
                           </td>
                           <td className="p-2 border-r border-slate-200 text-center font-mono font-bold text-[10px] uppercase text-slate-700">
-                            {getShiftLabel(p, shiftName)}
+                            {resolvePlanningShiftLabel(p, shiftName, shifts)}
                           </td>
                           {/* PP */}
                           <td className="p-1.5 border-r border-slate-200 text-right font-mono font-semibold">{formatKg(pp.qty)}</td>

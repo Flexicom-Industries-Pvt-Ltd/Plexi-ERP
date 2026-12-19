@@ -15,11 +15,17 @@ import {
   TAPE_MATERIAL_RP_YELLOW,
 } from "./material-names";
 
+export interface ShiftLookupItem {
+  id: string;
+  name: string;
+}
+
 export interface TapePlanningPrintData {
   date: string;
   shiftName: string;
   status: string;
   plans: RecipePlanItem[];
+  shifts?: ShiftLookupItem[];
 }
 
 function formatKg(val: number | string | undefined | null): string {
@@ -37,29 +43,44 @@ function formatPct(val: number | string | undefined | null): string {
   return Number.isInteger(num) ? `${num}%` : `${num.toFixed(1)}%`;
 }
 
-function getShiftLabel(p: RecipePlanItem, defaultShiftName?: string): string {
-  if (p.isDayNight) return "DAY+NIGHT";
-  if (p.shiftName) {
-    const s = p.shiftName.toUpperCase();
-    if (s.includes("NIGHT")) return "NIGHT";
-    if (s.includes("DAY")) return "DAY";
-    return p.shiftName.replace(/Shift/i, "").trim().toUpperCase();
-  }
+function formatShiftText(raw: string, style: "compact" | "excel"): string {
+  const clean = raw.replace(/Shift/i, "").replace(/\(.*?\)/g, "").trim();
+  const upper = clean.toUpperCase();
+  if (upper.includes("NIGHT") || upper === "B") return style === "excel" ? "Night" : "NIGHT";
+  if (upper.includes("DAY") || upper === "A") return style === "excel" ? "Day" : "DAY";
+  if (!clean) return style === "excel" ? "Day" : "DAY";
+  return style === "excel" ? clean : clean.toUpperCase();
+}
+
+/** Resolves a human-readable shift badge (`DAY`, `NIGHT`, `DAY+NIGHT`) without ever leaking raw DB CUIDs. */
+export function resolvePlanningShiftLabel(
+  p: RecipePlanItem & { shift?: { id?: string; name?: string } | null },
+  defaultShiftName?: string,
+  shifts?: ShiftLookupItem[],
+  style: "compact" | "excel" = "compact"
+): string {
+  if (p.isDayNight) return style === "excel" ? "Day+Night (24h)" : "DAY+NIGHT";
+  if (style === "excel" && p.carriedOverFromShift) return p.carriedOverFromShift;
+
+  const directName = p.shiftName || p.shift?.name;
+  if (directName) return formatShiftText(directName, style);
+
   if (p.shiftId) {
-    if (p.shiftId.toLowerCase().includes("night")) return "NIGHT";
-    if (p.shiftId.toLowerCase().includes("day")) return "DAY";
-    return p.shiftId.toUpperCase();
+    const matched = shifts?.find((s) => s.id === p.shiftId);
+    if (matched?.name) return formatShiftText(matched.name, style);
+    const idLower = p.shiftId.toLowerCase();
+    if (idLower.includes("night")) return style === "excel" ? "Night" : "NIGHT";
+    if (idLower.includes("day")) return style === "excel" ? "Day" : "DAY";
   }
-  if (defaultShiftName && defaultShiftName.toUpperCase() !== "ALL" && !defaultShiftName.toUpperCase().includes("ALL")) {
-    if (defaultShiftName.toUpperCase().includes("NIGHT")) return "NIGHT";
-    if (defaultShiftName.toUpperCase().includes("DAY")) return "DAY";
-    return defaultShiftName.replace(/Shift/i, "").trim().toUpperCase();
+
+  if (defaultShiftName && !defaultShiftName.toUpperCase().includes("ALL")) {
+    return formatShiftText(defaultShiftName, style);
   }
-  return "DAY";
+  return style === "excel" ? "Day" : "DAY";
 }
 
 export function generatePlanningSheetHtml(data: TapePlanningPrintData): string {
-  const { date, shiftName, status, plans } = data;
+  const { date, shiftName, status, plans, shifts } = data;
 
   const totalShiftPlannedKg = plans
     .filter((p) => !p.isDayNight)
@@ -112,7 +133,7 @@ export function generatePlanningSheetHtml(data: TapePlanningPrintData): string {
           ${p.isDayNight ? `<span style="border: 1px solid #d97706; background: #fef3c7; color: #92400e; font-size: 6pt; padding: 1px 3px; border-radius: 2px; margin-left: 3px; display: inline-block;">Day+Night (24h)</span>` : ""}
         </td>
         <td style="text-align: center; font-weight: 700; font-family: monospace; font-size: 6.5pt; text-transform: uppercase;">
-          ${getShiftLabel(p, shiftName)}
+          ${resolvePlanningShiftLabel(p, shiftName, shifts)}
         </td>
         <td style="text-align: center; font-weight: 600;">${p.tapeType || "LPP"}</td>
         <td style="text-align: center; font-weight: 700; font-size: 6.5pt; white-space: nowrap;">${formatRpModeLabel(p.rpMode)}</td>
@@ -192,7 +213,7 @@ export function generatePlanningSheetHtml(data: TapePlanningPrintData): string {
           <tr>
             <td style="text-align: center; font-weight: 700; width: 20px;">${idx + 1}</td>
             <td style="font-weight: 700; font-family: monospace; font-size: 7.5pt; white-space: nowrap;">${p.recipeQuality || "—"}</td>
-            <td style="text-align: center; font-weight: 700; font-family: monospace; font-size: 6.5pt; text-transform: uppercase;">${getShiftLabel(p, shiftName)}</td>
+            <td style="text-align: center; font-weight: 700; font-family: monospace; font-size: 6.5pt; text-transform: uppercase;">${resolvePlanningShiftLabel(p, shiftName, shifts)}</td>
             <!-- PP -->
             <td style="text-align: right; font-family: monospace; font-weight: 600;">${formatKg(pp.qty)}</td>
             <td style="text-align: right; font-family: monospace; color: #475569; font-size: 6.5pt; background-color: #f8fafc;">${formatPct(pp.pct)}</td>
