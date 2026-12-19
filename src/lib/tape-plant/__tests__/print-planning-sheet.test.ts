@@ -242,4 +242,64 @@ describe("Tape Plant Minimalist Planning Sheet Print Engine", () => {
     expect(html).toContain("No recipe plan runs defined for this shift");
     expect(html).toContain("0 KG");
   });
+
+  it("should resolve Shift CUIDs via shifts lookup and never print raw DB CUIDs", () => {
+    const shifts = [
+      { id: "cmu6lhvwo000304lblj0wo94b", name: "Day" },
+      { id: "cmudm6q6m000004ldgozwglsl", name: "Night" },
+    ];
+    const html = generatePlanningSheetHtml({
+      date: "2026-12-19",
+      shiftName: "All Shifts (Day + Night)",
+      status: "SAVED",
+      shifts,
+      plans: [
+        {
+          id: "r1",
+          recipeQuality: "LOCAL/LPP/Y/500/64/HC",
+          tapeType: "LPP",
+          denier: 845,
+          tapeWidth: 2.98,
+          strength: 4.2,
+          eloPercent: 24,
+          bobbinMarking: "GREEN",
+          colour: "Yellow",
+          spacerSize: "7.15",
+          requiredAsh: 27.33,
+          ashPercent: 27.44,
+          plannedQtyKg: 2000,
+          omega: "",
+          vistPercent: "",
+          remarks: "",
+          shiftId: "cmu6lhvwo000304lblj0wo94b",
+          materials: [],
+        },
+        {
+          id: "r2",
+          recipeQuality: "UTCL/PP/Y/490/76/S1",
+          tapeType: "PP",
+          denier: 840,
+          tapeWidth: 2.45,
+          strength: 4.75,
+          eloPercent: 22,
+          bobbinMarking: "RED",
+          colour: "Yellow",
+          spacerSize: "6.15",
+          requiredAsh: 5.5,
+          ashPercent: 5.52,
+          plannedQtyKg: 1500,
+          omega: "",
+          vistPercent: "",
+          remarks: "",
+          shiftId: "cmudm6q6m000004ldgozwglsl",
+          materials: [],
+        },
+      ],
+    });
+
+    expect(html).not.toContain("CMU6LHVWO000304LBLJ0WO94B");
+    expect(html).not.toContain("CMUDM6Q6M000004LDGOZWGLSL");
+    expect(html).toContain(">DAY<");
+    expect(html).toContain(">NIGHT<");
+  });
 });
