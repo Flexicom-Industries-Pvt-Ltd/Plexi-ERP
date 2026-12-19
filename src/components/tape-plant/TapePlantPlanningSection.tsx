@@ -181,6 +181,7 @@ export function TapePlantPlanningSection({ date, shiftId, shiftName, shifts }: T
         shiftName,
         status,
         plans: recipePlans,
+        shifts: availableShifts,
       });
       toast.success("Excel plan downloaded successfully");
     } catch (err) {
@@ -221,8 +222,6 @@ export function TapePlantPlanningSection({ date, shiftId, shiftName, shifts }: T
         const loaded = data.plans.map((p: any) => ({
           id: p.id,
           clientUid: p.clientUid || p.id || generateTempId("client"),
-          shiftId: p.shiftId || undefined,
-          shiftName: p.shiftName || p.shift?.name || undefined,
           recipeQuality: p.recipeQuality || "",
           tapeType: p.tapeType || "PP",
           rpMode: normalizeRpMode(p.rpMode),
@@ -247,6 +246,11 @@ export function TapePlantPlanningSection({ date, shiftId, shiftName, shifts }: T
                 }))
               : DEFAULT_MATERIALS.map((m) => ({ material: m.material, quantity: "", percentage: "" })),
           isDayNight: Boolean(p.isDayNight),
+          shiftId: p.shiftId,
+          shiftName:
+            p.shiftName ||
+            p.shift?.name ||
+            availableShifts.find((s) => s.id === p.shiftId)?.name,
           carriedOverFromShift: p.carriedOverFromShift || undefined,
         }));
         setRecipePlans(loaded);
@@ -669,7 +673,10 @@ export function TapePlantPlanningSection({ date, shiftId, shiftName, shifts }: T
             materials: Array.isArray(p.materials) && p.materials.length > 0 ? p.materials : DEFAULT_MATERIALS.map((m) => ({ material: m.material, quantity: "", percentage: "" })),
             isDayNight: Boolean(p.isDayNight),
             shiftId: p.shiftId,
-            shiftName: p.shiftName || p.shift?.name,
+            shiftName:
+              p.shiftName ||
+              p.shift?.name ||
+              availableShifts.find((s) => s.id === p.shiftId)?.name,
           }))
         );
       }
@@ -2042,6 +2049,7 @@ export function TapePlantPlanningSection({ date, shiftId, shiftName, shifts }: T
         shiftName={shiftName}
         status={status}
         plans={recipePlans}
+        shifts={availableShifts}
       />
     </div>
   );
