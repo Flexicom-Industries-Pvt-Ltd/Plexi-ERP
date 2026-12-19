@@ -4,7 +4,9 @@ import {
   calculatePermissibleTapeAsh,
   calculateProfileTotal,
   buildMaterialsForRecipeMode,
+  rescaleMaterialsForPlannedQty,
   resolveRecipeProfileForMode,
+  updateMaterialRowBidirectional,
 } from "../recipe-formulation";
 import { TAPELINE_MASTER_RECIPES } from "../tapeline-master-data";
 import {
@@ -98,5 +100,44 @@ describe("Tapeline Master Dual Formulation & Ash Engine", () => {
     const whiteWithoutProfile = resolveRecipeProfileForMode(whiteAdani, "WITHOUT_RP");
     expect(whiteWithoutProfile.rp1Percent).toBe(0);
     expect(whiteWithoutProfile.ppPercent).toBe(92.4);
+  });
+
+  it("synchronizes material Qty (KG) and % bidirectionally on edit and rescale", () => {
+    const base = [
+      { material: "PP", quantity: 1648, percentage: 82.4 },
+      { material: "CC", quantity: 62, percentage: 3.1 },
+      { material: "LDPE 040", quantity: "", percentage: "" },
+    ];
+
+    // Editing % updates Qty even when Qty was already non-zero
+    const afterPctEdit = updateMaterialRowBidirectional(base, 0, "percentage", "80", 2000);
+    expect(afterPctEdit[0]).toEqual({ material: "PP", percentage: "80", quantity: 1600 });
+
+    // Setting % to 0 resets non-zero Qty to 0
+    const afterPctZero = updateMaterialRowBidirectional(afterPctEdit, 1, "percentage", "0", 2000);
+    expect(afterPctZero[1]).toEqual({ material: "CC", percentage: "0", quantity: 0 });
+
+    // Editing Qty updates % cleanly
+    const afterQtyEdit = updateMaterialRowBidirectional(afterPctZero, 2, "quantity", "20", 2000);
+    expect(afterQtyEdit[2]).toEqual({ material: "LDPE 040", quantity: "20", percentage: 1 });
+
+    // Editing an existing non-zero Qty updates % cleanly
+    const afterQtyAdjust = updateMaterialRowBidirectional(afterQtyEdit, 0, "quantity", "1550", 2000);
+    expect(afterQtyAdjust[0]).toEqual({ material: "PP", quantity: "1550", percentage: 77.5 });
+
+    // Clearing either field clears the paired value
+    const afterClear = updateMaterialRowBidirectional(afterQtyAdjust, 2, "quantity", "", 2000);
+    expect(afterClear[2]).toEqual({ material: "LDPE 040", quantity: "", percentage: "" });
+
+    // Rescaling Planned KG recalculates quantities from percentages
+    const rescaled = rescaleMaterialsForPlannedQty(
+      [
+        { material: "PP", quantity: 1600, percentage: 80 },
+        { material: "Custom", quantity: 250, percentage: "" },
+      ],
+      1000
+    );
+    expect(rescaled[0].quantity).toBe(800);
+    expect(rescaled[1].percentage).toBe(25);
   });
 });
