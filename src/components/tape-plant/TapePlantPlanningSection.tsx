@@ -38,7 +38,10 @@ import {
 import {
   buildMaterialsForRecipeMode,
   calculateActualAshContent,
+  rescaleMaterialsForPlannedQty,
   resolveRecipeProfileForMode,
+  round2,
+  updateMaterialRowBidirectional,
 } from "@/lib/tape-plant/recipe-formulation";
 import { QualityCombobox } from "./QualityCombobox";
 import { useProductionShifts } from "@/hooks/useProductionShifts";
@@ -447,36 +450,14 @@ export function TapePlantPlanningSection({ date, shiftId, shiftName, shifts }: T
   };
 
   const handlePlannedQtyChange = (newQtyStr: string) => {
-    const qty = Number(newQtyStr) || 0;
-    const updatedMaterials = currentPlan.materials.map((m) => {
-      const pct = Number(m.percentage);
-      return {
-        ...m,
-        quantity: pct && qty > 0 ? Number(((qty * pct) / 100).toFixed(2)) : m.quantity,
-      };
-    });
     updateCurrentPlan({
       plannedQtyKg: newQtyStr,
-      materials: updatedMaterials,
+      materials: rescaleMaterialsForPlannedQty(currentPlan.materials, newQtyStr),
     });
   };
 
   const handleMaterialsChange = (newMaterials: MaterialRow[]) => {
-    const plannedQty = Number(currentPlan.plannedQtyKg) || 0;
-    const processed = newMaterials.map((m) => {
-      const pct = m.percentage !== "" && m.percentage !== null && m.percentage !== undefined ? Number(m.percentage) : null;
-      const qty = m.quantity !== "" && m.quantity !== null && m.quantity !== undefined ? Number(m.quantity) : null;
-
-      let finalQty = m.quantity;
-      if (pct !== null && plannedQty > 0 && (qty === null || qty === 0)) {
-        finalQty = Number(((plannedQty * pct) / 100).toFixed(2));
-      }
-      return {
-        ...m,
-        quantity: finalQty,
-      };
-    });
-    updateCurrentPlan({ materials: processed });
+    updateCurrentPlan({ materials: newMaterials });
   };
 
   const handleAddRecipe = () => {
@@ -846,16 +827,11 @@ export function TapePlantPlanningSection({ date, shiftId, shiftName, shifts }: T
 
   // Handle planned qty change for a specific row (recalculates materials)
   const handlePlannedQtyChangeForRow = (index: number, newQtyStr: string) => {
-    const qty = Number(newQtyStr) || 0;
     const plan = recipePlans[index];
-    const updatedMaterials = plan.materials.map((m) => {
-      const pct = Number(m.percentage);
-      return {
-        ...m,
-        quantity: pct && qty > 0 ? Number(((qty * pct) / 100).toFixed(2)) : "",
-      };
+    updatePlanAt(index, {
+      plannedQtyKg: newQtyStr,
+      materials: rescaleMaterialsForPlannedQty(plan.materials, newQtyStr),
     });
-    updatePlanAt(index, { plannedQtyKg: newQtyStr, materials: updatedMaterials });
   };
 
   // Handle recipe code change for a specific row
@@ -931,20 +907,27 @@ export function TapePlantPlanningSection({ date, shiftId, shiftName, shifts }: T
     toast.success(`Switched ${match.code} to ${formatRpModeLabel(normalizedNext)} blend`);
   };
 
-  // Handle materials change for a specific row
-  const handleMaterialsChangeForRow = (index: number, newMaterials: MaterialRow[]) => {
+  // Handle bidirectional Qty (KG) <-> % recalculation for a specific material row
+  const handleMaterialFieldChangeForRow = (
+    index: number,
+    mIdx: number,
+    field: "material" | "quantity" | "percentage",
+    rawValue: string
+  ) => {
     const plan = recipePlans[index];
-    const plannedQty = Number(plan.plannedQtyKg) || 0;
-    const processed = newMaterials.map((m) => {
-      const pct = m.percentage !== "" && m.percentage !== null && m.percentage !== undefined ? Number(m.percentage) : null;
-      const qty = m.quantity !== "" && m.quantity !== null && m.quantity !== undefined ? Number(m.quantity) : null;
-      let finalQty = m.quantity;
-      if (pct !== null && plannedQty > 0 && (qty === null || qty === 0)) {
-        finalQty = Number(((plannedQty * pct) / 100).toFixed(2));
-      }
-      return { ...m, quantity: finalQty };
-    });
-    updatePlanAt(index, { materials: processed });
+    const updatedMaterials = updateMaterialRowBidirectional(
+      plan.materials,
+      mIdx,
+      field,
+      rawValue,
+      plan.plannedQtyKg
+    );
+    updatePlanAt(index, { materials: updatedMaterials });
+  };
+
+  // Handle full materials array replacement (e.g. row deletion)
+  const handleMaterialsChangeForRow = (index: number, newMaterials: MaterialRow[]) => {
+    updatePlanAt(index, { materials: newMaterials });
   };
 
   // Cell input classes for the grid (comfortably sized for shop-floor legibility)
@@ -1200,8 +1183,8 @@ export function TapePlantPlanningSection({ date, shiftId, shiftName, shifts }: T
                 const isActive = activeRecipeIndex === index;
                 const isExpanded = expandedRows.has(index);
                 const rowBg = isActive ? "bg-sky-50/50" : index % 2 === 0 ? "bg-white" : "bg-slate-50/40";
-                const rowMaterialTotalQty = plan.materials.reduce((sum, m) => sum + (Number(m.quantity) || 0), 0);
-                const rowMaterialTotalPct = plan.materials.reduce((sum, m) => sum + (Number(m.percentage) || 0), 0);
+                const rowMaterialTotalQty = round2(plan.materials.reduce((sum, m) => sum + (Number(m.quantity) || 0), 0));
+                const rowMaterialTotalPct = round2(plan.materials.reduce((sum, m) => sum + (Number(m.percentage) || 0), 0));
 
                 return (
                   <React.Fragment key={plan.clientUid || plan.id}>
@@ -1501,29 +1484,17 @@ export function TapePlantPlanningSection({ date, shiftId, shiftName, shifts }: T
                                     <tr key={mIdx} className="border-t border-slate-100 hover:bg-sky-50/30">
                                       <td className="px-2 py-1 border-r border-slate-200">
                                         <input type="text" value={m.material}
-                                          onChange={(e) => {
-                                            const newMats = [...plan.materials];
-                                            newMats[mIdx] = { ...newMats[mIdx], material: e.target.value };
-                                            handleMaterialsChangeForRow(index, newMats);
-                                          }}
+                                          onChange={(e) => handleMaterialFieldChangeForRow(index, mIdx, "material", e.target.value)}
                                           className="w-full h-7 px-1.5 text-xs font-semibold text-slate-800 bg-transparent outline-none focus:bg-sky-50 rounded" />
                                       </td>
                                       <td className="px-2 py-1 border-r border-slate-200">
-                                        <input type="number" value={m.quantity} placeholder="0"
-                                          onChange={(e) => {
-                                            const newMats = [...plan.materials];
-                                            newMats[mIdx] = { ...newMats[mIdx], quantity: e.target.value };
-                                            handleMaterialsChangeForRow(index, newMats);
-                                          }}
+                                        <input type="number" step="0.01" value={m.quantity} placeholder="0"
+                                          onChange={(e) => handleMaterialFieldChangeForRow(index, mIdx, "quantity", e.target.value)}
                                           className="w-full h-7 px-1.5 text-xs font-mono text-slate-800 bg-transparent outline-none focus:bg-sky-50 rounded text-right" />
                                       </td>
                                       <td className="px-2 py-1">
-                                        <input type="number" value={m.percentage} placeholder="0"
-                                          onChange={(e) => {
-                                            const newMats = [...plan.materials];
-                                            newMats[mIdx] = { ...newMats[mIdx], percentage: e.target.value };
-                                            handleMaterialsChangeForRow(index, newMats);
-                                          }}
+                                        <input type="number" step="0.01" value={m.percentage} placeholder="0"
+                                          onChange={(e) => handleMaterialFieldChangeForRow(index, mIdx, "percentage", e.target.value)}
                                           className="w-full h-7 px-1.5 text-xs font-mono text-slate-800 bg-transparent outline-none focus:bg-sky-50 rounded text-right" />
                                       </td>
                                     </tr>
@@ -1572,8 +1543,8 @@ export function TapePlantPlanningSection({ date, shiftId, shiftName, shifts }: T
           {recipePlans.map((plan, index) => {
             const isActive = activeRecipeIndex === index;
             const isExpanded = expandedRows.has(index);
-            const rowMaterialTotalQty = plan.materials.reduce((sum, m) => sum + (Number(m.quantity) || 0), 0);
-            const rowMaterialTotalPct = plan.materials.reduce((sum, m) => sum + (Number(m.percentage) || 0), 0);
+            const rowMaterialTotalQty = round2(plan.materials.reduce((sum, m) => sum + (Number(m.quantity) || 0), 0));
+            const rowMaterialTotalPct = round2(plan.materials.reduce((sum, m) => sum + (Number(m.percentage) || 0), 0));
 
             return (
               <div
@@ -1938,37 +1909,27 @@ export function TapePlantPlanningSection({ date, shiftId, shiftName, shifts }: T
                                 type="text"
                                 value={m.material}
                                 placeholder="Material"
-                                onChange={(e) => {
-                                  const newMats = [...plan.materials];
-                                  newMats[mIdx] = { ...newMats[mIdx], material: e.target.value };
-                                  handleMaterialsChangeForRow(index, newMats);
-                                }}
+                                onChange={(e) => handleMaterialFieldChangeForRow(index, mIdx, "material", e.target.value)}
                                 className="w-full h-8 px-2 text-xs font-semibold rounded border border-slate-200 bg-slate-50/70"
                               />
                             </div>
                             <div className="col-span-4">
                               <input
                                 type="number"
+                                step="0.01"
                                 value={m.quantity}
                                 placeholder="0"
-                                onChange={(e) => {
-                                  const newMats = [...plan.materials];
-                                  newMats[mIdx] = { ...newMats[mIdx], quantity: e.target.value };
-                                  handleMaterialsChangeForRow(index, newMats);
-                                }}
+                                onChange={(e) => handleMaterialFieldChangeForRow(index, mIdx, "quantity", e.target.value)}
                                 className="w-full h-8 px-1.5 text-xs font-mono text-right rounded border border-slate-200 bg-white"
                               />
                             </div>
                             <div className="col-span-2">
                               <input
                                 type="number"
+                                step="0.01"
                                 value={m.percentage}
                                 placeholder="0"
-                                onChange={(e) => {
-                                  const newMats = [...plan.materials];
-                                  newMats[mIdx] = { ...newMats[mIdx], percentage: e.target.value };
-                                  handleMaterialsChangeForRow(index, newMats);
-                                }}
+                                onChange={(e) => handleMaterialFieldChangeForRow(index, mIdx, "percentage", e.target.value)}
                                 className="w-full h-8 px-1 text-xs font-mono text-right rounded border border-slate-200 bg-white"
                               />
                             </div>
