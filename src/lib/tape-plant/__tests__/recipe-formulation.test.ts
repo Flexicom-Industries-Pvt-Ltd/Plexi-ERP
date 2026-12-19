@@ -40,7 +40,7 @@ describe("Tapeline Master Dual Formulation & Ash Engine", () => {
       (r) => r.code === "TOP/PP/WHT/500/76/HC"
     )!;
     expect(calculateActualAshContent(topPpWht.withoutRpComposition, "WITHOUT_RP")).toBe(20);
-    expect(calculateActualAshContent(topPpWht.withRpComposition, "WITH_RP")).toBe(20.2);
+    expect(calculateActualAshContent(topPpWht.withRpComposition, "WITH_RP")).toBe(20.04);
 
     const sterlingWht = TAPELINE_MASTER_RECIPES.find(
       (r) => r.code === "STRL/LPP/WHT/550/72/HC"
@@ -85,15 +85,15 @@ describe("Tapeline Master Dual Formulation & Ash Engine", () => {
     expect(getPct(withMats, TAPE_MATERIAL_RP_YELLOW)).toBe(10);
     expect(getQty(withMats, TAPE_MATERIAL_RP_YELLOW)).toBe(200);
 
-    // White quality includes LDPE 040 (1%) and swaps RP White between 0% and 20%
+    // White quality includes LDPE 040 (1%) and swaps RP White between 0% and 12% (03.12.26 master)
     const whiteAdani = TAPELINE_MASTER_RECIPES.find(
       (r) => r.code === "AMB-NVCO/LPP/WHT/500/64/S1"
     )!;
     const whiteWithRp = buildMaterialsForRecipeMode(whiteAdani, "WITH_RP", 1000);
     expect(getPct(whiteWithRp, TAPE_MATERIAL_LDPE_040)).toBe(1);
     expect(getQty(whiteWithRp, TAPE_MATERIAL_LDPE_040)).toBe(10);
-    expect(getPct(whiteWithRp, TAPE_MATERIAL_RP_WHITE)).toBe(20);
-    expect(getQty(whiteWithRp, TAPE_MATERIAL_RP_WHITE)).toBe(200);
+    expect(getPct(whiteWithRp, TAPE_MATERIAL_RP_WHITE)).toBe(12);
+    expect(getQty(whiteWithRp, TAPE_MATERIAL_RP_WHITE)).toBe(120);
 
     const whiteWithoutProfile = resolveRecipeProfileForMode(whiteAdani, "WITHOUT_RP");
     expect(whiteWithoutProfile.rp1Percent).toBe(0);

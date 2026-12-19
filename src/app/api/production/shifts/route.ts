@@ -43,8 +43,8 @@ export async function GET() {
     if (!dbShifts || dbShifts.length === 0) {
       try {
         const defaultShifts = [
-          { name: "Day Shift", startTime: "08:00", endTime: "20:00", isNightShift: false, isActive: true },
-          { name: "Night Shift", startTime: "20:00", endTime: "08:00", isNightShift: true, isActive: true },
+          { name: "Day", startTime: "08:00", endTime: "20:00", isNightShift: false, isActive: true },
+          { name: "Night", startTime: "20:00", endTime: "08:00", isNightShift: true, isActive: true },
         ];
         for (const s of defaultShifts) {
           await db.shift.upsert({
