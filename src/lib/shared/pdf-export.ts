@@ -336,6 +336,32 @@ function normalizeTableHeadersForCapture(doc: Document): void {
   }
 }
 
+/**
+ * Neutralizes Tailwind CSS Preflight's global `img { display: block }` ONLY on
+ * `html2canvas`'s hidden 1x1 `FontMetrics` measurement `<img>` injected into
+ * the parent `document.body`. Without this, `img` wraps to a new line below
+ * `<span>Hidden Text</span>` and shifts every text baseline in PDFs downward.
+ */
+async function withCleanHtml2CanvasFontMetrics<T>(fn: () => Promise<T>): Promise<T> {
+  if (typeof document === "undefined" || !document.head) {
+    return fn();
+  }
+  const styleEl = document.createElement("style");
+  styleEl.id = "plexi-h2c-fontmetrics-fix";
+  styleEl.textContent = `
+    body > div[style*="visibility: hidden"][style*="white-space: nowrap"] > img[width="1"][height="1"],
+    img[src^="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"] {
+      display: inline !important;
+    }
+  `;
+  document.head.appendChild(styleEl);
+  try {
+    return await fn();
+  } finally {
+    styleEl.remove();
+  }
+}
+
 const CAPTURE_NORMALIZATION_STYLE = `
 <style id="plexi-pdf-capture-normalize">
   .no-print { display: none !important; }
@@ -467,16 +493,18 @@ export async function generatePdfFileFromHtml(
       }
     }
 
-    const canvas = await html2canvas(targetBody, {
-      scale: 2,
-      useCORS: true,
-      backgroundColor: "#ffffff",
-      width: captureWidth,
-      windowWidth: captureWidth,
-      height: contentHeight,
-      windowHeight: contentHeight,
-      logging: false,
-    });
+    const canvas = await withCleanHtml2CanvasFontMetrics(() =>
+      html2canvas(targetBody, {
+        scale: 2,
+        useCORS: true,
+        backgroundColor: "#ffffff",
+        width: captureWidth,
+        windowWidth: captureWidth,
+        height: contentHeight,
+        windowHeight: contentHeight,
+        logging: false,
+      })
+    );
 
     const pdf = new jsPDF({
       orientation,
