@@ -259,6 +259,9 @@ export function LoomReadingSheetSection() {
   };
 
   const flushUnsavedChangesRef = useRef<(() => void) | null>(null);
+  const isSavingRef = useRef(false);
+  const pendingSaveRef = useRef<string | null>(null);
+  const triggerAutoSaveRef = useRef<((isImmediate?: boolean, keepalive?: boolean) => Promise<void>) | null>(null);
 
   // Persist selected date & shift to localStorage (flushing dirty edits first)
   const handleDateChange = (newDate: string) => {
@@ -444,10 +447,7 @@ export function LoomReadingSheetSection() {
   const broadcastSyncRef = useRef(realtime.broadcastSync);
   broadcastSyncRef.current = realtime.broadcastSync;
 
-  // Immediate or debounced auto-save function with in-flight queuing
-  const isSavingRef = useRef(false);
-  const pendingSaveRef = useRef<string | null>(null);
-  const triggerAutoSaveRef = useRef<((isImmediate?: boolean, keepalive?: boolean) => Promise<void>) | null>(null);
+  // Immediate or debounced auto-save function with in-flight queuing (refs declared above for hook order)
 
   const buildCompactSaveBody = useCallback((currentPayload: any) => {
     const deletedEntries = Array.from(deletedEntriesRef.current).map((k) => {
