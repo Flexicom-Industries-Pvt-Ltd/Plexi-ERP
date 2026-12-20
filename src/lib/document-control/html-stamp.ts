@@ -85,6 +85,17 @@ export function stampControlledPrintHtml(
     stamped = stamped.replace(baseRegex, escapedDocRef);
   }
 
+  // Ensure <title> reflects the canonical revisioned docRef for print preview & PDF filenames
+  if (/<title[^>]*>[\s\S]*?<\/title>/i.test(stamped)) {
+    stamped = stamped.replace(/<title[^>]*>([\s\S]*?)<\/title>/i, (full, inner) =>
+      String(inner).includes(escapedDocRef)
+        ? full
+        : `<title>${escapedDocRef} — ${String(inner).trim()}</title>`
+    );
+  } else if (/<head[^>]*>/i.test(stamped)) {
+    stamped = stamped.replace(/<head[^>]*>/i, (m) => `${m}\n<title>${escapedDocRef}</title>`);
+  }
+
   const isRetracted = meta.status === "RETRACTED";
   const isOfflineDraft = Boolean(meta.isOfflineDraft);
   const issuedTs = formatStampTimestamp(meta.issuedAt);

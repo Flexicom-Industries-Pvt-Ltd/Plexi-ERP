@@ -5,7 +5,7 @@ import { LaminationRawMaterialReportData } from "@/lib/lamination/lamination-raw
 import {
   generateRawMaterialReportHtml,
 } from "@/lib/lamination/print-raw-material-report";
-import { WhatsAppShareButton } from "@/components/shared/WhatsAppShareButton";
+import { DownloadPdfButton } from "@/components/shared/DownloadPdfButton";
 import { issueAndPrintDocument } from "@/lib/document-control/client-issue";
 import { IssueDocumentDescriptor } from "@/lib/document-control/document-registry";
 import { exportRawMaterialReportExcel } from "@/lib/lamination/raw-material-export";
@@ -103,11 +103,10 @@ export function RawMaterialPrintModal({
           </div>
 
           <div className="flex items-center gap-2">
-            <WhatsAppShareButton
+            <DownloadPdfButton
               getHtml={() => generateRawMaterialReportHtml(reportData)}
               fileName={docRef}
               title={`Lamination Raw Material Report (${reportData.date})`}
-              message={`Lamination Raw Material Consumption — ${reportData.date} • ${reportData.shiftName} (Ref: ${docRef})`}
               documentMeta={documentMeta}
             />
             <button

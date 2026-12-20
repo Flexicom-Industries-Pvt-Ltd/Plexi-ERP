@@ -5,7 +5,7 @@ import { PrintingDailyReportData, computePrintingTotals } from "@/lib/printing/p
 import {
   generatePrintingReportHtml,
 } from "@/lib/printing/print-printing-report";
-import { WhatsAppShareButton } from "@/components/shared/WhatsAppShareButton";
+import { DownloadPdfButton } from "@/components/shared/DownloadPdfButton";
 import { issueAndPrintDocument } from "@/lib/document-control/client-issue";
 import { IssueDocumentDescriptor } from "@/lib/document-control/document-registry";
 import { exportPrintingReportExcel } from "@/lib/printing/printing-export";
@@ -100,11 +100,10 @@ export function PrintingReportPrintModal({
           </div>
 
           <div className="flex items-center gap-2">
-            <WhatsAppShareButton
+            <DownloadPdfButton
               getHtml={() => generatePrintingReportHtml(data)}
               fileName={docRef}
               title={`Printing Daily Production Report (${data.date})`}
-              message={`Printing Daily Production Report — ${data.date} • ${data.shiftName} (Ref: ${docRef})`}
               documentMeta={documentMeta}
             />
             <button
