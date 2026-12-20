@@ -17,6 +17,8 @@ import {
   Printer,
   ChevronDown,
   ChevronUp,
+  Maximize2,
+  Minimize2,
 } from "lucide-react";
 import { RecipeQualityBadge } from "./RecipeQualityBadge";
 import { OperatorSelect } from "./OperatorSelect";
@@ -80,6 +82,16 @@ export function PostProductionSection({ date, shiftId, shiftName }: PostProducti
   const [entries, setEntries] = useState<RecipePostProductionEntry[]>([]);
   const [showPrintModal, setShowPrintModal] = useState(false);
   const [expandedRuns, setExpandedRuns] = useState<Set<number>>(new Set());
+  const [isFullscreen, setIsFullscreen] = useState(false);
+
+  useEffect(() => {
+    if (!isFullscreen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setIsFullscreen(false);
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isFullscreen]);
 
   const fetchPostProductionData = useCallback(
     async (opts?: boolean | { silent?: boolean; showSyncToast?: boolean }) => {
@@ -629,7 +641,59 @@ export function PostProductionSection({ date, shiftId, shiftName }: PostProducti
             </div>
           </div>
 
-          {/* ── Mobile Toolbar (Expand All / Collapse All on < md) ── */}
+          {/* ── Entry Sheet Container (Expand / Fullscreen toggle matching other sheets) ── */}
+          <div
+            className={
+              isFullscreen
+                ? "fixed inset-0 z-50 bg-background flex flex-col p-4 md:p-6 shadow-2xl overflow-hidden"
+                : "bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden"
+            }
+          >
+            {/* Entry Sheet Toolbar */}
+            <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
+              <div className="flex items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setIsFullscreen((prev) => !prev)}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 transition-all shadow-2xs cursor-pointer active:scale-95 shrink-0"
+                  title={isFullscreen ? "Collapse back to normal view (Esc)" : "Expand entry sheet to fullscreen"}
+                >
+                  {isFullscreen ? (
+                    <>
+                      <Minimize2 className="h-3.5 w-3.5 text-sky-600" />
+                      <span>Collapse</span>
+                    </>
+                  ) : (
+                    <>
+                      <Maximize2 className="h-3.5 w-3.5 text-sky-600" />
+                      <span>Expand</span>
+                    </>
+                  )}
+                </button>
+                <span className="text-xs font-bold text-slate-800 uppercase tracking-wider">
+                  Post Production Entry Sheet
+                </span>
+              </div>
+              <div className="flex items-center gap-2.5">
+                {isFullscreen && (autoSaving ? (
+                  <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-600">
+                    <Loader2 className="h-3 w-3 animate-spin text-primary" />
+                    Saving...
+                  </span>
+                ) : lastAutoSavedAt ? (
+                  <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700">
+                    <CheckCircle className="h-3 w-3 text-emerald-600" />
+                    Saved
+                  </span>
+                ) : null)}
+                <span className="text-[11px] text-slate-500 font-medium">
+                  {entries.length} {entries.length === 1 ? "recipe run" : "recipe runs"}
+                </span>
+              </div>
+            </div>
+
+            <div className={isFullscreen ? "flex-1 overflow-y-auto p-3 sm:p-4 space-y-4 bg-slate-50/60" : "p-3 sm:p-4 space-y-4 bg-slate-50/40"}>
+              {/* ── Mobile Toolbar (Expand All / Collapse All on < md) ── */}
           <div className="flex md:hidden items-center justify-between p-3 bg-white rounded-xl border border-slate-200 shadow-xs text-xs font-semibold text-slate-600">
             <div className="flex items-center gap-2">
               <span className="font-bold text-slate-900">{entries.length}</span>
@@ -1001,6 +1065,8 @@ export function PostProductionSection({ date, shiftId, shiftName }: PostProducti
               );
             })}
           </fieldset>
+            </div>
+          </div>
         </>
       )}
 
