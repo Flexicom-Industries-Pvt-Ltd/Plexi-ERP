@@ -12,7 +12,7 @@ import {
   generateTransportSlipHtml,
   GatePrintEntry,
 } from "@/lib/gate/print-transport-slip";
-import { WhatsAppShareButton } from "@/components/shared/WhatsAppShareButton";
+import { DownloadPdfButton } from "@/components/shared/DownloadPdfButton";
 import { issueAndPrintDocument } from "@/lib/document-control/client-issue";
 import { IssueDocumentDescriptor } from "@/lib/document-control/document-registry";
 
@@ -160,13 +160,12 @@ export function TransportSlipModal({ open, onClose, entry }: TransportSlipModalP
           </div>
 
           <div className="flex items-center gap-2">
-            <WhatsAppShareButton
+            <DownloadPdfButton
               getHtml={() => generateTransportSlipHtml(entry)}
               fileName={baseRef}
               title={`Transport Slip / Gate Pass #${entry.entryNumber}`}
-              message={`Gate Pass #${entry.entryNumber} — Truck: ${entry.truckNumber || "—"}`}
               documentMeta={documentMeta}
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg bg-[#25D366] hover:bg-[#1ebe5b] disabled:opacity-60 text-slate-950 transition-colors shadow-xs cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-60 text-white transition-colors shadow-xs cursor-pointer"
             />
             <button
               onClick={handlePrint}

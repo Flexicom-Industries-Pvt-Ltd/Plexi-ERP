@@ -39,7 +39,7 @@ export const DOCUMENT_TYPES = [
 
 export type DocumentTypeCode = (typeof DOCUMENT_TYPES)[number]["value"];
 
-export type DocumentChannel = "PRINT" | "WHATSAPP_PDF";
+export type DocumentChannel = "PRINT" | "PDF_DOWNLOAD" | "WHATSAPP_PDF";
 
 export interface IssueDocumentDescriptor {
   baseRef: string;

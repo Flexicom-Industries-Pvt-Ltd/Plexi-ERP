@@ -12,7 +12,7 @@ import {
   generateRawMaterialSheetHtml,
   RawMaterialPrintData,
 } from "@/lib/tape-plant/print-raw-material-sheet";
-import { WhatsAppShareButton } from "@/components/shared/WhatsAppShareButton";
+import { DownloadPdfButton } from "@/components/shared/DownloadPdfButton";
 import { issueAndPrintDocument } from "@/lib/document-control/client-issue";
 import { IssueDocumentDescriptor } from "@/lib/document-control/document-registry";
 import { exportTapePlantRawMaterialExcel } from "@/lib/tape-plant/raw-material-export";
@@ -153,11 +153,10 @@ export function RawMaterialPrintPreviewModal({
           </div>
 
           <div className="flex items-center gap-2">
-            <WhatsAppShareButton
+            <DownloadPdfButton
               getHtml={() => generateRawMaterialSheetHtml(rawMatPrintData)}
               fileName={docRef}
               title={`Tape Plant Raw Material Sheet (${date})`}
-              message={`Tape Plant Raw Material Consumption — ${date} • ${shiftName} (Ref: ${docRef})`}
               documentMeta={documentMeta}
             />
             <button

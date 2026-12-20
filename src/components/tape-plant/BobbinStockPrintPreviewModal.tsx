@@ -20,7 +20,7 @@ import {
   exportBobbinStockExcel,
   generateBobbinStockSheetHtml,
 } from "@/lib/tape-plant/bobbin-stock";
-import { WhatsAppShareButton } from "@/components/shared/WhatsAppShareButton";
+import { DownloadPdfButton } from "@/components/shared/DownloadPdfButton";
 import { issueAndPrintDocument } from "@/lib/document-control/client-issue";
 import { IssueDocumentDescriptor } from "@/lib/document-control/document-registry";
 
@@ -125,7 +125,7 @@ export function BobbinStockPrintPreviewModal({
           </div>
 
           <div className="flex items-center gap-2">
-            <WhatsAppShareButton
+            <DownloadPdfButton
               getHtml={() =>
                 generateBobbinStockSheetHtml({
                   dateDescription,
@@ -136,7 +136,6 @@ export function BobbinStockPrintPreviewModal({
               }
               fileName={docRef}
               title={`Bobbin & Crate Stock Summary (${docDate})`}
-              message={`Bobbin Stock Summary — ${dateDescription} • ${shiftDescription} (Ref: ${docRef})`}
               documentMeta={documentMeta}
             />
             <button

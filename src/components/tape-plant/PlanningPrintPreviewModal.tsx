@@ -17,7 +17,7 @@ import {
   resolvePlanningShiftLabel,
   ShiftLookupItem,
 } from "@/lib/tape-plant/print-planning-sheet";
-import { WhatsAppShareButton } from "@/components/shared/WhatsAppShareButton";
+import { DownloadPdfButton } from "@/components/shared/DownloadPdfButton";
 import { issueAndPrintDocument } from "@/lib/document-control/client-issue";
 import { IssueDocumentDescriptor } from "@/lib/document-control/document-registry";
 
@@ -180,13 +180,12 @@ export function PlanningPrintPreviewModal({
           </div>
 
           <div className="flex items-center gap-2">
-            <WhatsAppShareButton
+            <DownloadPdfButton
               getHtml={() =>
                 generatePlanningSheetHtml({ date, shiftName, status, plans, shifts })
               }
               fileName={docRef}
               title={`Tape Plant Shift Plan (${date})`}
-              message={`Tape Plant Shift Plan — ${date} • ${shiftName} • ${plans.length} Recipe(s) (Ref: ${docRef})`}
               documentMeta={documentMeta}
             />
             <button

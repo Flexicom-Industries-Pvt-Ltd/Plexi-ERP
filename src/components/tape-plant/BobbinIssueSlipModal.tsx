@@ -6,7 +6,7 @@ import {
   BobbinIssueSlipData,
   generateBobbinIssueSlipHtml,
 } from "@/lib/tape-plant/print-bobbin-issue-slip";
-import { WhatsAppShareButton } from "@/components/shared/WhatsAppShareButton";
+import { DownloadPdfButton } from "@/components/shared/DownloadPdfButton";
 import { issueAndPrintDocument } from "@/lib/document-control/client-issue";
 import { IssueDocumentDescriptor } from "@/lib/document-control/document-registry";
 
@@ -74,11 +74,10 @@ export function BobbinIssueSlipModal({ open, onClose, data, slipData }: BobbinIs
             </div>
           </div>
           <div className="flex items-center gap-2">
-            <WhatsAppShareButton
+            <DownloadPdfButton
               getHtml={() => generateBobbinIssueSlipHtml(activeData)}
               fileName={baseRef}
               title={`Bobbin Issue Slip (${activeData.slipNumber})`}
-              message={`Bobbin Issue Slip ${activeData.slipNumber} -> ${targetLoom} • ${activeData.weightKg.toFixed(2)} kg`}
               documentMeta={documentMeta}
             />
             <button

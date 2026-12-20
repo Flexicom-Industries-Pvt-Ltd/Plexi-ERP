@@ -13,7 +13,7 @@ import { exportLoomReadingSheetExcel } from "@/lib/loom/loom-reading-export";
 import {
   generateLoomReadingHtml,
 } from "@/lib/loom/print-loom-reading";
-import { WhatsAppShareButton } from "@/components/shared/WhatsAppShareButton";
+import { DownloadPdfButton } from "@/components/shared/DownloadPdfButton";
 import { issueAndPrintDocument } from "@/lib/document-control/client-issue";
 import { IssueDocumentDescriptor } from "@/lib/document-control/document-registry";
 
@@ -220,11 +220,10 @@ export function LoomReadingPrintPreviewModal({
 
           {/* Action Buttons */}
           <div className="flex items-center gap-2">
-            <WhatsAppShareButton
+            <DownloadPdfButton
               getHtml={() => generateLoomReadingHtml(readingOptions)}
               fileName={docRef}
               title={`2 Hours Loom Reading Sheet (${date})`}
-              message={`2 Hours Loom Reading Sheet — ${date} • ${shiftName} • ${totalMeters.toLocaleString()} m (Ref: ${docRef})`}
               documentMeta={documentMeta}
             />
             <button

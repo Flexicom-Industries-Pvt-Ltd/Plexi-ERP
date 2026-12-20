@@ -5,7 +5,7 @@ import { ValvomaticSummaryResult } from "@/lib/valvomatic/valvomatic-types";
 import {
   generateValvomaticSummaryHtml,
 } from "@/lib/valvomatic/print-valvomatic-summary";
-import { WhatsAppShareButton } from "@/components/shared/WhatsAppShareButton";
+import { DownloadPdfButton } from "@/components/shared/DownloadPdfButton";
 import { issueAndPrintDocument } from "@/lib/document-control/client-issue";
 import { IssueDocumentDescriptor, sanitizeBaseRef } from "@/lib/document-control/document-registry";
 import { exportValvomaticSummaryExcel } from "@/lib/valvomatic/valvomatic-export";
@@ -85,11 +85,10 @@ export function ValvomaticSummaryPrintModal({
           </div>
 
           <div className="flex items-center gap-2">
-            <WhatsAppShareButton
+            <DownloadPdfButton
               getHtml={() => generateValvomaticSummaryHtml(data, dateRange)}
               fileName={baseRef}
               title={`Valvomatic Executive Summary (${periodText})`}
-              message={`Valvomatic Production & Wastage Executive Summary (${periodText})`}
               documentMeta={documentMeta}
             />
             <button

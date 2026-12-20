@@ -8,7 +8,7 @@ import {
 import {
   generateValvomaticWastageReportHtml,
 } from "@/lib/valvomatic/print-valvomatic-wastage";
-import { WhatsAppShareButton } from "@/components/shared/WhatsAppShareButton";
+import { DownloadPdfButton } from "@/components/shared/DownloadPdfButton";
 import { issueAndPrintDocument } from "@/lib/document-control/client-issue";
 import { IssueDocumentDescriptor } from "@/lib/document-control/document-registry";
 import { exportValvomaticWastageReportExcel } from "@/lib/valvomatic/valvomatic-export";
@@ -108,11 +108,10 @@ export function ValvomaticWastagePrintModal({
           </div>
 
           <div className="flex items-center gap-2">
-            <WhatsAppShareButton
+            <DownloadPdfButton
               getHtml={() => generateValvomaticWastageReportHtml(data)}
               fileName={docRef}
               title={`Valvomatic Wastage Report (${data.date})`}
-              message={`Valvomatic Wastage Report — ${data.date} • ${data.shiftName} • Machine ${data.machineNo} (Ref: ${docRef})`}
               documentMeta={documentMeta}
             />
             <button

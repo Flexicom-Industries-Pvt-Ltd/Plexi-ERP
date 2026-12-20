@@ -845,7 +845,7 @@ export class DashboardService {
         let printCount = 0;
         let whatsappCount = 0;
         for (const c of channels) {
-          if (c.channel === "WHATSAPP_PDF") whatsappCount += c._count._all;
+          if (c.channel === "PDF_DOWNLOAD" || c.channel === "WHATSAPP_PDF") whatsappCount += c._count._all;
           else printCount += c._count._all;
         }
         const docFeed: RecentFeedItem[] = recentDocs.map((doc) => ({
@@ -853,7 +853,12 @@ export class DashboardService {
           kind: "DOC",
           title: `${doc.docRef} • ${doc.title}`,
           subtitle: `${doc.issuedByName || "System"} • ${doc.sourceModule.replace(/_/g, " ")}`,
-          badge: doc.status === "RETRACTED" ? "RETRACTED" : doc.channel === "WHATSAPP_PDF" ? "PDF" : "PRINT",
+          badge:
+            doc.status === "RETRACTED"
+              ? "RETRACTED"
+              : doc.channel === "PDF_DOWNLOAD" || doc.channel === "WHATSAPP_PDF"
+              ? "PDF"
+              : "PRINT",
           timestamp: doc.issuedAt.toISOString(),
           href: `/dashboard/documents?ref=${encodeURIComponent(doc.docRef)}`,
         }));

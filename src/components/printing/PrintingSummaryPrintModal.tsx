@@ -5,7 +5,7 @@ import { PrintingProductionSummaryResult } from "@/lib/printing/printing-types";
 import {
   generatePrintingSummaryHtml,
 } from "@/lib/printing/print-printing-summary";
-import { WhatsAppShareButton } from "@/components/shared/WhatsAppShareButton";
+import { DownloadPdfButton } from "@/components/shared/DownloadPdfButton";
 import { issueAndPrintDocument } from "@/lib/document-control/client-issue";
 import { IssueDocumentDescriptor } from "@/lib/document-control/document-registry";
 import { FileText, Printer, X } from "lucide-react";
@@ -80,11 +80,10 @@ export function PrintingSummaryPrintModal({
           </div>
 
           <div className="flex items-center gap-2">
-            <WhatsAppShareButton
+            <DownloadPdfButton
               getHtml={() => generatePrintingSummaryHtml(data)}
               fileName={baseRef}
               title={`Printing Executive Summary (${periodText})`}
-              message={`Printing Production Summary (${periodText}) — ${data.overall.totalPrintMtrs.toLocaleString()} Metres`}
               documentMeta={documentMeta}
             />
             <button
