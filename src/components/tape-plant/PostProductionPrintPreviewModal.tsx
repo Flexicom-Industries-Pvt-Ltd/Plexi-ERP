@@ -16,6 +16,7 @@ import { RecipePostProductionEntry } from "./PostProductionSection";
 import {
   generatePostProductionSheetHtml,
   PostProductionPrintData,
+  resolvePostProductionShiftBadge,
 } from "@/lib/tape-plant/print-post-production-sheet";
 import { WhatsAppShareButton } from "@/components/shared/WhatsAppShareButton";
 import { issueAndPrintDocument } from "@/lib/document-control/client-issue";
@@ -289,6 +290,7 @@ export function PostProductionPrintPreviewModal({
                   <tr className="bg-slate-900 text-white font-bold">
                     <th className="py-2.5 px-2 text-center font-bold w-10 border-r border-slate-700 text-white">#</th>
                     <th className="py-2.5 px-3 text-left font-bold border-r border-slate-700 text-white">Recipe / Quality</th>
+                    <th className="py-2.5 px-2 text-center font-bold w-24 border-r border-slate-700 text-white">Shift</th>
                     <th className="py-2.5 px-3 text-right font-bold w-24 border-r border-slate-700 text-white">Planned (KG)</th>
                     <th className="py-2.5 px-3 text-right font-bold w-24 border-r border-slate-700 bg-sky-950/60 text-white">Done (KG)</th>
                     <th className="py-2.5 px-3 text-right font-bold w-20 border-r border-slate-700 text-white">Gap (KG)</th>
@@ -302,7 +304,7 @@ export function PostProductionPrintPreviewModal({
                 <tbody className="divide-y divide-slate-200">
                   {entries.length === 0 ? (
                     <tr>
-                      <td colSpan={10} className="py-8 text-center text-slate-500 italic">
+                      <td colSpan={11} className="py-8 text-center text-slate-500 italic">
                         No recipe entries recorded for this shift.
                       </td>
                     </tr>
@@ -326,6 +328,17 @@ export function PostProductionPrintPreviewModal({
                           </td>
                           <td className="py-2.5 px-3 font-mono font-bold text-slate-900 border-r border-slate-200">
                             {entry.recipeQuality || "—"}
+                          </td>
+                          <td className="py-2.5 px-2 text-center border-r border-slate-200">
+                            <span
+                              className={`inline-block px-1.5 py-0.5 rounded text-[10px] font-mono font-bold uppercase ${
+                                entry.isDayNight
+                                  ? "bg-amber-100 text-amber-900 border border-amber-300"
+                                  : "bg-slate-100 text-slate-700"
+                              }`}
+                            >
+                              {resolvePostProductionShiftBadge(entry, shiftName)}
+                            </span>
                           </td>
                           <td className="py-2.5 px-3 text-right font-mono text-slate-700 border-r border-slate-200">
                             {planned > 0 ? planned.toLocaleString() : "—"}
@@ -366,7 +379,7 @@ export function PostProductionPrintPreviewModal({
                 </tbody>
                 <tfoot>
                   <tr className="bg-slate-100 font-bold border-t-2 border-slate-900 text-slate-900">
-                    <td colSpan={2} className="py-2.5 px-3 text-right font-extrabold uppercase border-r border-slate-300">
+                    <td colSpan={3} className="py-2.5 px-3 text-right font-extrabold uppercase border-r border-slate-300">
                       Shift Totals:
                     </td>
                     <td className="py-2.5 px-3 text-right font-mono font-extrabold border-r border-slate-300">

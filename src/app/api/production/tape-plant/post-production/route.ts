@@ -3,6 +3,10 @@ import { approvedSheetLockedResponse } from "@/lib/production/approval-lock";
 import { db } from "@/lib/db";
 import { requireTapePlantApiPermission } from "@/lib/tape-plant/permissions";
 import { emitProductionSync } from "@/lib/realtime/production-bus";
+import {
+  buildAllShiftsPostProductionEntries,
+  buildSingleShiftPostProductionEntries,
+} from "@/lib/tape-plant/post-production-sync";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -22,108 +26,38 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    if (shiftId.toUpperCase() === "ALL") {
-      const allPlans = await db.tapePlantPlan.findMany({
+    const [shifts, allPlans, allPostProds] = await Promise.all([
+      db.shift.findMany({ where: { isActive: true }, orderBy: { startTime: "asc" } }),
+      db.tapePlantPlan.findMany({
         where: { date },
         orderBy: [{ shiftId: "asc" }, { createdAt: "asc" }],
-        include: {
-          shift: true,
-        },
-      });
-
-      const seenContinuousQualities = new Set<string>();
-      const effectivePlans: any[] = [];
-
-      for (const p of allPlans) {
-        const qualityKey = (p.recipeQuality || "").trim().toUpperCase();
-        if (p.isDayNight) {
-          if (seenContinuousQualities.has(qualityKey)) {
-            continue;
-          }
-          seenContinuousQualities.add(qualityKey);
-          effectivePlans.push({
-            ...p,
-            shiftName: "Day + Night (24h)",
-          });
-        } else {
-          const sName = p.shift?.name || (p.shiftId === "shift_night" ? "Night Shift" : "Day Shift");
-          effectivePlans.push({
-            ...p,
-            shiftName: sName,
-          });
-        }
-      }
-
-      const allPostProds = await db.tapePlantPostProduction.findMany({
+        include: { shift: true },
+      }),
+      db.tapePlantPostProduction.findMany({
         where: { date },
+        include: { shift: true },
+      }),
+    ]);
+
+    if (shiftId.toUpperCase() === "ALL") {
+      const { plans: effectivePlans, entries } = buildAllShiftsPostProductionEntries({
+        allPlans,
+        allPostProds,
+        shifts,
       });
 
-      const allSavedEntries = allPostProds.flatMap((pp) =>
-        Array.isArray(pp.entries) ? (pp.entries as any[]) : []
-      );
-
-      let entries: any[] = [];
-      if (effectivePlans.length > 0) {
-        const mappedQualities = new Set<string>();
-        entries = effectivePlans
-          .filter((plan) => {
-            const key = (plan.recipeQuality || "").trim();
-            if (!key || mappedQualities.has(key)) return false;
-            mappedQualities.add(key);
-            return true;
-          })
-          .map((plan, idx) => {
-            const matchingEntry =
-              allSavedEntries.find((e) => e.planId === plan.id || e.id === plan.id) ||
-              allSavedEntries.find((e) => e.recipeQuality === plan.recipeQuality) ||
-              allSavedEntries[idx];
-
-            const plannedKg = plan.plannedQtyKg ?? 0;
-            const doneKg =
-              matchingEntry?.productionDoneKg !== undefined &&
-              matchingEntry?.productionDoneKg !== null &&
-              matchingEntry?.productionDoneKg !== ""
-                ? Number(matchingEntry.productionDoneKg)
-                : "";
-            const wasteKg =
-              matchingEntry?.wasteKg !== undefined &&
-              matchingEntry?.wasteKg !== null &&
-              matchingEntry?.wasteKg !== ""
-                ? Number(matchingEntry.wasteKg)
-                : "";
-            const numDone = Number(doneKg) || 0;
-            const numWaste = Number(wasteKg) || 0;
-            const gapKg = plannedKg - numDone;
-            const netKg = numDone - numWaste;
-            const wastePercent =
-              matchingEntry?.wastePercent !== undefined &&
-              matchingEntry?.wastePercent !== null &&
-              matchingEntry?.wastePercent !== ""
-                ? matchingEntry.wastePercent
-                : numDone > 0
-                ? Number(((numWaste / numDone) * 100).toFixed(2))
-                : "";
-
-            return {
-              id: plan.id,
-              planId: plan.id,
-              recipeQuality: plan.recipeQuality,
-              plannedProductionKg: plannedKg,
-              productionDoneKg: doneKg,
-              gapKg,
-              wasteKg,
-              wastePercent,
-              netProductionKg: netKg,
-              remarks: matchingEntry?.remarks || "",
-              shiftId: plan.shiftId,
-              shiftName: plan.shiftName,
-            };
-          });
-      }
+      const aggregateStatus =
+        allPostProds.length > 0 && allPostProds.every((p) => p.status === "APPROVED")
+          ? "APPROVED"
+          : allPostProds.some((p) => p.status === "SUBMITTED")
+          ? "SUBMITTED"
+          : allPostProds[0]?.status || "SAVED";
 
       return NextResponse.json(
         {
-          postProduction: allPostProds[0] || null,
+          postProduction: allPostProds[0]
+            ? { ...allPostProds[0], status: aggregateStatus }
+            : null,
           plans: effectivePlans,
           entries,
         },
@@ -137,106 +71,15 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    const record = await db.tapePlantPostProduction.findUnique({
-      where: {
-        date_shiftId: { date, shiftId },
-      },
-      include: {
-        shift: true,
-      },
+    const record = allPostProds.find((pp) => pp.shiftId === shiftId) || null;
+    const currentShift = shifts.find((s) => s.id === shiftId);
+    const { plans, entries } = buildSingleShiftPostProductionEntries({
+      shiftId,
+      shiftName: currentShift?.name || record?.shift?.name,
+      allPlans,
+      allPostProds,
+      shifts,
     });
-
-    // Fetch planned recipe runs specifically for this shift
-    const shiftPlans = await db.tapePlantPlan.findMany({
-      where: {
-        date,
-        shiftId,
-      },
-      orderBy: { createdAt: "asc" },
-    });
-
-    // Also fetch continuous Day+Night runs on that date from other shifts (if not already planned under shiftId)
-    const otherContinuousPlans = await db.tapePlantPlan.findMany({
-      where: {
-        date,
-        isDayNight: true,
-        shiftId: { not: shiftId },
-      },
-      orderBy: { createdAt: "asc" },
-    });
-
-    const existingQualities = new Set(shiftPlans.map((p) => (p.recipeQuality || "").trim()));
-    const seenContinuous = new Set<string>();
-    const unlistedContinuous = otherContinuousPlans.filter((cp) => {
-      const key = (cp.recipeQuality || "").trim();
-      if (!key || existingQualities.has(key) || seenContinuous.has(key)) return false;
-      seenContinuous.add(key);
-      return true;
-    });
-
-    // Final deduplicated list of plans for this shift
-    const plans = [...shiftPlans, ...unlistedContinuous];
-
-    // Build per-recipe post-production entries by aligning with planned recipes
-    const savedEntries = Array.isArray(record?.entries) ? (record.entries as any[]) : [];
-
-    let entries: any[] = [];
-
-    if (plans.length > 0) {
-      const mappedQualities = new Set<string>();
-      entries = plans
-        .filter((plan) => {
-          const key = (plan.recipeQuality || "").trim();
-          if (!key || mappedQualities.has(key)) return false;
-          mappedQualities.add(key);
-          return true;
-        })
-        .map((plan, idx) => {
-          const matchingEntry =
-            savedEntries.find((e) => e.planId === plan.id || e.id === plan.id) ||
-            savedEntries.find((e) => e.recipeQuality === plan.recipeQuality) ||
-            savedEntries[idx];
-
-          const plannedKg = plan.plannedQtyKg ?? 0;
-          const doneKg =
-            matchingEntry?.productionDoneKg !== undefined &&
-            matchingEntry?.productionDoneKg !== null &&
-            matchingEntry?.productionDoneKg !== ""
-              ? Number(matchingEntry.productionDoneKg)
-              : "";
-          const wasteKg =
-            matchingEntry?.wasteKg !== undefined &&
-            matchingEntry?.wasteKg !== null &&
-            matchingEntry?.wasteKg !== ""
-              ? Number(matchingEntry.wasteKg)
-              : "";
-          const numDone = Number(doneKg) || 0;
-          const numWaste = Number(wasteKg) || 0;
-          const gapKg = plannedKg - numDone;
-          const netKg = numDone - numWaste;
-          const wastePercent =
-            matchingEntry?.wastePercent !== undefined &&
-            matchingEntry?.wastePercent !== null &&
-            matchingEntry?.wastePercent !== ""
-              ? matchingEntry.wastePercent
-              : numDone > 0
-              ? Number(((numWaste / numDone) * 100).toFixed(2))
-              : "";
-
-          return {
-            id: plan.id,
-            planId: plan.id,
-            recipeQuality: plan.recipeQuality,
-            plannedProductionKg: plannedKg,
-            productionDoneKg: doneKg,
-            gapKg,
-            wasteKg,
-            wastePercent,
-            netProductionKg: netKg,
-            remarks: matchingEntry?.remarks || "",
-          };
-        });
-    }
 
     return NextResponse.json(
       {
@@ -281,18 +124,31 @@ export async function POST(request: NextRequest) {
     }
 
     if (shiftId.toUpperCase() === "ALL" && Array.isArray(entries) && entries.length > 0) {
-      // Find all active plans on this date to resolve shiftId for each entry
-      const allPlans = await db.tapePlantPlan.findMany({
-        where: { date },
-      });
+      // Find all active plans & existing post-production records on this date
+      const [allPlans, existingRecords] = await Promise.all([
+        db.tapePlantPlan.findMany({ where: { date } }),
+        db.tapePlantPostProduction.findMany({ where: { date } }),
+      ]);
 
-      const defaultShift = await db.shift.findFirst({ where: { isActive: true }, orderBy: { name: "asc" } });
+      const defaultShift = await db.shift.findFirst({ where: { isActive: true }, orderBy: { startTime: "asc" } });
       const fallbackShiftId = defaultShift?.id || "shift_day";
+      const continuousPlanKeys = new Set(
+        allPlans.filter((p) => p.isDayNight).map((p) => p.recipeQuality.trim().toUpperCase())
+      );
 
-      // Group entries by their shiftId
+      // Group ONLY single-shift entries by shiftId; Day+Night (24h) runs are aggregated in ALL
+      // and must be preserved from their individual Day / Night shift entries without overwriting.
       const entriesByShift = new Map<string, any[]>();
       for (const e of entries) {
-        const matchingPlan = allPlans.find((p) => p.id === e.planId || p.id === e.id || p.recipeQuality === e.recipeQuality);
+        const matchingPlan = allPlans.find(
+          (p) => p.id === e.planId || p.id === e.id || p.recipeQuality === e.recipeQuality
+        );
+        const isBoth =
+          Boolean(e.isDayNight) ||
+          Boolean(matchingPlan?.isDayNight) ||
+          continuousPlanKeys.has(String(e.recipeQuality || "").trim().toUpperCase());
+        if (isBoth) continue;
+
         const targetShiftId = e.shiftId || matchingPlan?.shiftId || fallbackShiftId;
         if (!entriesByShift.has(targetShiftId)) {
           entriesByShift.set(targetShiftId, []);
@@ -301,12 +157,21 @@ export async function POST(request: NextRequest) {
       }
 
       const results = [];
-      for (const [targetShiftId, shiftEntries] of entriesByShift.entries()) {
+      for (const [targetShiftId, singleShiftEntries] of entriesByShift.entries()) {
+        const existingRec = existingRecords.find((r) => r.shiftId === targetShiftId);
+        const existingContinuousEntries = Array.isArray(existingRec?.entries)
+          ? (existingRec.entries as any[]).filter((ee) =>
+              Boolean(ee?.isDayNight) ||
+              continuousPlanKeys.has(String(ee?.recipeQuality || "").trim().toUpperCase())
+            )
+          : [];
+
+        const mergedEntries = [...singleShiftEntries, ...existingContinuousEntries];
         let totalPlanned = 0;
         let totalDone = 0;
         let totalWaste = 0;
 
-        const processed = shiftEntries.map((e, index) => {
+        const processed = mergedEntries.map((e, index) => {
           const plannedKg = Number(e.plannedProductionKg) || 0;
           const doneKg = e.productionDoneKg !== "" && e.productionDoneKg !== null && e.productionDoneKg !== undefined ? Number(e.productionDoneKg) : 0;
           const waste = e.wasteKg !== "" && e.wasteKg !== null && e.wasteKg !== undefined ? Number(e.wasteKg) : 0;
@@ -334,6 +199,7 @@ export async function POST(request: NextRequest) {
             wastePercent: calculatedWastePct,
             netProductionKg: net,
             remarks: e.remarks ? String(e.remarks).trim() : "",
+            isDayNight: Boolean(e.isDayNight),
           };
         });
 
@@ -375,6 +241,13 @@ export async function POST(request: NextRequest) {
           },
         });
         results.push(record);
+      }
+
+      if (status === "SUBMITTED") {
+        await db.tapePlantPostProduction.updateMany({
+          where: { date, status: { not: "APPROVED" } },
+          data: { status: "SUBMITTED" },
+        });
       }
 
       emitProductionSync({
@@ -433,6 +306,7 @@ export async function POST(request: NextRequest) {
           wastePercent: calculatedWastePct,
           netProductionKg: net,
           remarks: e.remarks ? String(e.remarks).trim() : "",
+          isDayNight: Boolean(e.isDayNight),
         };
       });
 

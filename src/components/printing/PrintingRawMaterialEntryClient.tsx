@@ -161,10 +161,12 @@ export function PrintingRawMaterialEntryClient() {
   }, []);
 
   // 2. Fetch Report for Date & Shift
-  const loadReport = useCallback(async () => {
+  const loadReport = useCallback(async (silent: boolean = false) => {
     if (!date || !shiftName) return;
-    isInitialLoadRef.current = true;
-    setLoading(true);
+    if (!silent) {
+      isInitialLoadRef.current = true;
+      setLoading(true);
+    }
     try {
       const res = await fetch(
         `/api/production/printing/raw-materials?date=${date}&shiftName=${encodeURIComponent(
@@ -224,25 +226,27 @@ export function PrintingRawMaterialEntryClient() {
         }
       }
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to load raw material report");
+      if (!silent) toast.error(err instanceof Error ? err.message : "Failed to load raw material report");
     } finally {
-      setLoading(false);
-      isDirtyRef.current = false;
-      setTimeout(() => {
-        isInitialLoadRef.current = false;
-      }, 500);
+      if (!silent) {
+        setLoading(false);
+        isDirtyRef.current = false;
+        setTimeout(() => {
+          isInitialLoadRef.current = false;
+        }, 500);
+      }
     }
   }, [date, shiftName]);
 
   useEffect(() => {
-    loadReport();
+    loadReport(false);
   }, [loadReport]);
 
-  // Sleep wake-up catch-up
+  // Sleep wake-up catch-up (silent background refresh)
   useEffect(() => {
     const handleVisibilityOrFocus = () => {
-      if (document.visibilityState === "visible") {
-        loadReport();
+      if (document.visibilityState === "visible" && Date.now() - lastUserEditTimeRef.current >= 2500) {
+        loadReport(true);
       }
     };
     document.addEventListener("visibilitychange", handleVisibilityOrFocus);
@@ -261,7 +265,7 @@ export function PrintingRawMaterialEntryClient() {
     onSync: (event?: { clientId?: string | null }) => {
       if (event?.clientId && event.clientId === realtime.clientId) return;
       if (Date.now() - lastUserEditTimeRef.current < 2500) return;
-      loadReport();
+      loadReport(true);
     },
   });
 

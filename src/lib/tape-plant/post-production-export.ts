@@ -1,4 +1,4 @@
-import { PostProductionPrintData } from "./print-post-production-sheet";
+import { PostProductionPrintData, resolvePostProductionShiftBadge } from "./print-post-production-sheet";
 
 export async function exportTapePlantPostProductionExcel(data: PostProductionPrintData): Promise<void> {
   const XLSX = await import("xlsx");
@@ -20,6 +20,7 @@ export async function exportTapePlantPostProductionExcel(data: PostProductionPri
   const headers = [
     "Run #",
     "Recipe Quality",
+    "Shift",
     "Planned Qty (KG)",
     "Production Done (KG)",
     "Gap (KG)",
@@ -50,6 +51,7 @@ export async function exportTapePlantPostProductionExcel(data: PostProductionPri
     return [
       index + 1,
       entry.recipeQuality,
+      resolvePostProductionShiftBadge(entry, shiftName),
       planned,
       done,
       gap,
@@ -64,6 +66,7 @@ export async function exportTapePlantPostProductionExcel(data: PostProductionPri
   const totalsRow = [
     "TOTALS",
     `${entries.length} Runs`,
+    "",
     totalPlanned,
     totalDone,
     totalGap,
@@ -88,6 +91,7 @@ export async function exportTapePlantPostProductionExcel(data: PostProductionPri
   ws["!cols"] = [
     { wch: 8 },  // Run
     { wch: 28 }, // Recipe
+    { wch: 14 }, // Shift
     { wch: 18 }, // Planned
     { wch: 22 }, // Done
     { wch: 14 }, // Gap

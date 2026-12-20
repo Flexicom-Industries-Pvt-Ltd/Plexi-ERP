@@ -215,9 +215,11 @@ export function BobbinIssueSection({ onNavigateToBobbinStock }: BobbinIssueSecti
 
   // Fetch Issues Data
   const fetchIssuesData = useCallback(
-    async (isManual = false) => {
-      if (isManual) setRefreshing(true);
-      else setLoading(true);
+    async (isManual = false, silent = false) => {
+      if (!silent) {
+        if (isManual) setRefreshing(true);
+        else setLoading(true);
+      }
 
       try {
         const params = new URLSearchParams();
@@ -299,11 +301,11 @@ export function BobbinIssueSection({ onNavigateToBobbinStock }: BobbinIssueSecti
     fetchAvailableStock();
   }, [fetchIssuesData, fetchLedgerData, fetchAvailableStock]);
 
-  // Google Docs-grade catch-up when tab/browser is minimized, backgrounded, or wakes up from sleep
+  // Google Docs-grade catch-up when tab/browser is minimized, backgrounded, or wakes up from sleep (silent)
   useEffect(() => {
     const handleVisibilityOrFocus = () => {
       if (typeof document !== "undefined" && document.visibilityState === "visible") {
-        fetchIssuesData();
+        fetchIssuesData(false, true);
         fetchLedgerData();
         fetchAvailableStock();
       }
@@ -321,7 +323,7 @@ export function BobbinIssueSection({ onNavigateToBobbinStock }: BobbinIssueSecti
     sheet: "bobbin-issue",
     onSync: (event) => {
       if (event?.clientId && event.clientId === realtime.clientId) return;
-      fetchIssuesData();
+      fetchIssuesData(false, true);
       fetchLedgerData();
       fetchAvailableStock();
     },
