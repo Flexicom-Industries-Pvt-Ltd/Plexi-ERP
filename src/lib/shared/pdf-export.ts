@@ -23,9 +23,20 @@ export interface VerticalBlockBound {
   bottom: number;
 }
 
+export interface TableRegionBound {
+  top: number;
+  bottom: number;
+  theadTop: number;
+  theadBottom: number;
+}
+
 export interface PageSliceRange {
   startY: number;
   endY: number;
+  repeatingHeader?: {
+    top: number;
+    height: number;
+  };
 }
 
 let cachedCompactLogoPromise: Promise<string | null> | null = null;
@@ -91,12 +102,15 @@ export function prepareIsolatedPrintHtml(
 
 /**
  * Computes DOM-aware page slices so multi-page reports break cleanly between
- * table rows and summary cards rather than slicing text lines in half.
+ * table rows and summary cards, honor explicit page breaks, and reserve space
+ * to repeat `<thead>` column headers on continuation pages.
  */
 export function computeSafePageSlices(
   totalHeightPx: number,
   maxSliceHeightPx: number,
-  indivisibleBlocks: VerticalBlockBound[]
+  indivisibleBlocks: VerticalBlockBound[],
+  tableRegions: TableRegionBound[] = [],
+  forcedBreakYs: number[] = []
 ): PageSliceRange[] {
   if (totalHeightPx <= 0 || maxSliceHeightPx <= 0) {
     return [];
@@ -106,29 +120,64 @@ export function computeSafePageSlices(
     .filter((b) => Number.isFinite(b.top) && Number.isFinite(b.bottom) && b.bottom > b.top)
     .sort((a, b) => a.top - b.top);
 
+  const sortedBreaks = [...forcedBreakYs]
+    .filter((y) => Number.isFinite(y) && y > 0 && y < totalHeightPx)
+    .sort((a, b) => a - b);
+
   const slices: PageSliceRange[] = [];
   let cursor = 0;
 
   while (cursor < totalHeightPx) {
-    const rawEnd = Math.min(totalHeightPx, cursor + maxSliceHeightPx);
+    const isContinuationPage = slices.length > 0;
+    let repeatingHeader: { top: number; height: number } | undefined;
+
+    if (isContinuationPage) {
+      const activeTable = tableRegions.find(
+        (t) =>
+          cursor >= t.theadBottom &&
+          cursor < t.bottom - 12 &&
+          t.theadBottom > t.theadTop &&
+          t.theadBottom - t.theadTop < maxSliceHeightPx * 0.35
+      );
+      if (activeTable) {
+        repeatingHeader = {
+          top: Math.round(activeTable.theadTop),
+          height: Math.round(activeTable.theadBottom - activeTable.theadTop),
+        };
+      }
+    }
+
+    const availableHeight = repeatingHeader
+      ? Math.max(80, maxSliceHeightPx - repeatingHeader.height - 4)
+      : maxSliceHeightPx;
+
+    let rawEnd = Math.min(totalHeightPx, cursor + availableHeight);
+
+    // Honor explicit CSS page-break-before inside this page span
+    const nextForcedBreak = sortedBreaks.find((y) => y > cursor + 24 && y < rawEnd);
+    if (nextForcedBreak !== undefined) {
+      rawEnd = Math.floor(nextForcedBreak);
+    }
+
     if (rawEnd >= totalHeightPx) {
-      slices.push({ startY: cursor, endY: totalHeightPx });
+      slices.push({ startY: cursor, endY: totalHeightPx, repeatingHeader });
       break;
     }
 
     let cutY = rawEnd;
-    for (const block of sortedBlocks) {
-      if (block.top < cutY && block.bottom > cutY) {
-        const blockHeight = block.bottom - block.top;
-        // Snap above any row/block that straddles the page break (unless taller than a page)
-        if (block.top > cursor + 24 && blockHeight < maxSliceHeightPx * 0.92) {
-          cutY = Math.min(cutY, Math.max(cursor + 1, Math.floor(block.top - 2)));
+    if (nextForcedBreak === undefined) {
+      for (const block of sortedBlocks) {
+        if (block.top < cutY && block.bottom > cutY) {
+          const blockHeight = block.bottom - block.top;
+          if (block.top > cursor + 24 && blockHeight < availableHeight * 0.92) {
+            cutY = Math.min(cutY, Math.max(cursor + 1, Math.floor(block.top)));
+          }
         }
       }
     }
 
     const safeEnd = cutY > cursor ? cutY : rawEnd;
-    slices.push({ startY: cursor, endY: safeEnd });
+    slices.push({ startY: cursor, endY: safeEnd, repeatingHeader });
     cursor = safeEnd;
   }
 
@@ -248,6 +297,45 @@ async function rasterizeInlineSvgImages(doc: Document): Promise<void> {
   );
 }
 
+/**
+ * Works around `html2canvas` 1.4.1's `rowspan` + `border-collapse` header occlusion bug
+ * where a second `<thead> <tr>` background color paints over row-1 `rowspan="2"` cells.
+ */
+function normalizeTableHeadersForCapture(doc: Document): void {
+  const win = doc.defaultView;
+  if (!win) return;
+
+  const theadRows = Array.from(doc.querySelectorAll("thead tr")) as HTMLElement[];
+  for (const tr of theadRows) {
+    const trStyle = win.getComputedStyle(tr);
+    const trBg = tr.style.backgroundColor || trStyle.backgroundColor;
+    const hasOpaqueBg =
+      Boolean(trBg) &&
+      trBg !== "transparent" &&
+      trBg !== "rgba(0, 0, 0, 0)";
+
+    if (hasOpaqueBg) {
+      const cells = Array.from(tr.children) as HTMLElement[];
+      for (const cell of cells) {
+        const cellBg = cell.style.backgroundColor || win.getComputedStyle(cell).backgroundColor;
+        if (!cellBg || cellBg === "transparent" || cellBg === "rgba(0, 0, 0, 0)") {
+          cell.style.backgroundColor = trBg;
+        }
+      }
+      tr.style.backgroundColor = "transparent";
+    }
+  }
+
+  const rowspanCells = Array.from(
+    doc.querySelectorAll("thead th[rowspan], thead td[rowspan]")
+  ) as HTMLElement[];
+  for (const cell of rowspanCells) {
+    cell.style.position = "relative";
+    cell.style.zIndex = "2";
+    cell.style.overflow = "visible";
+  }
+}
+
 const CAPTURE_NORMALIZATION_STYLE = `
 <style id="plexi-pdf-capture-normalize">
   .no-print { display: none !important; }
@@ -263,7 +351,7 @@ const CAPTURE_NORMALIZATION_STYLE = `
 
 /**
  * Lazily renders standalone print HTML into an A4 PDF File with full-width table fit,
- * crisp QR/logo assets, and DOM-aware page breaks that never slice table rows in half.
+ * unclipped rowspan headers, repeating multi-page table headers, and crisp QR/logo assets.
  */
 export async function generatePdfFileFromHtml(
   html: string,
@@ -308,16 +396,18 @@ export async function generatePdfFileFromHtml(
 
     await waitForIframeAssets(iframeDoc);
     await rasterizeInlineSvgImages(iframeDoc);
+    normalizeTableHeadersForCapture(iframeDoc);
     await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 
     const targetBody = iframeDoc.body;
     targetBody.style.margin = "0";
     targetBody.style.background = "#ffffff";
 
-    // Add balanced page margin inside capture when template uses @page margins with body padding: 0
-    const computedPadTop = parseFloat(getComputedStyle(targetBody).paddingTop || "0") || 0;
+    // Apply compact balanced margin only if template relies purely on @page margins
+    const iframeWin = iframeDoc.defaultView || window;
+    const computedPadTop = parseFloat(iframeWin.getComputedStyle(targetBody).paddingTop || "0") || 0;
     if (computedPadTop < 4) {
-      targetBody.style.padding = "16px";
+      targetBody.style.padding = "8px";
     }
 
     // Expand capture width cleanly to match wide multi-column tables so right columns never clip
@@ -333,14 +423,13 @@ export async function generatePdfFileFromHtml(
 
     const contentHeight = Math.max(
       targetBody.scrollHeight,
-      iframeDoc.documentElement.scrollHeight,
-      baseHeightPx
+      iframeDoc.documentElement.scrollHeight
     );
     iframe.style.height = `${contentHeight}px`;
 
     await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 
-    // Measure indivisible DOM blocks before capture for clean row-aware pagination
+    // Measure indivisible DOM blocks, table regions, and explicit page breaks before capture
     const bodyRect = targetBody.getBoundingClientRect();
     const cssBlocks: VerticalBlockBound[] = Array.from(
       targetBody.querySelectorAll(
@@ -353,6 +442,30 @@ export async function generatePdfFileFromHtml(
         bottom: Math.max(0, r.bottom - bodyRect.top),
       };
     });
+
+    const tableRegions: TableRegionBound[] = Array.from(targetBody.querySelectorAll("table"))
+      .map((table) => {
+        const thead = table.querySelector("thead");
+        if (!thead) return null;
+        const tr = table.getBoundingClientRect();
+        const hr = thead.getBoundingClientRect();
+        return {
+          top: Math.max(0, tr.top - bodyRect.top),
+          bottom: Math.max(0, tr.bottom - bodyRect.top),
+          theadTop: Math.max(0, hr.top - bodyRect.top),
+          theadBottom: Math.max(0, hr.bottom - bodyRect.top),
+        };
+      })
+      .filter((t): t is TableRegionBound => t !== null && t.theadBottom > t.theadTop);
+
+    const forcedBreaks: number[] = [];
+    for (const el of Array.from(targetBody.querySelectorAll("*")) as HTMLElement[]) {
+      const st = iframeWin.getComputedStyle(el);
+      if (st.breakBefore === "page" || st.pageBreakBefore === "always") {
+        const top = Math.max(0, el.getBoundingClientRect().top - bodyRect.top);
+        if (top > 24) forcedBreaks.push(top);
+      }
+    }
 
     const canvas = await html2canvas(targetBody, {
       scale: 2,
@@ -380,8 +493,8 @@ export async function generatePdfFileFromHtml(
 
     const renderedHeightMm = (canvas.height * printableWidthMm) / canvas.width;
 
-    // Fit cleanly onto 1 A4 page if within compact tolerance
-    if (renderedHeightMm <= printableHeightMm * 1.03) {
+    // Fit cleanly onto 1 A4 page when no explicit page breaks exist and within compact tolerance
+    if (forcedBreaks.length === 0 && renderedHeightMm <= printableHeightMm * 1.04) {
       const imgData = canvas.toDataURL("image/png");
       const targetHeightMm = Math.min(renderedHeightMm, printableHeightMm);
       const targetWidthMm = (canvas.width * targetHeightMm) / canvas.height;
@@ -404,37 +517,64 @@ export async function generatePdfFileFromHtml(
         top: b.top * cssToCanvasScale,
         bottom: b.bottom * cssToCanvasScale,
       }));
+      const scaledTables = tableRegions.map((t) => ({
+        top: t.top * cssToCanvasScale,
+        bottom: t.bottom * cssToCanvasScale,
+        theadTop: t.theadTop * cssToCanvasScale,
+        theadBottom: t.theadBottom * cssToCanvasScale,
+      }));
+      const scaledBreaks = forcedBreaks.map((y) => y * cssToCanvasScale);
 
       const slices = computeSafePageSlices(
         canvas.height,
         maxSliceHeightPx,
-        scaledBlocks
+        scaledBlocks,
+        scaledTables,
+        scaledBreaks
       );
 
       slices.forEach((slice, pageIndex) => {
-        const chunkPx = Math.max(1, Math.round(slice.endY - slice.startY));
+        const headerPx = slice.repeatingHeader?.height || 0;
+        const bodyChunkPx = Math.max(1, Math.round(slice.endY - slice.startY));
+        const totalSlicePx = headerPx + bodyChunkPx;
+
         const sliceCanvas = document.createElement("canvas");
         sliceCanvas.width = canvas.width;
-        sliceCanvas.height = chunkPx;
+        sliceCanvas.height = totalSlicePx;
         const ctx = sliceCanvas.getContext("2d");
         if (ctx) {
           ctx.fillStyle = "#ffffff";
           ctx.fillRect(0, 0, sliceCanvas.width, sliceCanvas.height);
+
+          if (slice.repeatingHeader && headerPx > 0) {
+            ctx.drawImage(
+              canvas,
+              0,
+              slice.repeatingHeader.top,
+              canvas.width,
+              headerPx,
+              0,
+              0,
+              canvas.width,
+              headerPx
+            );
+          }
+
           ctx.drawImage(
             canvas,
             0,
             Math.round(slice.startY),
             canvas.width,
-            chunkPx,
+            bodyChunkPx,
             0,
-            0,
+            headerPx,
             canvas.width,
-            chunkPx
+            bodyChunkPx
           );
         }
 
         if (pageIndex > 0) pdf.addPage();
-        const chunkHeightMm = chunkPx / pxPerMm;
+        const chunkHeightMm = totalSlicePx / pxPerMm;
         pdf.addImage(
           sliceCanvas.toDataURL("image/png"),
           "PNG",
