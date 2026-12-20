@@ -37,7 +37,7 @@ describe("pdf-export utilities", () => {
     expect(prepared).not.toContain("<script>");
   });
 
-  it("computes page slices without slicing indivisible table rows or footers in half", () => {
+  it("computes page slices without slicing indivisible table rows or footers in half and repeats table thead", () => {
     const blocks = [
       { top: 0, bottom: 120 },
       { top: 120, bottom: 500 },
@@ -45,12 +45,22 @@ describe("pdf-export utilities", () => {
       { top: 960, bottom: 1080 }, // straddles maxSliceHeightPx = 1000
       { top: 1080, bottom: 1350 },
     ];
-    const slices = computeSafePageSlices(1350, 1000, blocks);
+    const tables = [{ top: 80, bottom: 1350, theadTop: 80, theadBottom: 120 }];
+    const slices = computeSafePageSlices(1350, 1000, blocks, tables);
     expect(slices.length).toBe(2);
-    // Page 1 snaps cleanly before the row at y=960 instead of cutting through it at y=1000
     expect(slices[0].startY).toBe(0);
-    expect(slices[0].endY).toBe(958);
-    expect(slices[1].startY).toBe(958);
+    expect(slices[0].endY).toBe(960);
+    expect(slices[0].repeatingHeader).toBeUndefined();
+    expect(slices[1].startY).toBe(960);
     expect(slices[1].endY).toBe(1350);
+    expect(slices[1].repeatingHeader).toEqual({ top: 80, height: 40 });
+  });
+
+  it("honors explicit CSS page breaks", () => {
+    const slices = computeSafePageSlices(1200, 1000, [], [], [600]);
+    expect(slices).toEqual([
+      { startY: 0, endY: 600, repeatingHeader: undefined },
+      { startY: 600, endY: 1200, repeatingHeader: undefined },
+    ]);
   });
 });
