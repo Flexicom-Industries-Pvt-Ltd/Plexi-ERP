@@ -5,7 +5,7 @@ import { LaminationWastageReportData } from "@/lib/lamination/lamination-wastage
 import {
   generateWastageReportHtml,
 } from "@/lib/lamination/print-wastage-report";
-import { WhatsAppShareButton } from "@/components/shared/WhatsAppShareButton";
+import { DownloadPdfButton } from "@/components/shared/DownloadPdfButton";
 import { issueAndPrintDocument } from "@/lib/document-control/client-issue";
 import { IssueDocumentDescriptor } from "@/lib/document-control/document-registry";
 import { exportWastageReportExcel } from "@/lib/lamination/wastage-export";
@@ -94,11 +94,10 @@ export function WastagePrintModal({
           </div>
 
           <div className="flex items-center gap-2">
-            <WhatsAppShareButton
+            <DownloadPdfButton
               getHtml={() => generateWastageReportHtml(reportData)}
               fileName={docRef}
               title={`Lamination Wastage Report (${reportData.date})`}
-              message={`Lamination Wastage Report — ${reportData.date} • ${reportData.shiftName} • Total: ${reportData.totalWastageKg.toFixed(2)} Kg (Ref: ${docRef})`}
               documentMeta={documentMeta}
             />
             <button

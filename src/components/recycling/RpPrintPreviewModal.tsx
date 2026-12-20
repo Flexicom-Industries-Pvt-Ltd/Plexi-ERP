@@ -14,7 +14,7 @@ import {
   generateRpProductionHtml,
   generateWastageCollectionHtml,
 } from "@/lib/recycling/print-rp-reports";
-import { WhatsAppShareButton } from "@/components/shared/WhatsAppShareButton";
+import { DownloadPdfButton } from "@/components/shared/DownloadPdfButton";
 import { issueAndPrintDocument } from "@/lib/document-control/client-issue";
 import { IssueDocumentDescriptor } from "@/lib/document-control/document-registry";
 
@@ -148,7 +148,7 @@ export function RpPrintPreviewModal(props: RpPrintPreviewModalProps) {
           </div>
 
           <div className="flex items-center gap-2">
-            <WhatsAppShareButton
+            <DownloadPdfButton
               getHtml={() =>
                 mode === "wastage"
                   ? generateWastageCollectionHtml(reportData)
@@ -159,11 +159,6 @@ export function RpPrintPreviewModal(props: RpPrintPreviewModalProps) {
                 mode === "wastage"
                   ? `Wastage Collection Report (${reportData.date})`
                   : `R.P. Plant Production Report (${reportData.date})`
-              }
-              message={
-                mode === "wastage"
-                  ? `Wastage Collection Report (${reportData.date}, Sl. ${serial}) — Total: ${reportData.grandTotalKg.toFixed(1)} Kg`
-                  : `R.P. Plant Production Report (${reportData.date}, Sr. ${serial}) — Closing Stock: ${reportData.totalClosingStock.toLocaleString()} Kg`
               }
               documentMeta={documentMeta}
             />

@@ -21,7 +21,7 @@ import {
   ReportPeriod,
   generateLoomProductionReportHtml,
 } from "@/lib/loom/print-loom-production-report";
-import { WhatsAppShareButton } from "@/components/shared/WhatsAppShareButton";
+import { DownloadPdfButton } from "@/components/shared/DownloadPdfButton";
 import { issueAndPrintDocument } from "@/lib/document-control/client-issue";
 import { IssueDocumentDescriptor } from "@/lib/document-control/document-registry";
 import { exportLoomProductionReportExcel } from "@/lib/loom/loom-production-report-export";
@@ -144,7 +144,7 @@ export function LoomProductionReportPrintModal({
 
           {/* Action Buttons */}
           <div className="flex items-center gap-2">
-            <WhatsAppShareButton
+            <DownloadPdfButton
               getHtml={() =>
                 generateLoomProductionReportHtml({
                   criteria: selectedCriteria,
@@ -157,7 +157,6 @@ export function LoomProductionReportPrintModal({
               }
               fileName={docRef}
               title={`Loom Production Report (${criteriaLabel})`}
-              message={`Loom Production Report (${criteriaLabel}) — ${periodLabel} • ${period.shiftName} (Ref: ${docRef})`}
               documentMeta={documentMeta}
             />
             <button

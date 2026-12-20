@@ -54,7 +54,7 @@ export interface IssueDocumentInput {
   sourceModule: string;
   docType: string;
   title: string;
-  channel?: "PRINT" | "WHATSAPP_PDF";
+  channel?: "PRINT" | "PDF_DOWNLOAD" | "WHATSAPP_PDF";
   businessDate?: string | null;
   shiftName?: string | null;
   machineNo?: string | null;
@@ -73,7 +73,7 @@ export interface ListDocumentsFilters {
   sourceModule?: string;
   docType?: string;
   status?: "ISSUED" | "RETRACTED" | "";
-  channel?: "PRINT" | "WHATSAPP_PDF" | "";
+  channel?: "PRINT" | "PDF_DOWNLOAD" | "WHATSAPP_PDF" | "";
   shiftName?: string;
   issuedById?: string;
   dateFrom?: string;
@@ -99,7 +99,12 @@ export class DocumentControlService {
    */
   static async issueDocument(input: IssueDocumentInput) {
     const cleanBaseRef = sanitizeBaseRef(input.baseRef);
-    const channel = input.channel === "WHATSAPP_PDF" ? "WHATSAPP_PDF" : "PRINT";
+    const channel =
+      input.channel === "PDF_DOWNLOAD"
+        ? "PDF_DOWNLOAD"
+        : input.channel === "WHATSAPP_PDF"
+        ? "WHATSAPP_PDF"
+        : "PRINT";
     const boundedSnapshot = sanitizeSummarySnapshot(input.summarySnapshot);
     const contentHash = computeDocumentContentHash({
       baseRef: cleanBaseRef,
@@ -237,7 +242,11 @@ export class DocumentControlService {
     if (filters.status === "ISSUED" || filters.status === "RETRACTED") {
       where.status = filters.status;
     }
-    if (filters.channel === "PRINT" || filters.channel === "WHATSAPP_PDF") {
+    if (
+      filters.channel === "PRINT" ||
+      filters.channel === "PDF_DOWNLOAD" ||
+      filters.channel === "WHATSAPP_PDF"
+    ) {
       where.channel = filters.channel;
     }
     if (filters.shiftName?.trim()) {

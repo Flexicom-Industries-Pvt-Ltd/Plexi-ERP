@@ -5,7 +5,7 @@ import { ValvomaticDailyReportData, computeValvomaticTotals } from "@/lib/valvom
 import {
   generateValvomaticReportHtml,
 } from "@/lib/valvomatic/print-valvomatic-production";
-import { WhatsAppShareButton } from "@/components/shared/WhatsAppShareButton";
+import { DownloadPdfButton } from "@/components/shared/DownloadPdfButton";
 import { issueAndPrintDocument } from "@/lib/document-control/client-issue";
 import { IssueDocumentDescriptor } from "@/lib/document-control/document-registry";
 import { exportValvomaticReportExcel } from "@/lib/valvomatic/valvomatic-export";
@@ -102,11 +102,10 @@ export function ValvomaticReportPrintModal({
           </div>
 
           <div className="flex items-center gap-2">
-            <WhatsAppShareButton
+            <DownloadPdfButton
               getHtml={() => generateValvomaticReportHtml(data)}
               fileName={docRef}
               title={`Valvomatic Production Report (${data.date})`}
-              message={`Valvomatic Production Report — ${data.date} • ${data.shiftName} • Machine ${data.machineNo} (Ref: ${docRef})`}
               documentMeta={documentMeta}
             />
             <button

@@ -18,7 +18,7 @@ import {
   PostProductionPrintData,
   resolvePostProductionShiftBadge,
 } from "@/lib/tape-plant/print-post-production-sheet";
-import { WhatsAppShareButton } from "@/components/shared/WhatsAppShareButton";
+import { DownloadPdfButton } from "@/components/shared/DownloadPdfButton";
 import { issueAndPrintDocument } from "@/lib/document-control/client-issue";
 import { IssueDocumentDescriptor } from "@/lib/document-control/document-registry";
 import { exportTapePlantPostProductionExcel } from "@/lib/tape-plant/post-production-export";
@@ -142,11 +142,10 @@ export function PostProductionPrintPreviewModal({
           </div>
 
           <div className="flex items-center gap-2">
-            <WhatsAppShareButton
+            <DownloadPdfButton
               getHtml={() => generatePostProductionSheetHtml(printData)}
               fileName={docRef}
               title={`Tape Plant Post Production Report (${date})`}
-              message={`Tape Plant Post Production — ${date} • ${shiftName} • Eff: ${overallEfficiency}% (Ref: ${docRef})`}
               documentMeta={documentMeta}
             />
             <button

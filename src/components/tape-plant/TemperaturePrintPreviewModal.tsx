@@ -13,7 +13,7 @@ import {
   generateTemperatureSheetHtml,
   TemperaturePrintData,
 } from "@/lib/tape-plant/print-temperature-sheet";
-import { WhatsAppShareButton } from "@/components/shared/WhatsAppShareButton";
+import { DownloadPdfButton } from "@/components/shared/DownloadPdfButton";
 import { issueAndPrintDocument } from "@/lib/document-control/client-issue";
 import { IssueDocumentDescriptor } from "@/lib/document-control/document-registry";
 import { exportTapePlantTemperatureExcel } from "@/lib/tape-plant/temperature-export";
@@ -184,11 +184,10 @@ export function TemperaturePrintPreviewModal({
           </div>
 
           <div className="flex items-center gap-2">
-            <WhatsAppShareButton
+            <DownloadPdfButton
               getHtml={() => generateTemperatureSheetHtml(printData)}
               fileName={docRef}
               title={`Tape Plant Process Temperature (${date})`}
-              message={`Tape Plant Process Temperature — ${date} • ${shiftName} (Ref: ${docRef})`}
               documentMeta={documentMeta}
             />
             <button

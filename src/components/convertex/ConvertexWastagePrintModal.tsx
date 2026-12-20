@@ -8,7 +8,7 @@ import {
 import {
   generateConvertexWastageReportHtml,
 } from "@/lib/convertex/print-convertex-wastage";
-import { WhatsAppShareButton } from "@/components/shared/WhatsAppShareButton";
+import { DownloadPdfButton } from "@/components/shared/DownloadPdfButton";
 import { issueAndPrintDocument } from "@/lib/document-control/client-issue";
 import { IssueDocumentDescriptor } from "@/lib/document-control/document-registry";
 import { exportConvertexWastageReportExcel } from "@/lib/convertex/convertex-export";
@@ -108,11 +108,10 @@ export function ConvertexWastagePrintModal({
           </div>
 
           <div className="flex items-center gap-2">
-            <WhatsAppShareButton
+            <DownloadPdfButton
               getHtml={() => generateConvertexWastageReportHtml(data)}
               fileName={docRef}
               title={`Convertex Wastage Report (${data.date})`}
-              message={`Convertex Wastage Report — ${data.date} • ${data.shiftName} • Machine ${data.machineNo} (Ref: ${docRef})`}
               documentMeta={documentMeta}
             />
             <button

@@ -6,7 +6,7 @@ import {
   BobbinInwardSlipData,
   generateBobbinInwardSlipHtml,
 } from "@/lib/tape-plant/print-bobbin-inward-slip";
-import { WhatsAppShareButton } from "@/components/shared/WhatsAppShareButton";
+import { DownloadPdfButton } from "@/components/shared/DownloadPdfButton";
 import { issueAndPrintDocument } from "@/lib/document-control/client-issue";
 import { IssueDocumentDescriptor } from "@/lib/document-control/document-registry";
 
@@ -67,11 +67,10 @@ export function BobbinInwardSlipModal({ open, onClose, data }: BobbinInwardSlipM
             </div>
           </div>
           <div className="flex items-center gap-2">
-            <WhatsAppShareButton
+            <DownloadPdfButton
               getHtml={() => generateBobbinInwardSlipHtml(data)}
               fileName={baseRef}
               title={`Bobbin Inward Slip (${data.referenceNo})`}
-              message={`Tape Plant Bobbin Inward Slip ${data.referenceNo} — ${data.recipeQuality} • Net: ${data.netKg.toFixed(2)} kg`}
               documentMeta={documentMeta}
             />
             <button

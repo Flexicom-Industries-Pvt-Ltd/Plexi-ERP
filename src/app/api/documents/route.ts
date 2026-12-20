@@ -18,7 +18,7 @@ export async function GET(req: NextRequest) {
       sourceModule: sp.get("sourceModule") || undefined,
       docType: sp.get("docType") || undefined,
       status: (sp.get("status") as "ISSUED" | "RETRACTED" | "") || undefined,
-      channel: (sp.get("channel") as "PRINT" | "WHATSAPP_PDF" | "") || undefined,
+      channel: (sp.get("channel") as "PRINT" | "PDF_DOWNLOAD" | "WHATSAPP_PDF" | "") || undefined,
       shiftName: sp.get("shiftName") || undefined,
       issuedById: sp.get("issuedById") || undefined,
       dateFrom: sp.get("dateFrom") || undefined,

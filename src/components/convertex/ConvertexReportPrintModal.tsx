@@ -5,7 +5,7 @@ import { ConvertexDailyReportData, computeConvertexTotals } from "@/lib/converte
 import {
   generateConvertexReportHtml,
 } from "@/lib/convertex/print-convertex-production";
-import { WhatsAppShareButton } from "@/components/shared/WhatsAppShareButton";
+import { DownloadPdfButton } from "@/components/shared/DownloadPdfButton";
 import { issueAndPrintDocument } from "@/lib/document-control/client-issue";
 import { IssueDocumentDescriptor } from "@/lib/document-control/document-registry";
 import { exportConvertexReportExcel } from "@/lib/convertex/convertex-export";
@@ -102,11 +102,10 @@ export function ConvertexReportPrintModal({
           </div>
 
           <div className="flex items-center gap-2">
-            <WhatsAppShareButton
+            <DownloadPdfButton
               getHtml={() => generateConvertexReportHtml(data)}
               fileName={docRef}
               title={`Convertex Production Report (${data.date})`}
-              message={`Convertex Production Report — ${data.date} • ${data.shiftName} • Machine ${data.machineNo} (Ref: ${docRef})`}
               documentMeta={documentMeta}
             />
             <button

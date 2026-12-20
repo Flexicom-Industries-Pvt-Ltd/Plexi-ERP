@@ -8,7 +8,7 @@ import {
 import {
   generatePrintingRawMaterialHtml,
 } from "@/lib/printing/print-printing-raw-materials";
-import { WhatsAppShareButton } from "@/components/shared/WhatsAppShareButton";
+import { DownloadPdfButton } from "@/components/shared/DownloadPdfButton";
 import { issueAndPrintDocument } from "@/lib/document-control/client-issue";
 import { IssueDocumentDescriptor } from "@/lib/document-control/document-registry";
 import { FileText, Printer, X } from "lucide-react";
@@ -98,11 +98,10 @@ export function PrintingRawMaterialPrintModal({
           </div>
 
           <div className="flex items-center gap-2">
-            <WhatsAppShareButton
+            <DownloadPdfButton
               getHtml={() => generatePrintingRawMaterialHtml(data)}
               fileName={docRef}
               title={`Printing Raw Material Report (${data.date})`}
-              message={`Printing Raw Material Consumption — ${data.date} • ${data.shiftName} • ${totals.totalConsumedKg.toFixed(2)} Kg (Ref: ${docRef})`}
               documentMeta={documentMeta}
             />
             <button

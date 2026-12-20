@@ -10,7 +10,7 @@ const IssueDocumentSchema = z.object({
   sourceModule: z.string().min(1).max(60),
   docType: z.string().min(1).max(80),
   title: z.string().min(1).max(180),
-  channel: z.enum(["PRINT", "WHATSAPP_PDF"]).optional().default("PRINT"),
+  channel: z.enum(["PRINT", "PDF_DOWNLOAD", "WHATSAPP_PDF"]).optional().default("PRINT"),
   businessDate: z.string().max(30).nullable().optional(),
   shiftName: z.string().max(60).nullable().optional(),
   machineNo: z.string().max(60).nullable().optional(),

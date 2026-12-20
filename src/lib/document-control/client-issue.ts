@@ -11,6 +11,7 @@ import {
   ControlledPrintStampMeta,
   stampControlledPrintHtml,
 } from "@/lib/document-control/html-stamp";
+import { sanitizePrintDocumentTitle } from "@/lib/shared/pdf-export";
 
 export interface IssuedDocumentResult {
   docRef: string;
@@ -109,14 +110,58 @@ export async function issueControlledDocumentRecord(
   }
 }
 
+function extractHtmlTitle(html: string): string | null {
+  const match = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+  if (!match?.[1]) return null;
+  const decoded = match[1]
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .trim();
+  return decoded || null;
+}
+
+function applyTemporaryPrintDocumentTitle(title?: string | null): () => void {
+  if (typeof document === "undefined" || !title) {
+    return () => {};
+  }
+  const previousTitle = document.title;
+  const cleanTitle = sanitizePrintDocumentTitle(title);
+  if (!cleanTitle) {
+    return () => {};
+  }
+
+  let restored = false;
+  document.title = cleanTitle;
+
+  const restore = () => {
+    if (restored) return;
+    restored = true;
+    document.title = previousTitle;
+    window.removeEventListener("afterprint", restore);
+  };
+
+  window.addEventListener("afterprint", restore, { once: true });
+  // Fallback restore in case a browser/Electron skips window afterprint on iframe print
+  window.setTimeout(restore, 60_000);
+  return restore;
+}
+
 /**
  * Shared hidden-iframe print engine waiting for images cleanly with window.open fallback.
+ * Temporarily applies `documentTitle` to the active document so Print -> "Save as PDF"
+ * pre-fills the exact same sanitized filename as the Download/Save PDF button.
  */
 export function printHtmlViaIframe(
   html: string,
-  iframeId = "plexi-controlled-print-iframe"
+  iframeId = "plexi-controlled-print-iframe",
+  documentTitle?: string
 ): void {
   if (typeof document === "undefined") return;
+
+  const resolvedTitle = documentTitle || extractHtmlTitle(html) || undefined;
 
   let iframe = document.getElementById(iframeId) as HTMLIFrameElement | null;
   if (!iframe) {
@@ -133,7 +178,7 @@ export function printHtmlViaIframe(
 
   const doc = iframe.contentWindow?.document || iframe.contentDocument;
   if (!doc || !iframe.contentWindow) {
-    fallbackWindowPrint(html);
+    fallbackWindowPrint(html, resolvedTitle);
     return;
   }
 
@@ -145,12 +190,20 @@ export function printHtmlViaIframe(
   const triggerPrint = () => {
     if (printed) return;
     printed = true;
+    const restoreTitle = applyTemporaryPrintDocumentTitle(resolvedTitle);
     try {
-      iframe?.contentWindow?.focus();
-      iframe?.contentWindow?.print();
+      const cw = iframe?.contentWindow;
+      if (cw) {
+        cw.addEventListener("afterprint", restoreTitle, { once: true });
+        cw.focus();
+        cw.print();
+      } else {
+        restoreTitle();
+      }
     } catch (err) {
+      restoreTitle();
       console.error("Iframe print failed, falling back to window.open", err);
-      fallbackWindowPrint(html);
+      fallbackWindowPrint(html, resolvedTitle);
     }
   };
 
@@ -172,7 +225,7 @@ export function printHtmlViaIframe(
   }
 }
 
-function fallbackWindowPrint(html: string): void {
+function fallbackWindowPrint(html: string, documentTitle?: string): void {
   const win = window.open("", "_blank", "width=1100,height=820");
   if (!win) {
     toast.error("Pop-up blocked. Please allow pop-ups or try printing again.");
@@ -181,6 +234,9 @@ function fallbackWindowPrint(html: string): void {
   win.document.open();
   win.document.write(html);
   win.document.close();
+  if (documentTitle) {
+    win.document.title = sanitizePrintDocumentTitle(documentTitle);
+  }
   win.focus();
   setTimeout(() => {
     try {
@@ -191,7 +247,7 @@ function fallbackWindowPrint(html: string): void {
 
 /**
  * Registers the document copy in Document Control, stamps its authoritative revisioned `docRef`,
- * and triggers native print via iframe.
+ * and triggers native print via iframe with matching `docRef` PDF filename.
  */
 export async function issueAndPrintDocument(options: {
   descriptor: IssueDocumentDescriptor;
@@ -224,6 +280,6 @@ export async function issueAndPrintDocument(options: {
 
   const stampedHtml = stampControlledPrintHtml(rawHtml, stampMeta);
   options.onIssued?.(issued);
-  printHtmlViaIframe(stampedHtml, options.iframeId);
+  printHtmlViaIframe(stampedHtml, options.iframeId, issued.docRef);
   return issued;
 }
