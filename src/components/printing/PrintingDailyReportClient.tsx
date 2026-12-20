@@ -186,8 +186,8 @@ export function PrintingDailyReportClient() {
   }, [fetchPartySuggestions]);
 
   // Fetch report data for selected Date and Shift
-  const fetchReportData = useCallback(async () => {
-    setLoading(true);
+  const fetchReportData = useCallback(async (silent: boolean = false) => {
+    if (!silent) setLoading(true);
     try {
       const res = await fetch(
         `/api/production/printing/reports?date=${date}&shiftName=${encodeURIComponent(
@@ -264,20 +264,22 @@ export function PrintingDailyReportClient() {
         }
       }
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to load printing report");
+      if (!silent) toast.error(err instanceof Error ? err.message : "Failed to load printing report");
     } finally {
-      setLoading(false);
-      isDirtyRef.current = false;
-      // Allow auto-save only after initial data is loaded
-      setTimeout(() => {
-        isInitialLoadRef.current = false;
-      }, 500);
+      if (!silent) {
+        setLoading(false);
+        isDirtyRef.current = false;
+        // Allow auto-save only after initial data is loaded
+        setTimeout(() => {
+          isInitialLoadRef.current = false;
+        }, 500);
+      }
     }
   }, [date, shiftName, machineNo]);
 
   useEffect(() => {
     isInitialLoadRef.current = true;
-    fetchReportData();
+    fetchReportData(false);
   }, [fetchReportData]);
 
   const realtime = useProductionRealtime({
@@ -289,19 +291,21 @@ export function PrintingDailyReportClient() {
       // Echo suppression: Ignore notifications originating from this client session
       if (event?.clientId && event.clientId === realtime.clientId) return;
       if (Date.now() - lastUserEditTimeRef.current < 2500 && activeFocusedCellRef.current) return;
-      fetchReportData();
+      fetchReportData(true);
     },
   });
 
-  // Catch-up upon tab wake-up (e.g., user returns after 10+ minutes)
+  // Catch-up upon tab wake-up (silent background refresh)
   useEffect(() => {
     const handleVisibilityCatchup = () => {
-      if (document.visibilityState === "visible") {
-        fetchReportData();
+      if (document.visibilityState === "visible" && Date.now() - lastUserEditTimeRef.current >= 2500) {
+        fetchReportData(true);
       }
     };
     const handleFocusCatchup = () => {
-      fetchReportData();
+      if (Date.now() - lastUserEditTimeRef.current >= 2500) {
+        fetchReportData(true);
+      }
     };
 
     document.addEventListener("visibilitychange", handleVisibilityCatchup);

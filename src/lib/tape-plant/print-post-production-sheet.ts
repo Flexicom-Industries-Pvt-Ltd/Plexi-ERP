@@ -5,6 +5,8 @@
  * KPI summary strip, run-wise output breakdown table, and official sign-offs.
  */
 
+import { resolvePlanningShiftLabel } from "./print-planning-sheet";
+
 export interface PostProductionPrintEntry {
   id?: string;
   recipeQuality: string;
@@ -15,6 +17,16 @@ export interface PostProductionPrintEntry {
   wastePercent: number | string;
   netProductionKg?: number | string;
   remarks?: string;
+  isDayNight?: boolean;
+  shiftId?: string;
+  shiftName?: string;
+}
+
+export function resolvePostProductionShiftBadge(
+  entry: PostProductionPrintEntry,
+  fallbackShiftName?: string
+): string {
+  return resolvePlanningShiftLabel(entry as any, fallbackShiftName);
 }
 
 export interface PostProductionPrintData {
@@ -62,11 +74,16 @@ export function generatePostProductionSheetHtml(data: PostProductionPrintData): 
     const isEven = index % 2 === 1;
     const rowBg = isEven ? "background-color: #f8fafc;" : "background-color: #ffffff;";
 
+    const rowShiftBadge = resolvePostProductionShiftBadge(entry, shiftName);
+
     return `
       <tr style="${rowBg}">
         <td style="text-align: center; font-weight: 700; color: #475569; font-size: 7.5pt;">${index + 1}</td>
         <td style="font-family: monospace; font-weight: 800; font-size: 8.5pt; color: #0f172a; white-space: nowrap;">
           ${entry.recipeQuality || "—"}
+        </td>
+        <td style="text-align: center; font-family: monospace; font-weight: 700; font-size: 6.5pt; text-transform: uppercase; color: ${entry.isDayNight ? "#92400e" : "#334155"}; background: ${entry.isDayNight ? "#fef3c7" : "transparent"};">
+          ${rowShiftBadge}
         </td>
         <td style="text-align: right; font-family: monospace; font-size: 8pt; color: #334155;">
           ${planned > 0 ? planned.toLocaleString() : "—"}
@@ -327,6 +344,7 @@ export function generatePostProductionSheetHtml(data: PostProductionPrintData): 
         <tr>
           <th style="width: 25px;">#</th>
           <th style="text-align: left; width: 140px;">Recipe / Quality</th>
+          <th style="text-align: center; width: 58px;">Shift</th>
           <th style="text-align: right; width: 70px;">Planned (KG)</th>
           <th style="text-align: right; width: 75px;">Done (KG)</th>
           <th style="text-align: right; width: 65px;">Gap (KG)</th>
@@ -338,11 +356,11 @@ export function generatePostProductionSheetHtml(data: PostProductionPrintData): 
         </tr>
       </thead>
       <tbody>
-        ${rowsHtml || `<tr><td colspan="10" style="text-align: center; padding: 12px; color: #64748b; font-style: italic;">No recipe entries recorded for this shift</td></tr>`}
+        ${rowsHtml || `<tr><td colspan="11" style="text-align: center; padding: 12px; color: #64748b; font-style: italic;">No recipe entries recorded for this shift</td></tr>`}
       </tbody>
       <tfoot>
         <tr class="totals-row">
-          <td colspan="2" style="text-align: right; font-weight: 900; font-size: 8pt; padding: 4px 6px;">SHIFT TOTALS:</td>
+          <td colspan="3" style="text-align: right; font-weight: 900; font-size: 8pt; padding: 4px 6px;">SHIFT TOTALS:</td>
           <td style="text-align: right;">${totalPlannedKg.toLocaleString()}</td>
           <td style="text-align: right; color: #0284c7;">${totalDoneKg.toLocaleString()}</td>
           <td style="text-align: right; color: ${totalGapKg <= 0 ? "#15803d" : "#b45309"};">${totalGapKg.toLocaleString()}</td>
