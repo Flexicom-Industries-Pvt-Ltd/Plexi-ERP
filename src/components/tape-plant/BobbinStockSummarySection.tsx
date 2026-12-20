@@ -151,9 +151,11 @@ export function BobbinStockSummarySection({
 
   // Fetch Bobbin Stock data from dedicated API
   const fetchBobbinStock = useCallback(
-    async (isManual = false) => {
-      if (isManual) setRefreshing(true);
-      else setLoading(true);
+    async (isManual = false, silent = false) => {
+      if (!silent) {
+        if (isManual) setRefreshing(true);
+        else setLoading(true);
+      }
 
       try {
         const params = new URLSearchParams();
@@ -203,11 +205,11 @@ export function BobbinStockSummarySection({
     fetchBobbinStock();
   }, [fetchBobbinStock]);
 
-  // Google Docs-grade catch-up when tab/browser is minimized, backgrounded, or wakes up from sleep
+  // Google Docs-grade catch-up when tab/browser is minimized, backgrounded, or wakes up from sleep (silent)
   useEffect(() => {
     const handleVisibilityOrFocus = () => {
       if (typeof document !== "undefined" && document.visibilityState === "visible") {
-        fetchBobbinStock();
+        fetchBobbinStock(false, true);
       }
     };
     document.addEventListener("visibilitychange", handleVisibilityOrFocus);
@@ -223,7 +225,7 @@ export function BobbinStockSummarySection({
     sheet: "bobbin-stock",
     onSync: (event) => {
       if (event?.clientId && event.clientId === realtime.clientId) return;
-      fetchBobbinStock();
+      fetchBobbinStock(false, true);
     },
   });
 

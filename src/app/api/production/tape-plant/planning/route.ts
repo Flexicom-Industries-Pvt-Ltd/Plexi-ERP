@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { requireTapePlantApiPermission } from "@/lib/tape-plant/permissions";
 import { emitProductionSync } from "@/lib/realtime/production-bus";
 import { normalizeRpMode } from "@/lib/tape-plant/material-names";
+import { buildSingleShiftPostProductionEntries } from "@/lib/tape-plant/post-production-sync";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -307,61 +308,55 @@ export async function POST(request: NextRequest) {
 
     const totalPlannedKg = savedPlans.reduce((acc, p) => acc + (p.plannedQtyKg || 0), 0);
 
-    // Fetch all updated plans for this date to synchronize post-production across shifts
-    const allCurrentPlans = await db.tapePlantPlan.findMany({
-      where: { date },
-      orderBy: { createdAt: "asc" },
-    });
-
-    // Synchronize all existing PostProduction records for this date
-    const existingPostProds = await db.tapePlantPostProduction.findMany({
-      where: { date },
-    });
+    // Fetch all updated plans, shifts, and existing PostProduction records for this date
+    const [allCurrentPlans, allShifts, existingPostProds] = await Promise.all([
+      db.tapePlantPlan.findMany({
+        where: { date },
+        include: { shift: true },
+        orderBy: { createdAt: "asc" },
+      }),
+      db.shift.findMany({ where: { isActive: true } }),
+      db.tapePlantPostProduction.findMany({
+        where: { date },
+        include: { shift: true },
+      }),
+    ]);
 
     for (const postProd of existingPostProds) {
-      const shiftPlansForPostProd = allCurrentPlans.filter((p) => p.shiftId === postProd.shiftId);
-      const existingEntries = Array.isArray(postProd.entries) ? (postProd.entries as any[]) : [];
+      const { entries: synced } = buildSingleShiftPostProductionEntries({
+        shiftId: postProd.shiftId,
+        shiftName: postProd.shift?.name,
+        allPlans: allCurrentPlans,
+        allPostProds: existingPostProds,
+        shifts: allShifts,
+      });
+
       let totalPlanned = 0;
       let totalDone = 0;
       let totalWaste = 0;
 
-      const syncedEntries = shiftPlansForPostProd.map((plan, idx) => {
-        const matching =
-          existingEntries.find((e) => e.planId === plan.id || e.id === plan.id) ||
-          existingEntries.find((e) => e.recipeQuality === plan.recipeQuality) ||
-          existingEntries[idx];
-
-        const plannedKg = plan.plannedQtyKg || 0;
-        const doneKg =
-          matching?.productionDoneKg !== undefined && matching?.productionDoneKg !== null && matching?.productionDoneKg !== ""
-            ? Number(matching.productionDoneKg)
-            : "";
-        const wasteKg =
-          matching?.wasteKg !== undefined && matching?.wasteKg !== null && matching?.wasteKg !== ""
-            ? Number(matching.wasteKg)
-            : "";
-        const numDone = Number(doneKg) || 0;
-        const numWaste = Number(wasteKg) || 0;
-
-        totalPlanned += plannedKg;
+      const syncedEntries = synced.map((entry) => {
+        const numDone = Number(entry.productionDoneKg) || 0;
+        const numWaste = Number(entry.wasteKg) || 0;
+        totalPlanned += entry.plannedProductionKg;
         totalDone += numDone;
         totalWaste += numWaste;
-
         return {
-          id: plan.id,
-          planId: plan.id,
-          recipeQuality: plan.recipeQuality,
-          plannedProductionKg: plannedKg,
-          productionDoneKg: doneKg,
-          gapKg: plannedKg - numDone,
-          wasteKg: wasteKg,
-          wastePercent: matching?.wastePercent ?? (numDone > 0 ? Number(((numWaste / numDone) * 100).toFixed(2)) : null),
-          netProductionKg: numDone - numWaste,
-          remarks: matching?.remarks || "",
+          id: entry.id,
+          planId: entry.planId,
+          recipeQuality: entry.recipeQuality,
+          plannedProductionKg: entry.plannedProductionKg,
+          productionDoneKg: entry.productionDoneKg,
+          gapKg: entry.gapKg,
+          wasteKg: entry.wasteKg,
+          wastePercent: entry.wastePercent === "" ? null : entry.wastePercent,
+          netProductionKg: entry.netProductionKg,
+          remarks: entry.remarks,
+          isDayNight: entry.isDayNight,
         };
       });
 
-      const uniqueRecipes = Array.from(new Set(shiftPlansForPostProd.map((p) => p.recipeQuality).filter(Boolean)));
+      const uniqueRecipes = Array.from(new Set(syncedEntries.map((p) => p.recipeQuality).filter(Boolean)));
       const combinedRecipe = uniqueRecipes.join(", ");
 
       await db.tapePlantPostProduction.update({

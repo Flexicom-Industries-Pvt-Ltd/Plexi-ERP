@@ -35,12 +35,24 @@ export interface RecipePostProductionEntry {
   planId?: string;
   recipeQuality: string;
   plannedProductionKg: number | string;
+  originalPlannedKg?: number;
+  carryoverDoneKg?: number;
+  carryoverWasteKg?: number;
   productionDoneKg: number | string;
   gapKg?: number | string;
   wasteKg: number | string;
   wastePercent: number | string;
   netProductionKg?: number | string;
   remarks?: string;
+  isDayNight?: boolean;
+  shiftId?: string;
+  shiftName?: string;
+  shiftBreakdown?: {
+    dayDoneKg: number;
+    nightDoneKg: number;
+    dayWasteKg: number;
+    nightWasteKg: number;
+  };
 }
 
 interface PostProductionSectionProps {
@@ -51,10 +63,12 @@ interface PostProductionSectionProps {
 
 export function PostProductionSection({ date, shiftId, shiftName }: PostProductionSectionProps) {
   const { canWrite } = useModulePermissions(["TAPE_PLANT", "PRODUCTION"]);
+  const isAllShiftView = shiftId?.toUpperCase() === "ALL";
   const [status, setStatus] = useState("SAVED");
   const isReadOnly = !canWrite || status === "APPROVED";
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [backgroundSyncing, setBackgroundSyncing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [autoSaving, setAutoSaving] = useState(false);
   const [lastAutoSavedAt, setLastAutoSavedAt] = useState<Date | null>(null);
@@ -68,11 +82,18 @@ export function PostProductionSection({ date, shiftId, shiftName }: PostProducti
   const [expandedRuns, setExpandedRuns] = useState<Set<number>>(new Set());
 
   const fetchPostProductionData = useCallback(
-    async (showSyncToast = false) => {
+    async (opts?: boolean | { silent?: boolean; showSyncToast?: boolean }) => {
       if (!date || !shiftId) return;
-      isInitialLoadedRef.current = false;
-      if (showSyncToast) setRefreshing(true);
-      else setLoading(true);
+      const showSyncToast = typeof opts === "boolean" ? opts : Boolean(opts?.showSyncToast);
+      const silent = typeof opts === "boolean" ? false : Boolean(opts?.silent);
+
+      if (!silent) {
+        isInitialLoadedRef.current = false;
+        if (showSyncToast) setRefreshing(true);
+        else setLoading(true);
+      } else {
+        setBackgroundSyncing(true);
+      }
 
       try {
         const res = await fetch(
@@ -88,6 +109,11 @@ export function PostProductionSection({ date, shiftId, shiftName }: PostProducti
 
         if (!res.ok) throw new Error("Failed to fetch post-production");
         const data = await res.json();
+
+        // If user started typing while a background sync was in flight, avoid clobbering unsaved input
+        if (silent && Date.now() - lastUserEditTimeRef.current < 2500) {
+          return;
+        }
 
         const postProd = data.postProduction;
         const currentStatus =
@@ -124,10 +150,16 @@ export function PostProductionSection({ date, shiftId, shiftName }: PostProducti
           }
         }
       } catch {
-        toast.error("Failed to load post-production data");
+        if (!silent) {
+          toast.error("Failed to load post-production data");
+        }
       } finally {
-        setLoading(false);
-        setRefreshing(false);
+        if (!silent) {
+          setLoading(false);
+          setRefreshing(false);
+        } else {
+          setBackgroundSyncing(false);
+        }
         isInitialLoadedRef.current = true;
       }
     },
@@ -135,14 +167,19 @@ export function PostProductionSection({ date, shiftId, shiftName }: PostProducti
   );
 
   useEffect(() => {
-    fetchPostProductionData();
+    fetchPostProductionData({ silent: false });
   }, [fetchPostProductionData]);
 
-  // Google Docs-grade catch-up when tab/browser is minimized, backgrounded, or wakes up from sleep
+  // Google Docs-grade catch-up when tab/browser is minimized, backgrounded, or wakes up from sleep (never blocks active UI)
   useEffect(() => {
     const handleVisibilityOrFocus = () => {
-      if (typeof document !== "undefined" && document.visibilityState === "visible") {
-        fetchPostProductionData();
+      if (
+        typeof document !== "undefined" &&
+        document.visibilityState === "visible" &&
+        !autoSaving &&
+        Date.now() - lastUserEditTimeRef.current >= 2500
+      ) {
+        fetchPostProductionData({ silent: true });
       }
     };
     document.addEventListener("visibilitychange", handleVisibilityOrFocus);
@@ -151,7 +188,7 @@ export function PostProductionSection({ date, shiftId, shiftName }: PostProducti
       document.removeEventListener("visibilitychange", handleVisibilityOrFocus);
       window.removeEventListener("focus", handleVisibilityOrFocus);
     };
-  }, [fetchPostProductionData]);
+  }, [fetchPostProductionData, autoSaving]);
 
   const realtime = useProductionRealtime({
     module: "tape-plant",
@@ -162,7 +199,7 @@ export function PostProductionSection({ date, shiftId, shiftName }: PostProducti
       if (!date || !shiftId || autoSaving) return;
       if (event?.clientId && event.clientId === realtime.clientId) return;
       if (Date.now() - lastUserEditTimeRef.current >= 2500) {
-        fetchPostProductionData();
+        fetchPostProductionData({ silent: true });
       }
     },
   });
@@ -340,6 +377,12 @@ export function PostProductionSection({ date, shiftId, shiftName }: PostProducti
               >
                 {status === "APPROVED" ? "APPROVED • LOCKED" : status === "SUBMITTED" ? "SUBMITTED" : "SAVED"}
               </span>
+              {backgroundSyncing && (
+                <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-slate-500 bg-slate-100 px-2 py-0.5 rounded-full border border-slate-200">
+                  <Loader2 className="h-2.5 w-2.5 animate-spin text-sky-600" />
+                  Syncing
+                </span>
+              )}
             </div>
             <p className="text-[11px] text-slate-500">Actual production reconciliation, waste tracking &amp; efficiency</p>
           </div>
@@ -452,6 +495,12 @@ export function PostProductionSection({ date, shiftId, shiftName }: PostProducti
               >
                 {status === "APPROVED" ? "APPROVED • LOCKED" : status === "SUBMITTED" ? "SUBMITTED" : "SAVED"}
               </span>
+              {backgroundSyncing && (
+                <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-slate-500 bg-slate-100 px-2 py-0.5 rounded-full border border-slate-200">
+                  <Loader2 className="h-2.5 w-2.5 animate-spin text-sky-600" />
+                  Syncing
+                </span>
+              )}
               {autoSaving ? (
                 <span className="p-1 bg-slate-100 text-slate-500 rounded text-[10px] inline-flex items-center gap-1">
                   <Loader2 className="h-3 w-3 animate-spin text-primary" />
@@ -624,6 +673,18 @@ export function PostProductionSection({ date, shiftId, shiftName }: PostProducti
               const gap = planned - done;
               const waste = Number(entry.wasteKg) || 0;
               const net = done - waste;
+              const isBoth = Boolean(entry.isDayNight);
+              const entryLockedInAll = isAllShiftView && isBoth;
+              const shiftBadgeLabel = isBoth
+                ? "Both Shifts (Day+Night 24h)"
+                : entry.shiftName?.replace(/Shift/i, "").replace(/\(.*?\)/g, "").trim() ||
+                  (shiftName?.toLowerCase().includes("night") ? "Night" : "Day");
+              const shiftBadgeClass = isBoth
+                ? "bg-amber-50 text-amber-900 border-amber-300"
+                : shiftBadgeLabel.toLowerCase().includes("night")
+                ? "bg-purple-50 text-purple-800 border-purple-200"
+                : "bg-blue-50 text-blue-800 border-blue-200";
+              const total24hWaste = (Number(entry.carryoverWasteKg) || 0) + waste;
 
               return (
                 <div
@@ -643,6 +704,9 @@ export function PostProductionSection({ date, shiftId, shiftName }: PostProducti
                         Run #{index + 1}
                       </span>
                       <RecipeQualityBadge value={entry.recipeQuality} />
+                      <span className={`inline-flex items-center px-2 py-0.5 rounded border text-[10px] font-bold uppercase shrink-0 ${shiftBadgeClass}`}>
+                        {isBoth ? "Both (D+N)" : shiftBadgeLabel}
+                      </span>
                       <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-600 bg-slate-100 px-2 py-0.5 rounded-full">
                         <span>Done:</span>
                         <strong className="text-blue-700 font-mono">{done.toLocaleString()} KG</strong>
@@ -658,8 +722,21 @@ export function PostProductionSection({ date, shiftId, shiftName }: PostProducti
 
                   {/* Card Body (When expanded) */}
                   {isExpanded && (
-                    <fieldset disabled={isReadOnly} className="border-0 p-0 m-0 min-w-0 block">
+                    <fieldset disabled={isReadOnly || entryLockedInAll} className="border-0 p-0 m-0 min-w-0 block">
                     <div className="p-3.5 space-y-3 bg-white">
+                      {isBoth && (entry.carryoverDoneKg || 0) > 0 && !isAllShiftView && (
+                        <div className="text-[11px] bg-amber-50/70 border border-amber-200 rounded-lg px-2.5 py-1.5 text-amber-900 font-medium">
+                          24h Plan: <strong>{(entry.originalPlannedKg || planned).toLocaleString()} KG</strong> • Day Done:{" "}
+                          <strong>{entry.carryoverDoneKg?.toLocaleString()} KG</strong> • Day Waste:{" "}
+                          <strong>{(entry.carryoverWasteKg || 0).toLocaleString()} KG</strong> (24h Waste:{" "}
+                          <strong>{total24hWaste.toLocaleString()} KG</strong>)
+                        </div>
+                      )}
+                      {entryLockedInAll && (
+                        <div className="text-[11px] bg-slate-100 border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-700 font-medium">
+                          Combined Day+Night totals (Day: {entry.shiftBreakdown?.dayDoneKg ?? 0} KG / Night: {entry.shiftBreakdown?.nightDoneKg ?? 0} KG • Waste: {entry.shiftBreakdown?.dayWasteKg ?? 0} + {entry.shiftBreakdown?.nightWasteKg ?? 0} KG). Edit inside Day or Night shift.
+                        </div>
+                      )}
                       {/* Section 1: Target vs Actual Output */}
                       <div className="rounded-xl border border-blue-200/80 bg-blue-50/20 p-3 space-y-2">
                         <div className="flex items-center justify-between">
@@ -775,6 +852,18 @@ export function PostProductionSection({ date, shiftId, shiftName }: PostProducti
               const gap = planned - done;
               const waste = Number(entry.wasteKg) || 0;
               const net = done - waste;
+              const isBoth = Boolean(entry.isDayNight);
+              const entryLockedInAll = isAllShiftView && isBoth;
+              const shiftBadgeLabel = isBoth
+                ? "Both (Day+Night 24h)"
+                : entry.shiftName?.replace(/Shift/i, "").replace(/\(.*?\)/g, "").trim() ||
+                  (shiftName?.toLowerCase().includes("night") ? "Night" : "Day");
+              const shiftBadgeClass = isBoth
+                ? "bg-amber-50 text-amber-900 border-amber-300"
+                : shiftBadgeLabel.toLowerCase().includes("night")
+                ? "bg-purple-50 text-purple-800 border-purple-200"
+                : "bg-blue-50 text-blue-800 border-blue-200";
+              const total24hWaste = (Number(entry.carryoverWasteKg) || 0) + waste;
 
               return (
                 <div
@@ -783,15 +872,39 @@ export function PostProductionSection({ date, shiftId, shiftName }: PostProducti
                 >
                   {/* Header Row for Recipe Run */}
                   <div className="px-5 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2.5">
+                    <div className="flex items-center gap-2.5 flex-wrap">
                       <span className="inline-flex items-center justify-center px-2 py-0.5 rounded text-[11px] font-bold bg-slate-200 text-slate-700">
                         Run #{index + 1}
                       </span>
                       <RecipeQualityBadge value={entry.recipeQuality} />
+                      <span className={`inline-flex items-center px-2 py-0.5 rounded border text-[10px] font-bold uppercase ${shiftBadgeClass}`}>
+                        {shiftBadgeLabel}
+                      </span>
+                      {isBoth && (entry.carryoverDoneKg || 0) > 0 && !isAllShiftView && (
+                        <span className="inline-flex items-center gap-1.5 text-[11px] bg-amber-50 border border-amber-200 text-amber-900 px-2 py-0.5 rounded font-medium">
+                          <span>24h Plan: <strong>{(entry.originalPlannedKg || planned).toLocaleString()} KG</strong></span>
+                          <span>•</span>
+                          <span>Day Done: <strong>{entry.carryoverDoneKg?.toLocaleString()} KG</strong></span>
+                          {(entry.carryoverWasteKg || 0) > 0 && (
+                            <>
+                              <span>•</span>
+                              <span>24h Waste: <strong>{total24hWaste.toLocaleString()} KG</strong></span>
+                            </>
+                          )}
+                        </span>
+                      )}
+                      {entryLockedInAll && entry.shiftBreakdown && (
+                        <span className="inline-flex items-center gap-1.5 text-[11px] bg-slate-100 border border-slate-200 text-slate-700 px-2 py-0.5 rounded font-medium">
+                          <span>Done: Day <strong>{entry.shiftBreakdown.dayDoneKg}</strong> + Night <strong>{entry.shiftBreakdown.nightDoneKg}</strong></span>
+                          <span>•</span>
+                          <span>Waste: Day <strong>{entry.shiftBreakdown.dayWasteKg}</strong> + Night <strong>{entry.shiftBreakdown.nightWasteKg}</strong></span>
+                        </span>
+                      )}
                     </div>
                     <div className="flex items-center gap-3 text-xs">
                       <span className="text-slate-500">
-                        Planned Target: <strong className="text-slate-800 font-mono font-bold">{planned.toLocaleString()} KG</strong>
+                        {isBoth && !isAllShiftView && (entry.carryoverDoneKg || 0) > 0 ? "Remaining Target:" : "Planned Target:"}{" "}
+                        <strong className="text-slate-800 font-mono font-bold">{planned.toLocaleString()} KG</strong>
                       </span>
                       <span className="text-slate-400">|</span>
                       <span className="text-emerald-700 font-semibold">
@@ -805,7 +918,7 @@ export function PostProductionSection({ date, shiftId, shiftName }: PostProducti
                     {/* Planned KG (Read-only reference from planning) */}
                     <div className="p-3 bg-slate-50/50">
                       <label className="block text-[11px] font-extrabold text-slate-700 uppercase mb-1">
-                        Planned (KG)
+                        {isBoth && !isAllShiftView && (entry.carryoverDoneKg || 0) > 0 ? "Remaining (KG)" : "Planned (KG)"}
                       </label>
                       <div className="h-8 px-2.5 flex items-center justify-end font-mono font-bold text-xs text-slate-700 bg-slate-100 border border-slate-200 rounded">
                         {planned.toLocaleString()} KG
@@ -819,10 +932,12 @@ export function PostProductionSection({ date, shiftId, shiftName }: PostProducti
                       </label>
                       <input
                         type="number"
+                        disabled={isReadOnly || entryLockedInAll}
+                        title={entryLockedInAll ? "Edit inside Day or Night shift" : undefined}
                         value={entry.productionDoneKg}
                         placeholder=""
                         onChange={(e) => updateEntryField(index, "productionDoneKg", e.target.value)}
-                        className="w-full h-8 px-2.5 text-xs font-extrabold text-blue-900 bg-white border border-blue-300 rounded focus:ring-2 focus:ring-primary outline-none text-right shadow-sm"
+                        className="w-full h-8 px-2.5 text-xs font-extrabold text-blue-900 bg-white border border-blue-300 rounded focus:ring-2 focus:ring-primary outline-none text-right shadow-sm disabled:bg-slate-100 disabled:text-slate-600"
                       />
                     </div>
 
@@ -847,10 +962,12 @@ export function PostProductionSection({ date, shiftId, shiftName }: PostProducti
                       </label>
                       <input
                         type="number"
+                        disabled={isReadOnly || entryLockedInAll}
+                        title={entryLockedInAll ? "Edit inside Day or Night shift" : undefined}
                         value={entry.wasteKg}
                         placeholder=""
                         onChange={(e) => updateEntryField(index, "wasteKg", e.target.value)}
-                        className="w-full h-8 px-2.5 text-xs font-extrabold text-red-900 bg-white border border-red-300 rounded focus:ring-2 focus:ring-red-500 outline-none text-right shadow-sm"
+                        className="w-full h-8 px-2.5 text-xs font-extrabold text-red-900 bg-white border border-red-300 rounded focus:ring-2 focus:ring-red-500 outline-none text-right shadow-sm disabled:bg-slate-100 disabled:text-slate-600"
                       />
                     </div>
 
@@ -862,10 +979,11 @@ export function PostProductionSection({ date, shiftId, shiftName }: PostProducti
                       <input
                         type="number"
                         step="0.01"
+                        disabled={isReadOnly || entryLockedInAll}
                         value={entry.wastePercent}
                         placeholder="%"
                         onChange={(e) => updateEntryField(index, "wastePercent", e.target.value)}
-                        className="w-full h-8 px-2.5 text-xs font-semibold text-slate-800 bg-slate-50 border border-slate-200 rounded focus:bg-white focus:ring-1 focus:ring-primary outline-none text-right"
+                        className="w-full h-8 px-2.5 text-xs font-semibold text-slate-800 bg-slate-50 border border-slate-200 rounded focus:bg-white focus:ring-1 focus:ring-primary outline-none text-right disabled:bg-slate-100 disabled:text-slate-600"
                       />
                     </div>
 
