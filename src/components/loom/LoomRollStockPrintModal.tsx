@@ -12,7 +12,7 @@ import { exportLoomRollStockExcel } from "@/lib/loom/loom-roll-stock-export";
 import {
   generateLoomRollStockHtml,
 } from "@/lib/loom/print-loom-roll-stock";
-import { WhatsAppShareButton } from "@/components/shared/WhatsAppShareButton";
+import { DownloadPdfButton } from "@/components/shared/DownloadPdfButton";
 import { issueAndPrintDocument } from "@/lib/document-control/client-issue";
 import { IssueDocumentDescriptor } from "@/lib/document-control/document-registry";
 
@@ -95,13 +95,12 @@ export function LoomRollStockPrintModal({
           </div>
 
           <div className="flex items-center gap-2">
-            <WhatsAppShareButton
+            <DownloadPdfButton
               getHtml={() =>
                 generateLoomRollStockHtml({ rolls, summary, filterLabel })
               }
               fileName={docRef}
               title={`Loom Roll Stock (${rolls.length} Rolls)`}
-              message={`Loom Roll Stock — ${filterLabel} • ${rolls.length} Rolls (Ref: ${docRef})`}
               documentMeta={documentMeta}
             />
             <button

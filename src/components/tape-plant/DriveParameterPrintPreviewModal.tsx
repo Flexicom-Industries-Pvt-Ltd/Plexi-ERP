@@ -13,7 +13,7 @@ import {
   generateDriveSheetHtml,
   DriveParameterPrintData,
 } from "@/lib/tape-plant/print-drive-parameter-sheet";
-import { WhatsAppShareButton } from "@/components/shared/WhatsAppShareButton";
+import { DownloadPdfButton } from "@/components/shared/DownloadPdfButton";
 import { issueAndPrintDocument } from "@/lib/document-control/client-issue";
 import { IssueDocumentDescriptor } from "@/lib/document-control/document-registry";
 import { exportTapePlantDriveExcel } from "@/lib/tape-plant/drive-parameter-export";
@@ -154,13 +154,12 @@ export function DriveParameterPrintPreviewModal({
           </div>
 
           <div className="flex items-center gap-2">
-            <WhatsAppShareButton
+            <DownloadPdfButton
               getHtml={() =>
                 generateDriveSheetHtml(drivePrintData)
               }
               fileName={docRef}
               title={`Tape Plant Process Drive (${date})`}
-              message={`Tape Plant Process Drive Parameters — ${date} • ${shiftName} (Ref: ${docRef})`}
               documentMeta={documentMeta}
             />
             <button

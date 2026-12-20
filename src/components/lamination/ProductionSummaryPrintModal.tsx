@@ -5,7 +5,7 @@ import {
   ProductionSummaryPrintData,
   generateProductionSummaryHtml,
 } from "@/lib/lamination/print-production-summary";
-import { WhatsAppShareButton } from "@/components/shared/WhatsAppShareButton";
+import { DownloadPdfButton } from "@/components/shared/DownloadPdfButton";
 import { issueAndPrintDocument } from "@/lib/document-control/client-issue";
 import { IssueDocumentDescriptor } from "@/lib/document-control/document-registry";
 import { exportProductionSummaryExcel } from "@/lib/lamination/production-summary-export";
@@ -88,11 +88,10 @@ export function ProductionSummaryPrintModal({
           </div>
 
           <div className="flex items-center gap-2">
-            <WhatsAppShareButton
+            <DownloadPdfButton
               getHtml={() => generateProductionSummaryHtml(data)}
               fileName={baseRef}
               title={`Lamination Production Summary (${filters.dateFrom} to ${filters.dateTo})`}
-              message={`Lamination Production Summary (${filters.dateFrom} to ${filters.dateTo}) — ${overall.totalRolls} Roll(s)`}
               documentMeta={documentMeta}
             />
             <button

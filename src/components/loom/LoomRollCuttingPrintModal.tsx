@@ -18,7 +18,7 @@ import { exportLoomRollCuttingExcel } from "@/lib/loom/loom-roll-cutting-export"
 import {
   generateLoomRollCuttingHtml,
 } from "@/lib/loom/print-loom-roll-cutting";
-import { WhatsAppShareButton } from "@/components/shared/WhatsAppShareButton";
+import { DownloadPdfButton } from "@/components/shared/DownloadPdfButton";
 import { issueAndPrintDocument } from "@/lib/document-control/client-issue";
 import { IssueDocumentDescriptor } from "@/lib/document-control/document-registry";
 
@@ -127,13 +127,12 @@ export function LoomRollCuttingPrintModal({
           </div>
 
           <div className="flex items-center gap-2">
-            <WhatsAppShareButton
+            <DownloadPdfButton
               getHtml={() =>
                 generateLoomRollCuttingHtml({ report, entries, kpis })
               }
               fileName={docRef}
               title={`Loom Roll Cutting Report (${report.date})`}
-              message={`Loom Roll Cutting Report — ${report.date} • ${report.shiftName} • ${entries.length} Roll(s) (Ref: ${docRef})`}
               documentMeta={documentMeta}
             />
             <button

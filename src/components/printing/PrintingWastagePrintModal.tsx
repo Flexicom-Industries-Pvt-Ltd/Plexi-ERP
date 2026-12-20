@@ -5,7 +5,7 @@ import { PrintingWastageReportData, calculatePrintingWastage } from "@/lib/print
 import {
   generatePrintingWastageHtml,
 } from "@/lib/printing/print-printing-wastage";
-import { WhatsAppShareButton } from "@/components/shared/WhatsAppShareButton";
+import { DownloadPdfButton } from "@/components/shared/DownloadPdfButton";
 import { issueAndPrintDocument } from "@/lib/document-control/client-issue";
 import { IssueDocumentDescriptor } from "@/lib/document-control/document-registry";
 import { FileText, Printer, X } from "lucide-react";
@@ -106,11 +106,10 @@ export function PrintingWastagePrintModal({
           </div>
 
           <div className="flex items-center gap-2">
-            <WhatsAppShareButton
+            <DownloadPdfButton
               getHtml={() => generatePrintingWastageHtml(data)}
               fileName={docRef}
               title={`Printing Wastage Report (${data.date})`}
-              message={`Printing Wastage Report — ${data.date} • ${data.shiftName} • ${calc.totalWastageKg.toFixed(2)} Kg (Ref: ${docRef})`}
               documentMeta={documentMeta}
             />
             <button

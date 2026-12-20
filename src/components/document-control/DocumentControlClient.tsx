@@ -23,6 +23,7 @@ import {
   CheckCircle2,
   History,
   MessageSquare,
+  Download,
   Camera,
   ShieldCheck,
 } from "lucide-react";
@@ -130,7 +131,7 @@ export function DocumentControlClient({
   const [statusFilter, setStatusFilter] = useState<"" | "ISSUED" | "RETRACTED">("");
   const [moduleFilter, setModuleFilter] = useState<string>("");
   const [docTypeFilter, setDocTypeFilter] = useState<string>("");
-  const [channelFilter, setChannelFilter] = useState<"" | "PRINT" | "WHATSAPP_PDF">("");
+  const [channelFilter, setChannelFilter] = useState<"" | "PRINT" | "PDF_DOWNLOAD" | "WHATSAPP_PDF">("");
   const [dateFrom, setDateFrom] = useState<string>("");
   const [dateTo, setDateTo] = useState<string>("");
   const [businessDateFrom, setBusinessDateFrom] = useState<string>("");
@@ -393,7 +394,7 @@ export function DocumentControlClient({
         toast.info("Printing controlled verification sheet (legacy record without stored document snapshot).");
       }
 
-      printHtmlViaIframe(payload.html, "plexi-doc-control-reprint-iframe");
+      printHtmlViaIframe(payload.html, "plexi-doc-control-reprint-iframe", doc.docRef);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to print document copy");
     } finally {
@@ -668,13 +669,14 @@ export function DocumentControlClient({
                 value={channelFilter}
                 onChange={(e) => {
                   setPage(1);
-                  setChannelFilter(e.target.value as "" | "PRINT" | "WHATSAPP_PDF");
+                  setChannelFilter(e.target.value as "" | "PRINT" | "PDF_DOWNLOAD" | "WHATSAPP_PDF");
                 }}
                 className="w-full h-8 px-2.5 text-xs border border-slate-200 rounded-md bg-white"
               >
                 <option value="">All Channels</option>
                 <option value="PRINT">Print Copy</option>
-                <option value="WHATSAPP_PDF">WhatsApp PDF</option>
+                <option value="PDF_DOWNLOAD">Saved PDF</option>
+                <option value="WHATSAPP_PDF">Legacy WhatsApp PDF</option>
               </select>
             </div>
 
@@ -854,7 +856,12 @@ export function DocumentControlClient({
 
                         <td className="py-3 px-4 whitespace-nowrap">
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium bg-slate-100 text-slate-700 border border-slate-200">
-                            {doc.channel === "WHATSAPP_PDF" ? (
+                            {doc.channel === "PDF_DOWNLOAD" ? (
+                              <>
+                                <Download className="h-3 w-3" />
+                                <span>Saved PDF</span>
+                              </>
+                            ) : doc.channel === "WHATSAPP_PDF" ? (
                               <>
                                 <MessageSquare className="h-3 w-3" />
                                 <span>WhatsApp</span>
@@ -1122,7 +1129,13 @@ export function DocumentControlClient({
                       Active Controlled Copy (Rev R{String(selectedDoc.revision).padStart(2, "0")})
                     </div>
                     <div className="text-[11px] opacity-90">
-                      Issued via {selectedDoc.channel === "WHATSAPP_PDF" ? "WhatsApp PDF" : "Print"} on{" "}
+                      Issued via{" "}
+                      {selectedDoc.channel === "PDF_DOWNLOAD"
+                        ? "Saved PDF"
+                        : selectedDoc.channel === "WHATSAPP_PDF"
+                        ? "WhatsApp PDF"
+                        : "Print"}{" "}
+                      on{" "}
                       {formatTimestamp(selectedDoc.issuedAt)}
                     </div>
                   </div>

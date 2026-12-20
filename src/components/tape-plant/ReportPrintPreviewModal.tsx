@@ -11,7 +11,7 @@ import { TapePlantReportDataset, exportTapePlantReportsExcel } from "@/lib/tape-
 import {
   generateTapePlantReportHtml,
 } from "@/lib/tape-plant/print-report-sheet";
-import { WhatsAppShareButton } from "@/components/shared/WhatsAppShareButton";
+import { DownloadPdfButton } from "@/components/shared/DownloadPdfButton";
 import { issueAndPrintDocument } from "@/lib/document-control/client-issue";
 import { IssueDocumentDescriptor } from "@/lib/document-control/document-registry";
 import { toast } from "sonner";
@@ -133,7 +133,7 @@ export function ReportPrintPreviewModal({
           </div>
 
           <div className="flex items-center gap-2">
-            <WhatsAppShareButton
+            <DownloadPdfButton
               getHtml={() =>
                 generateTapePlantReportHtml({
                   data,
@@ -147,7 +147,6 @@ export function ReportPrintPreviewModal({
               }
               fileName={docRef}
               title={`Tape Plant Performance Report (${dateRangeLabel})`}
-              message={`Tape Plant Performance Report — ${dateRangeLabel} (Ref: ${docRef})`}
               documentMeta={documentMeta}
             />
             <button

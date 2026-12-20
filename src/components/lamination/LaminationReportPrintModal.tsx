@@ -5,7 +5,7 @@ import { LaminationProductionReportData, computeLaminationReportTotals } from "@
 import {
   generateLaminationReportHtml,
 } from "@/lib/lamination/print-lamination-report";
-import { WhatsAppShareButton } from "@/components/shared/WhatsAppShareButton";
+import { DownloadPdfButton } from "@/components/shared/DownloadPdfButton";
 import { issueAndPrintDocument } from "@/lib/document-control/client-issue";
 import { IssueDocumentDescriptor } from "@/lib/document-control/document-registry";
 import { exportLaminationReportExcel } from "@/lib/lamination/lamination-report-export";
@@ -100,11 +100,10 @@ export function LaminationReportPrintModal({
           </div>
 
           <div className="flex items-center gap-2">
-            <WhatsAppShareButton
+            <DownloadPdfButton
               getHtml={() => generateLaminationReportHtml(data)}
               fileName={docRef}
               title={`Daily Lamination Report (${data.date})`}
-              message={`Lamination Production Report — ${data.date} • ${data.shiftName} • ${data.entries.length} Roll(s) (Ref: ${docRef})`}
               documentMeta={documentMeta}
             />
             <button

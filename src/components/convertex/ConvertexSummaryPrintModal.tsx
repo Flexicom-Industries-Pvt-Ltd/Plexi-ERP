@@ -5,7 +5,7 @@ import { ConvertexSummaryResult } from "@/lib/convertex/convertex-types";
 import {
   generateConvertexSummaryHtml,
 } from "@/lib/convertex/print-convertex-summary";
-import { WhatsAppShareButton } from "@/components/shared/WhatsAppShareButton";
+import { DownloadPdfButton } from "@/components/shared/DownloadPdfButton";
 import { issueAndPrintDocument } from "@/lib/document-control/client-issue";
 import { IssueDocumentDescriptor, sanitizeBaseRef } from "@/lib/document-control/document-registry";
 import { exportConvertexSummaryExcel } from "@/lib/convertex/convertex-export";
@@ -85,11 +85,10 @@ export function ConvertexSummaryPrintModal({
           </div>
 
           <div className="flex items-center gap-2">
-            <WhatsAppShareButton
+            <DownloadPdfButton
               getHtml={() => generateConvertexSummaryHtml(data, dateRange)}
               fileName={baseRef}
               title={`Convertex Executive Summary (${periodText})`}
-              message={`Convertex Production & Wastage Executive Summary (${periodText})`}
               documentMeta={documentMeta}
             />
             <button

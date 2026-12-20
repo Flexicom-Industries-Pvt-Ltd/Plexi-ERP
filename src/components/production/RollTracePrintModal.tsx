@@ -6,7 +6,7 @@ import { RollTraceResult } from "@/lib/production/roll-trace";
 import {
   generateRollTraceHtml,
 } from "@/lib/production/print-roll-trace";
-import { WhatsAppShareButton } from "@/components/shared/WhatsAppShareButton";
+import { DownloadPdfButton } from "@/components/shared/DownloadPdfButton";
 import { issueAndPrintDocument } from "@/lib/document-control/client-issue";
 import { IssueDocumentDescriptor } from "@/lib/document-control/document-registry";
 
@@ -85,11 +85,10 @@ export function RollTracePrintModal({
           </div>
 
           <div className="flex items-center gap-2">
-            <WhatsAppShareButton
+            <DownloadPdfButton
               getHtml={() => generateRollTraceHtml(data)}
               fileName={docRef}
               title={`Roll Process Traveler #${rollNumber}`}
-              message={`Roll Process Traveler #${rollNumber} — Stage: ${data.currentStageLabel} (Ref: ${docRef})`}
               documentMeta={documentMeta}
             />
             <button
