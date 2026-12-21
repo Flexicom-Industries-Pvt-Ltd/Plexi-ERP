@@ -19,7 +19,6 @@ import {
   Building,
   Check,
   Loader2,
-  FileText,
   ChevronDown,
   ChevronUp,
 } from "lucide-react";
@@ -47,6 +46,7 @@ import { useModulePermissions } from "@/components/providers/PermissionsProvider
 import { useProductionRealtime } from "@/hooks/useProductionRealtime";
 import { RealtimeSyncBadge } from "@/components/production/RealtimeSyncBadge";
 import { AutoSaveStatusPill } from "@/components/production/AutoSaveStatusPill";
+import { useDebouncedAutoSave } from "@/hooks/useDebouncedAutoSave";
 
 const PrintingReportPrintModal = dynamic(
   () => import("./PrintingReportPrintModal").then((m) => m.PrintingReportPrintModal),
@@ -83,6 +83,8 @@ export function PrintingDailyReportClient() {
   const [supervisorName, setSupervisorName] = useState<string>("");
   const [status, setStatus] = useState<"DRAFT" | "SUBMITTED" | "APPROVED">("DRAFT");
   const isReadOnly = !canWrite || status === "APPROVED";
+  const isReadOnlyRef = useRef(isReadOnly);
+  isReadOnlyRef.current = isReadOnly;
 
   useEffect(() => {
     const sp = new URLSearchParams(window.location.search);
@@ -103,8 +105,7 @@ export function PrintingDailyReportClient() {
   ]);
 
   const [loading, setLoading] = useState<boolean>(true);
-  const [isAutoSaving, setIsAutoSaving] = useState<boolean>(false);
-  const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [isPrintModalOpen, setIsPrintModalOpen] = useState<boolean>(false);
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
   const [expandedRows, setExpandedRows] = useState<Record<number, boolean>>({ 0: true });
@@ -135,10 +136,28 @@ export function PrintingDailyReportClient() {
 
   // Table container ref for fullscreen focus
   const tableContainerRef = useRef<HTMLDivElement>(null);
-  const autoSaveTimerRef = useRef<NodeJS.Timeout | null>(null);
   const isInitialLoadRef = useRef<boolean>(true);
-  const isDirtyRef = useRef<boolean>(false);
   const lastUserEditTimeRef = useRef<number>(0);
+  const latestStateRef = useRef({
+    date,
+    shiftName,
+    machineNo,
+    operatorName,
+    supervisorName,
+    status,
+    remarks,
+    entries,
+  });
+  latestStateRef.current = {
+    date,
+    shiftName,
+    machineNo,
+    operatorName,
+    supervisorName,
+    status,
+    remarks,
+    entries,
+  };
 
   // Google Docs Concurrent Sync & Typing Isolation Refs
   const lastSavedPayloadRef = useRef<string>("");
@@ -184,6 +203,104 @@ export function PrintingDailyReportClient() {
   useEffect(() => {
     fetchPartySuggestions();
   }, [fetchPartySuggestions]);
+
+  const realtimeClientIdRef = useRef<string | undefined>(undefined);
+  const broadcastSyncRef = useRef<((payload: any) => void) | null>(null);
+  const markLocalEditRef = useRef<(() => void) | null>(null);
+
+  const autoSave = useDebouncedAutoSave({
+    delayMs: 1200,
+    onSave: async ({ keepalive }) => {
+      const current = latestStateRef.current;
+      if (isReadOnlyRef.current || isInitialLoadRef.current) return "skipped";
+
+      const hasAnyData =
+        current.entries.some(
+          (e) =>
+            e.companyName?.trim() ||
+            e.rollNumber?.trim() ||
+            e.quality?.trim() ||
+            Number(e.productionMeter) > 0 ||
+            Number(e.netWeight) > 0 ||
+            Number(e.printMeter) > 0
+        ) ||
+        Boolean(current.operatorName.trim()) ||
+        Boolean(current.supervisorName.trim()) ||
+        Boolean(current.remarks.trim());
+
+      if (!hasAnyData && deletedEntryIdsRef.current.size === 0) return "skipped";
+
+      const targetStatus = current.status === "SUBMITTED" ? "SUBMITTED" : "DRAFT";
+      const currentPayload = serializePrintingReportPayload(
+        {
+          date: current.date,
+          shiftName: current.shiftName,
+          machineNo: current.machineNo,
+          operatorName: current.operatorName,
+          supervisorName: current.supervisorName,
+          status: targetStatus,
+          remarks: current.remarks,
+        },
+        current.entries
+      );
+
+      if (
+        currentPayload === lastSavedPayloadRef.current &&
+        deletedEntryIdsRef.current.size === 0
+      ) {
+        hasUnsavedLocalEditsRef.current = false;
+        return "skipped";
+      }
+
+      const bodyStr = JSON.stringify({
+        date: current.date,
+        shiftName: current.shiftName,
+        machineNo: current.machineNo,
+        operatorName: current.operatorName,
+        supervisorName: current.supervisorName,
+        status: targetStatus,
+        remarks: current.remarks,
+        deletedEntryIds: Array.from(deletedEntryIdsRef.current),
+        clientId: realtimeClientIdRef.current,
+        entries: current.entries.map((e, idx) => ({
+          ...e,
+          sequence: idx + 1,
+          productionMeter: Number(e.productionMeter) || 0,
+          netWeight: Number(e.netWeight) || 0,
+          avgWeight: Number(e.avgWeight) || 0,
+          printMeter: Number(e.printMeter) || 0,
+          targetProductionMtrs: e.targetProductionMtrs ? Number(e.targetProductionMtrs) : null,
+        })),
+      });
+
+      const res = await fetch("/api/production/printing/reports", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: bodyStr,
+        keepalive: keepalive && bodyStr.length <= 60000,
+      });
+
+      if (!res.ok) {
+        const json = await res.json().catch(() => ({}));
+        throw new Error(json.error || `Failed to save printing report (HTTP ${res.status})`);
+      }
+
+      lastSavedPayloadRef.current = currentPayload;
+      hasUnsavedLocalEditsRef.current = false;
+      deletedEntryIdsRef.current.clear();
+      broadcastSyncRef.current?.({
+        action: targetStatus === "SUBMITTED" ? "SUBMIT" : "SAVE",
+        date: current.date,
+        shift: current.shiftName,
+      });
+      return "saved";
+    },
+  });
+
+  const isAutoSaving = autoSave.isAutoSaving;
+  const lastSavedAt = autoSave.lastAutoSavedAt;
+  const autoSaveResetRef = useRef(autoSave.reset);
+  autoSaveResetRef.current = autoSave.reset;
 
   // Fetch report data for selected Date and Shift
   const fetchReportData = useCallback(async (silent: boolean = false) => {
@@ -245,7 +362,7 @@ export function PrintingDailyReportClient() {
           return reconciled;
         });
 
-        setLastSavedAt(format(new Date(rep.updatedAt || Date.now()), "hh:mm a"));
+        autoSaveResetRef.current(rep.updatedAt ? new Date(rep.updatedAt) : new Date());
       } else {
         // No report yet: clean blank rows if no unsaved local edits
         if (!hasUnsavedLocalEditsRef.current) {
@@ -260,7 +377,7 @@ export function PrintingDailyReportClient() {
             createEmptyRow(4),
             createEmptyRow(5),
           ]);
-          setLastSavedAt(null);
+          autoSaveResetRef.current(null);
         }
       }
     } catch (err) {
@@ -268,19 +385,10 @@ export function PrintingDailyReportClient() {
     } finally {
       if (!silent) {
         setLoading(false);
-        isDirtyRef.current = false;
-        // Allow auto-save only after initial data is loaded
-        setTimeout(() => {
-          isInitialLoadRef.current = false;
-        }, 500);
+        isInitialLoadRef.current = false;
       }
     }
   }, [date, shiftName, machineNo]);
-
-  useEffect(() => {
-    isInitialLoadRef.current = true;
-    fetchReportData(false);
-  }, [fetchReportData]);
 
   const realtime = useProductionRealtime({
     module: "printing",
@@ -289,33 +397,58 @@ export function PrintingDailyReportClient() {
     shift: shiftName,
     onSync: (event) => {
       // Echo suppression: Ignore notifications originating from this client session
-      if (event?.clientId && event.clientId === realtime.clientId) return;
-      if (Date.now() - lastUserEditTimeRef.current < 2500 && activeFocusedCellRef.current) return;
+      if (event?.clientId && event.clientId === realtimeClientIdRef.current) return;
+      if (
+        autoSave.isAutoSaving ||
+        autoSave.isDirtyRef.current ||
+        (Date.now() - lastUserEditTimeRef.current < 2500 && activeFocusedCellRef.current)
+      ) {
+        return;
+      }
       fetchReportData(true);
     },
   });
 
+  realtimeClientIdRef.current = realtime.clientId;
+  broadcastSyncRef.current = realtime.broadcastSync;
+  markLocalEditRef.current = realtime.markLocalEdit;
+
+  const scheduleAutoSave = useCallback(() => {
+    hasUnsavedLocalEditsRef.current = true;
+    lastUserEditTimeRef.current = Date.now();
+    markLocalEditRef.current?.();
+    autoSave.markDirtyAndSchedule();
+  }, [autoSave.markDirtyAndSchedule]);
+
+  useEffect(() => {
+    isInitialLoadRef.current = true;
+    hasUnsavedLocalEditsRef.current = false;
+    deletedEntryIdsRef.current.clear();
+    autoSaveResetRef.current(null);
+    fetchReportData(false);
+  }, [fetchReportData]);
+
   // Catch-up upon tab wake-up (silent background refresh)
   useEffect(() => {
-    const handleVisibilityCatchup = () => {
-      if (document.visibilityState === "visible" && Date.now() - lastUserEditTimeRef.current >= 2500) {
-        fetchReportData(true);
-      }
-    };
-    const handleFocusCatchup = () => {
-      if (Date.now() - lastUserEditTimeRef.current >= 2500) {
+    const handleVisibilityOrFocusCatchup = () => {
+      if (
+        document.visibilityState === "visible" &&
+        !autoSave.isAutoSaving &&
+        !autoSave.isDirtyRef.current &&
+        Date.now() - lastUserEditTimeRef.current >= 2500
+      ) {
         fetchReportData(true);
       }
     };
 
-    document.addEventListener("visibilitychange", handleVisibilityCatchup);
-    window.addEventListener("focus", handleFocusCatchup);
+    document.addEventListener("visibilitychange", handleVisibilityOrFocusCatchup);
+    window.addEventListener("focus", handleVisibilityOrFocusCatchup);
 
     return () => {
-      document.removeEventListener("visibilitychange", handleVisibilityCatchup);
-      window.removeEventListener("focus", handleFocusCatchup);
+      document.removeEventListener("visibilitychange", handleVisibilityOrFocusCatchup);
+      window.removeEventListener("focus", handleVisibilityOrFocusCatchup);
     };
-  }, [fetchReportData]);
+  }, [fetchReportData, autoSave.isAutoSaving, autoSave.isDirtyRef]);
 
   // Load available rolls from Loom roll cutting entries for autocomplete
   const fetchAvailableRolls = useCallback(async (query: string = "") => {
@@ -377,7 +510,7 @@ export function PrintingDailyReportClient() {
         return;
       }
 
-      setIsAutoSaving(true);
+      setIsSubmitting(true);
       try {
         const payload = {
           date,
@@ -413,9 +546,8 @@ export function PrintingDailyReportClient() {
         hasUnsavedLocalEditsRef.current = false;
         deletedEntryIdsRef.current.clear();
         setStatus(targetStatus);
-        setLastSavedAt(format(new Date(), "hh:mm:ss a"));
-        isDirtyRef.current = false;
-        realtime.broadcastSync({
+        autoSave.reset(new Date());
+        broadcastSyncRef.current?.({
           action: targetStatus === "SUBMITTED" ? "SUBMIT" : "SAVE",
           date,
           shift: shiftName,
@@ -431,21 +563,10 @@ export function PrintingDailyReportClient() {
       } catch (err) {
         if (!silent) toast.error(err instanceof Error ? err.message : "Failed to save report");
       } finally {
-        setIsAutoSaving(false);
+        setIsSubmitting(false);
       }
     },
-    [date, shiftName, machineNo, operatorName, supervisorName, remarks, entries, realtime, isReadOnly]
-  );
-
-  const triggerAutoSave = useCallback(
-    (currentEntries: PrintingReportItem[]) => {
-      if (isReadOnly) return;
-      if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
-      autoSaveTimerRef.current = setTimeout(() => {
-        saveReport("DRAFT", true, currentEntries);
-      }, 1500);
-    },
-    [saveReport, isReadOnly]
+    [date, shiftName, machineNo, operatorName, supervisorName, remarks, entries, realtime.clientId, isReadOnly, autoSave]
   );
 
   // Handle auto-saving new company details to Data Centre Party Printing master
@@ -482,10 +603,7 @@ export function PrintingDailyReportClient() {
       field: keyof PrintingReportItem,
       value: PrintingReportItem[keyof PrintingReportItem]
     ) => {
-      isDirtyRef.current = true;
-      hasUnsavedLocalEditsRef.current = true;
-      lastUserEditTimeRef.current = Date.now();
-      realtime.markLocalEdit();
+      scheduleAutoSave();
       setEntries((prev) => {
         const updated = [...prev];
         const current = { ...updated[index], [field]: value };
@@ -495,20 +613,16 @@ export function PrintingDailyReportClient() {
         } else {
           updated[index] = current;
         }
-        triggerAutoSave(updated);
         return updated;
       });
     },
-    [triggerAutoSave, realtime]
+    [scheduleAutoSave]
   );
 
   // Select party suggestion
   const handleSelectParty = useCallback(
     (index: number, party: PartyPrintingDetailItem) => {
-      isDirtyRef.current = true;
-      hasUnsavedLocalEditsRef.current = true;
-      lastUserEditTimeRef.current = Date.now();
-      realtime.markLocalEdit();
+      scheduleAutoSave();
       setEntries((prev) => {
         const updated = [...prev];
         updated[index] = {
@@ -520,21 +634,17 @@ export function PrintingDailyReportClient() {
           targetProductionMtrs: party.targetProductionMtrs ?? updated[index].targetProductionMtrs,
           quality: party.quality || updated[index].quality,
         };
-        triggerAutoSave(updated);
         return updated;
       });
       setActiveCompanySearchRow(null);
     },
-    [triggerAutoSave, realtime]
+    [scheduleAutoSave]
   );
 
   // Select roll autocomplete
   const handleSelectRoll = useCallback(
     (index: number, roll: AvailablePrintingRoll) => {
-      isDirtyRef.current = true;
-      hasUnsavedLocalEditsRef.current = true;
-      lastUserEditTimeRef.current = Date.now();
-      realtime.markLocalEdit();
+      scheduleAutoSave();
       setEntries((prev) => {
         const updated = [...prev];
         const withRoll = {
@@ -547,32 +657,21 @@ export function PrintingDailyReportClient() {
           printMeter: roll.meter || updated[index].printMeter,
         };
         updated[index] = calculatePrintingRow(withRoll);
-        triggerAutoSave(updated);
         return updated;
       });
       setActiveRollSearchRow(null);
     },
-    [triggerAutoSave, realtime]
+    [scheduleAutoSave]
   );
 
   const handleAddRow = useCallback(() => {
-    isDirtyRef.current = true;
-    hasUnsavedLocalEditsRef.current = true;
-    lastUserEditTimeRef.current = Date.now();
-    realtime.markLocalEdit();
-    setEntries((prev) => {
-      const next = [...prev, createEmptyRow(prev.length + 1)];
-      triggerAutoSave(next);
-      return next;
-    });
-  }, [triggerAutoSave, realtime]);
+    scheduleAutoSave();
+    setEntries((prev) => [...prev, createEmptyRow(prev.length + 1)]);
+  }, [scheduleAutoSave]);
 
   const handleRemoveRow = useCallback(
     (index: number) => {
-      isDirtyRef.current = true;
-      hasUnsavedLocalEditsRef.current = true;
-      lastUserEditTimeRef.current = Date.now();
-      realtime.markLocalEdit();
+      scheduleAutoSave();
       setEntries((prev) => {
         const target = prev[index];
         if (target) {
@@ -581,44 +680,35 @@ export function PrintingDailyReportClient() {
           deletedEntryIdsRef.current.add(getPrintingReportRowKey(target, index));
         }
         if (prev.length <= 1) {
-          const next = [createEmptyRow(1)];
-          triggerAutoSave(next);
-          return next;
+          return [createEmptyRow(1)];
         }
         const filtered = prev.filter((_, i) => i !== index);
-        const next = filtered.map((item, idx) => ({ ...item, sequence: idx + 1 }));
-        triggerAutoSave(next);
-        return next;
+        return filtered.map((item, idx) => ({ ...item, sequence: idx + 1 }));
       });
     },
-    [triggerAutoSave, realtime]
+    [scheduleAutoSave]
   );
 
   const handleResetToBlank = useCallback(() => {
     if (window.confirm("Clear all rows and reset to blank boxes?")) {
-      isDirtyRef.current = true;
-      hasUnsavedLocalEditsRef.current = true;
-      lastUserEditTimeRef.current = Date.now();
-      realtime.markLocalEdit();
+      scheduleAutoSave();
       setEntries((prev) => {
         prev.forEach((e, idx) => {
           if (e.id) deletedEntryIdsRef.current.add(e.id);
           if (e.rollNumber) deletedEntryIdsRef.current.add(e.rollNumber.trim().toUpperCase());
           deletedEntryIdsRef.current.add(getPrintingReportRowKey(e, idx));
         });
-        const next = [
+        return [
           createEmptyRow(1),
           createEmptyRow(2),
           createEmptyRow(3),
           createEmptyRow(4),
           createEmptyRow(5),
         ];
-        triggerAutoSave(next);
-        return next;
       });
       toast.info("Sheet reset to blank boxes");
     }
-  }, [triggerAutoSave, realtime]);
+  }, [scheduleAutoSave]);
 
   // Calculations
   const calculatedRows = useMemo(() => {
@@ -685,6 +775,10 @@ export function PrintingDailyReportClient() {
               <AutoSaveStatusPill
                 autoSaving={isAutoSaving}
                 lastAutoSavedAt={lastSavedAt}
+                saveError={autoSave.autoSaveError}
+                onRetry={() => {
+                  void autoSave.flush();
+                }}
                 savedPrefix="All saved"
               />
             </div>
@@ -707,7 +801,7 @@ export function PrintingDailyReportClient() {
               {!isReadOnly && (
                 <button
                   onClick={() => saveReport("SUBMITTED", false)}
-                  disabled={isAutoSaving || loading}
+                  disabled={isSubmitting || loading}
                   className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold rounded-xl bg-slate-900 hover:bg-slate-800 text-white transition-colors shadow-xs disabled:opacity-50"
                 >
                   <Check className="h-4 w-4 text-emerald-400" />
@@ -755,10 +849,8 @@ export function PrintingDailyReportClient() {
               disabled={isReadOnly}
               value={operatorName}
               onChange={(name) => {
-                isDirtyRef.current = true;
-                lastUserEditTimeRef.current = Date.now();
-                realtime.markLocalEdit();
                 setOperatorName(name);
+                scheduleAutoSave();
               }}
               placeholder="Select / Type Operator"
             />
@@ -773,10 +865,8 @@ export function PrintingDailyReportClient() {
               disabled={isReadOnly}
               value={supervisorName}
               onChange={(name) => {
-                isDirtyRef.current = true;
-                lastUserEditTimeRef.current = Date.now();
-                realtime.markLocalEdit();
                 setSupervisorName(name);
+                scheduleAutoSave();
               }}
               placeholder="Select / Type Supervisor"
             />
@@ -794,10 +884,8 @@ export function PrintingDailyReportClient() {
             placeholder="Optional production notes, cylinder changes, ink shade variations, batch comments..."
             value={remarks}
             onChange={(e) => {
-              isDirtyRef.current = true;
-              lastUserEditTimeRef.current = Date.now();
-              realtime.markLocalEdit();
               setRemarks(e.target.value);
+              scheduleAutoSave();
             }}
             className="flex-1 px-3 py-1 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-800 focus:bg-white focus:outline-none focus:ring-1 focus:ring-primary disabled:opacity-60"
           />
@@ -1725,7 +1813,7 @@ export function PrintingDailyReportClient() {
               <button
                 type="button"
                 onClick={() => saveReport("SUBMITTED", false)}
-                disabled={isAutoSaving}
+                disabled={isSubmitting || loading}
                 className="w-full h-11 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-xs"
               >
                 <Check className="h-4 w-4 text-emerald-400" />
@@ -1734,18 +1822,19 @@ export function PrintingDailyReportClient() {
             </>
           )}
 
-          <div className={isReadOnly ? "grid grid-cols-1 gap-2" : "grid grid-cols-2 gap-2"}>
-            {!isReadOnly && (
-              <button
-                type="button"
-                onClick={() => saveReport("DRAFT", false)}
-                disabled={isAutoSaving}
-                className="h-10 rounded-xl border border-slate-200 text-slate-700 font-semibold text-xs flex items-center justify-center gap-1.5"
-              >
-                <FileText className="h-4 w-4 text-slate-500" />
-                Save Draft
-              </button>
-            )}
+          {autoSave.autoSaveError && (
+            <button
+              type="button"
+              onClick={() => {
+                void autoSave.flush();
+              }}
+              className="w-full h-10 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 font-semibold text-xs flex items-center justify-center gap-1.5"
+            >
+              Retry Auto-save
+            </button>
+          )}
+
+          <div className="grid grid-cols-1 gap-2">
             <button
               type="button"
               onClick={() => setIsPrintModalOpen(true)}

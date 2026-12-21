@@ -48,6 +48,7 @@ import { useProductionShifts } from "@/hooks/useProductionShifts";
 import { useProductionRealtime } from "@/hooks/useProductionRealtime";
 import { RealtimeSyncBadge } from "@/components/production/RealtimeSyncBadge";
 import { AutoSaveStatusPill } from "@/components/production/AutoSaveStatusPill";
+import { useDebouncedAutoSave } from "@/hooks/useDebouncedAutoSave";
 
 const PlanningPrintPreviewModal = dynamic(
   () => import("./PlanningPrintPreviewModal").then((m) => m.PlanningPrintPreviewModal),
@@ -145,10 +146,10 @@ export function TapePlantPlanningSection({ date, shiftId, shiftName, shifts }: T
   const { canWrite, canDelete } = useModulePermissions(["TAPE_PLANT", "PRODUCTION"]);
   const [status, setStatus] = useState("SAVED");
   const isReadOnly = !canWrite || status === "APPROVED";
+  const isReadOnlyRef = useRef(isReadOnly);
+  isReadOnlyRef.current = isReadOnly;
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [autoSaving, setAutoSaving] = useState(false);
-  const [lastAutoSavedAt, setLastAutoSavedAt] = useState<Date | null>(null);
   const isInitialLoadedRef = useRef(false);
   const lastSavedPayloadRef = useRef("");
   const lastUserEditTimeRef = useRef<number>(0);
@@ -173,6 +174,13 @@ export function TapePlantPlanningSection({ date, shiftId, shiftName, shifts }: T
   const [recipePlans, setRecipePlans] = useState<RecipePlanItem[]>([createEmptyRecipePlan(1)]);
   const [activeRecipeIndex, setActiveRecipeIndex] = useState<number>(0);
   const [masterRecipes, setMasterRecipes] = useState<any[]>([]);
+  const latestStateRef = useRef({
+    date,
+    shiftId,
+    status,
+    recipePlans,
+  });
+  latestStateRef.current = { date, shiftId, status, recipePlans };
 
   const handleExportExcel = () => {
     try {
@@ -337,10 +345,149 @@ export function TapePlantPlanningSection({ date, shiftId, shiftName, shifts }: T
     }
   }, [date, shiftId, availableShifts]);
 
+  const realtime = useProductionRealtime({
+    module: "tape-plant",
+    sheet: "planning",
+    date,
+    shift: shiftId,
+    onSync: (event) => {
+      if (!date || !shiftId) return;
+      if (event?.clientId && event.clientId === realtime.clientId) return;
+      if (
+        autoSave.isAutoSaving ||
+        autoSave.isDirtyRef.current ||
+        Date.now() - lastUserEditTimeRef.current < 2500
+      ) {
+        return;
+      }
+      loadAuthoritativePlan();
+    },
+  });
+
+  const realtimeClientIdRef = useRef(realtime.clientId);
+  realtimeClientIdRef.current = realtime.clientId;
+  const broadcastSyncRef = useRef(realtime.broadcastSync);
+  broadcastSyncRef.current = realtime.broadcastSync;
+  const markLocalEditRef = useRef(realtime.markLocalEdit);
+  markLocalEditRef.current = realtime.markLocalEdit;
+
+  const autoSave = useDebouncedAutoSave({
+    delayMs: 1200,
+    onSave: async ({ keepalive }) => {
+      const current = latestStateRef.current;
+      if (
+        isReadOnlyRef.current ||
+        !isInitialLoadedRef.current ||
+        !current.date ||
+        !current.shiftId
+      ) {
+        return "skipped";
+      }
+
+      const hasValidRecipe = current.recipePlans.some(
+        (p) => p.recipeQuality && p.recipeQuality.trim() !== ""
+      );
+      if (!hasValidRecipe) return "skipped";
+
+      const targetStatus = current.status === "SUBMITTED" ? "SUBMITTED" : "SAVED";
+      const serializedPlans = current.recipePlans.map((p) => ({
+        id: p.id,
+        recipeQuality: (p.recipeQuality || "").trim(),
+        tapeType: p.tapeType,
+        rpMode: normalizeRpMode(p.rpMode),
+        denier: p.denier !== "" && p.denier !== null && p.denier !== undefined ? Number(p.denier) : null,
+        tapeWidth: p.tapeWidth !== "" && p.tapeWidth !== null && p.tapeWidth !== undefined ? Number(p.tapeWidth) : null,
+        strength: p.strength !== "" && p.strength !== null && p.strength !== undefined ? Number(p.strength) : null,
+        eloPercent: p.eloPercent !== "" && p.eloPercent !== null && p.eloPercent !== undefined ? Number(p.eloPercent) : null,
+        bobbinMarking: p.bobbinMarking,
+        colour: p.colour,
+        spacerSize: p.spacerSize,
+        requiredAsh: p.requiredAsh !== "" && p.requiredAsh !== null && p.requiredAsh !== undefined ? Number(p.requiredAsh) : null,
+        ashPercent: p.ashPercent !== "" && p.ashPercent !== null && p.ashPercent !== undefined ? Number(p.ashPercent) : null,
+        plannedQtyKg: p.plannedQtyKg !== "" && p.plannedQtyKg !== null && p.plannedQtyKg !== undefined ? Number(p.plannedQtyKg) : 0,
+        omega: p.omega,
+        vistPercent: p.vistPercent !== "" && p.vistPercent !== null && p.vistPercent !== undefined ? Number(p.vistPercent) : null,
+        remarks: p.remarks,
+        materials: p.materials,
+        isDayNight: Boolean(p.isDayNight),
+        shiftId: p.shiftId || (current.shiftId !== "ALL" ? current.shiftId : undefined),
+        status: targetStatus,
+      }));
+
+      const snapshotKey = JSON.stringify({
+        date: current.date,
+        shiftId: current.shiftId,
+        status: targetStatus,
+        plans: serializedPlans,
+      });
+      if (snapshotKey === lastSavedPayloadRef.current) return "skipped";
+
+      const bodyStr = JSON.stringify({
+        date: current.date,
+        shiftId: current.shiftId,
+        status: targetStatus,
+        clientId: realtimeClientIdRef.current,
+        plans: serializedPlans,
+      });
+
+      const res = await fetch("/api/production/tape-plant/planning", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: bodyStr,
+        keepalive: keepalive && bodyStr.length <= 60000,
+      });
+      if (!res.ok) {
+        throw new Error(`Auto-save failed (HTTP ${res.status})`);
+      }
+
+      const resData = await res.json();
+      lastSavedPayloadRef.current = snapshotKey;
+      broadcastSyncRef.current?.({
+        action: "SAVE",
+        date: current.date,
+        shift: current.shiftId,
+      });
+
+      if (!keepalive && Array.isArray(resData.plans)) {
+        setRecipePlans((prev) => {
+          let hasIdMismatch = false;
+          for (let i = 0; i < prev.length; i++) {
+            const match = resData.plans[i];
+            if (match && match.id && prev[i].id !== match.id) {
+              hasIdMismatch = true;
+              break;
+            }
+          }
+          if (!hasIdMismatch) return prev;
+          return prev.map((p, i) => {
+            const match = resData.plans[i];
+            if (match && match.id && p.id !== match.id) {
+              return { ...p, id: match.id, clientUid: p.clientUid || p.id };
+            }
+            return p;
+          });
+        });
+      }
+      return "saved";
+    },
+  });
+
+  const autoSaving = autoSave.isAutoSaving;
+  const lastAutoSavedAt = autoSave.lastAutoSavedAt;
+  const autoSaveResetRef = useRef(autoSave.reset);
+  autoSaveResetRef.current = autoSave.reset;
+
+  const scheduleAutoSave = useCallback(() => {
+    lastUserEditTimeRef.current = Date.now();
+    markLocalEditRef.current?.();
+    autoSave.markDirtyAndSchedule();
+  }, [autoSave.markDirtyAndSchedule]);
+
   // Load plans for the shift
   useEffect(() => {
     if (!date || !shiftId) return;
     isInitialLoadedRef.current = false;
+    autoSaveResetRef.current(null);
     setLoading(true);
     loadAuthoritativePlan()
       .catch(() => toast.error("Failed to load Tape Plant plan"))
@@ -353,7 +500,13 @@ export function TapePlantPlanningSection({ date, shiftId, shiftName, shifts }: T
   // Google Docs-grade catch-up when tab/browser is minimized, backgrounded, or wakes up from sleep
   useEffect(() => {
     const handleVisibilityOrFocus = () => {
-      if (typeof document !== "undefined" && document.visibilityState === "visible") {
+      if (
+        typeof document !== "undefined" &&
+        document.visibilityState === "visible" &&
+        !autoSave.isAutoSaving &&
+        !autoSave.isDirtyRef.current &&
+        Date.now() - lastUserEditTimeRef.current >= 2500
+      ) {
         loadAuthoritativePlan();
       }
     };
@@ -363,30 +516,16 @@ export function TapePlantPlanningSection({ date, shiftId, shiftName, shifts }: T
       document.removeEventListener("visibilitychange", handleVisibilityOrFocus);
       window.removeEventListener("focus", handleVisibilityOrFocus);
     };
-  }, [loadAuthoritativePlan]);
-
-  const realtime = useProductionRealtime({
-    module: "tape-plant",
-    sheet: "planning",
-    date,
-    shift: shiftId,
-    onSync: (event) => {
-      if (!date || !shiftId || autoSaving) return;
-      if (event?.clientId && event.clientId === realtime.clientId) return;
-      if (Date.now() - lastUserEditTimeRef.current < 2500) return;
-      loadAuthoritativePlan();
-    },
-  });
+  }, [loadAuthoritativePlan, autoSave.isAutoSaving, autoSave.isDirtyRef]);
 
   // Active plan helper
   const currentPlan = recipePlans[activeRecipeIndex] || recipePlans[0] || createEmptyRecipePlan(1);
 
   const updateCurrentPlan = (updates: Partial<RecipePlanItem>) => {
-    lastUserEditTimeRef.current = Date.now();
-    realtime.markLocalEdit();
     setRecipePlans((prev) =>
       prev.map((plan, idx) => (idx === activeRecipeIndex ? { ...plan, ...updates } : plan))
     );
+    scheduleAutoSave();
   };
 
   // Shared builder for auto-populating row parameters & dual-mode blend
@@ -470,6 +609,7 @@ export function TapePlantPlanningSection({ date, shiftId, shiftName, shifts }: T
     const newPlan = createEmptyRecipePlan(nextNum, defaultShift?.id, defaultShift?.name);
     setRecipePlans((prev) => [...prev, newPlan]);
     setActiveRecipeIndex(recipePlans.length);
+    scheduleAutoSave();
     toast.info(`Added Quality Row #${nextNum}`);
   };
 
@@ -483,6 +623,7 @@ export function TapePlantPlanningSection({ date, shiftId, shiftName, shifts }: T
     };
     setRecipePlans((prev) => [...prev, duplicated]);
     setActiveRecipeIndex(recipePlans.length);
+    scheduleAutoSave();
     toast.success(`Duplicated recipe plan specs as Run #${recipePlans.length + 1}`);
   };
 
@@ -494,97 +635,9 @@ export function TapePlantPlanningSection({ date, shiftId, shiftName, shifts }: T
     const removedPlan = recipePlans[indexToRemove];
     setRecipePlans((prev) => prev.filter((_, idx) => idx !== indexToRemove));
     setActiveRecipeIndex((prev) => (prev >= indexToRemove && prev > 0 ? prev - 1 : 0));
+    scheduleAutoSave();
     toast.info(`Removed recipe run from shift`);
   };
-
-  // Debounced Auto-Save
-  useEffect(() => {
-    if (isReadOnly || !isInitialLoadedRef.current || !date || !shiftId) return;
-
-    const hasValidRecipe = recipePlans.some((p) => p.recipeQuality && p.recipeQuality.trim() !== "");
-    if (!hasValidRecipe) return;
-
-    const payload = {
-      date,
-      shiftId,
-      status: status === "SUBMITTED" ? "SUBMITTED" : "SAVED",
-      clientId: realtime.clientId,
-      plans: recipePlans.map((p) => ({
-        id: p.id,
-        recipeQuality: (p.recipeQuality || "").trim(),
-        tapeType: p.tapeType,
-        rpMode: normalizeRpMode(p.rpMode),
-        denier: p.denier !== "" && p.denier !== null && p.denier !== undefined ? Number(p.denier) : null,
-        tapeWidth: p.tapeWidth !== "" && p.tapeWidth !== null && p.tapeWidth !== undefined ? Number(p.tapeWidth) : null,
-        strength: p.strength !== "" && p.strength !== null && p.strength !== undefined ? Number(p.strength) : null,
-        eloPercent: p.eloPercent !== "" && p.eloPercent !== null && p.eloPercent !== undefined ? Number(p.eloPercent) : null,
-        bobbinMarking: p.bobbinMarking,
-        colour: p.colour,
-        spacerSize: p.spacerSize,
-        requiredAsh: p.requiredAsh !== "" && p.requiredAsh !== null && p.requiredAsh !== undefined ? Number(p.requiredAsh) : null,
-        ashPercent: p.ashPercent !== "" && p.ashPercent !== null && p.ashPercent !== undefined ? Number(p.ashPercent) : null,
-        plannedQtyKg: p.plannedQtyKg !== "" && p.plannedQtyKg !== null && p.plannedQtyKg !== undefined ? Number(p.plannedQtyKg) : 0,
-        omega: p.omega,
-        vistPercent: p.vistPercent !== "" && p.vistPercent !== null && p.vistPercent !== undefined ? Number(p.vistPercent) : null,
-        remarks: p.remarks,
-        materials: p.materials,
-        isDayNight: Boolean(p.isDayNight),
-        shiftId: p.shiftId || (shiftId !== "ALL" ? shiftId : undefined),
-        status: status === "SUBMITTED" ? "SUBMITTED" : "SAVED",
-      })),
-    };
-
-    const serialized = JSON.stringify(payload);
-    if (serialized === lastSavedPayloadRef.current) return;
-
-    const timer = setTimeout(async () => {
-      // Don't auto-save if user is actively interacting or typed within the last 2 seconds
-      if (Date.now() - lastUserEditTimeRef.current < 2000) return;
-
-      setAutoSaving(true);
-      try {
-        const res = await fetch("/api/production/tape-plant/planning", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: serialized,
-        });
-        if (res.ok) {
-          const resData = await res.json();
-          lastSavedPayloadRef.current = serialized;
-          setLastAutoSavedAt(new Date());
-          realtime.broadcastSync({ action: "SAVE", date, shift: shiftId });
-          if (Array.isArray(resData.plans)) {
-            // Only update recipePlans state if IDs actually changed (e.g. newly minted DB IDs)
-            // Preserving clientUid guarantees React never unmounts row components or active dropdowns
-            setRecipePlans((prev) => {
-              let hasIdMismatch = false;
-              for (let i = 0; i < prev.length; i++) {
-                const match = resData.plans[i];
-                if (match && match.id && prev[i].id !== match.id) {
-                  hasIdMismatch = true;
-                  break;
-                }
-              }
-              if (!hasIdMismatch) return prev; // Identity preserved, zero re-renders
-              return prev.map((p, i) => {
-                const match = resData.plans[i];
-                if (match && match.id && p.id !== match.id) {
-                  return { ...p, id: match.id, clientUid: p.clientUid || p.id };
-                }
-                return p;
-              });
-            });
-          }
-        }
-      } catch (err) {
-        console.error("Auto-save error:", err);
-      } finally {
-        setAutoSaving(false);
-      }
-    }, 2500);
-
-    return () => clearTimeout(timer);
-  }, [recipePlans, date, shiftId, status, realtime, isReadOnly]);
 
   const handleSave = async (submitStatus: "SAVED" | "SUBMITTED") => {
     if (isReadOnly) return;
@@ -642,9 +695,14 @@ export function TapePlantPlanningSection({ date, shiftId, shiftName, shifts }: T
       }
 
       const resData = await res.json();
-      lastSavedPayloadRef.current = JSON.stringify(payload);
-      setLastAutoSavedAt(new Date());
-      realtime.broadcastSync({
+      lastSavedPayloadRef.current = JSON.stringify({
+        date,
+        shiftId,
+        status: submitStatus,
+        plans: payload.plans,
+      });
+      autoSave.reset(new Date());
+      broadcastSyncRef.current?.({
         action: submitStatus === "SUBMITTED" ? "SUBMIT" : "SAVE",
         date,
         shift: shiftId,
@@ -825,11 +883,10 @@ export function TapePlantPlanningSection({ date, shiftId, shiftName, shifts }: T
 
   // Helper to update a specific plan by index (for inline grid editing)
   const updatePlanAt = (index: number, updates: Partial<RecipePlanItem>) => {
-    lastUserEditTimeRef.current = Date.now();
-    realtime.markLocalEdit();
     setRecipePlans((prev) =>
       prev.map((plan, idx) => (idx === index ? { ...plan, ...updates } : plan))
     );
+    scheduleAutoSave();
   };
 
   // Handle planned qty change for a specific row (recalculates materials)
@@ -1009,6 +1066,10 @@ export function TapePlantPlanningSection({ date, shiftId, shiftName, shifts }: T
             <AutoSaveStatusPill
               autoSaving={autoSaving}
               lastAutoSavedAt={lastAutoSavedAt}
+              saveError={autoSave.autoSaveError}
+              onRetry={() => {
+                void autoSave.flush();
+              }}
             />
           </div>
 
@@ -1065,6 +1126,16 @@ export function TapePlantPlanningSection({ date, shiftId, shiftName, shifts }: T
               <span className="p-1 bg-slate-100 text-slate-500 rounded text-[10px] inline-flex items-center gap-1">
                 <Loader2 className="h-3 w-3 animate-spin text-primary" />
               </span>
+            ) : autoSave.autoSaveError ? (
+              <button
+                type="button"
+                onClick={() => {
+                  void autoSave.flush();
+                }}
+                className="px-2 py-0.5 bg-rose-50 text-rose-700 border border-rose-200 rounded text-[10px] font-semibold cursor-pointer"
+              >
+                Retry
+              </button>
             ) : lastAutoSavedAt ? (
               <span className="text-[10px] text-emerald-600 font-medium inline-flex items-center gap-0.5" title="Auto-saved">
                 <CheckCircle className="h-3 w-3" />
