@@ -37,6 +37,7 @@ import { UniversalPersonnelInput } from "@/components/ui/UniversalPersonnelInput
 import { useProductionRealtime } from "@/hooks/useProductionRealtime";
 import { RealtimeSyncBadge } from "@/components/production/RealtimeSyncBadge";
 import { AutoSaveStatusPill } from "@/components/production/AutoSaveStatusPill";
+import { useDebouncedAutoSave } from "@/hooks/useDebouncedAutoSave";
 import { useModulePermissions } from "@/components/providers/PermissionsProvider";
 
 const DEFAULT_PRINTING_RM_STARTER_ROWS = 5;
@@ -92,6 +93,8 @@ export function PrintingRawMaterialEntryClient() {
   const [supervisorName, setSupervisorName] = useState<string>("");
   const [status, setStatus] = useState<"DRAFT" | "SUBMITTED" | "APPROVED">("DRAFT");
   const isReadOnly = !canWrite || status === "APPROVED";
+  const isReadOnlyRef = useRef(isReadOnly);
+  isReadOnlyRef.current = isReadOnly;
 
   useEffect(() => {
     const sp = new URLSearchParams(window.location.search);
@@ -115,14 +118,9 @@ export function PrintingRawMaterialEntryClient() {
 
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [isAutoSaving, setIsAutoSaving] = useState(false);
-  const [autoSaveError, setAutoSaveError] = useState<string | null>(null);
-  const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
   const [printModalOpen, setPrintModalOpen] = useState(false);
 
-  const autoSaveTimerRef = useRef<NodeJS.Timeout | null>(null);
   const isInitialLoadRef = useRef<boolean>(true);
-  const isDirtyRef = useRef<boolean>(false);
   const lastUserEditTimeRef = useRef<number>(0);
 
   // Google Docs Concurrent Sync & Typing Isolation Refs
@@ -159,6 +157,121 @@ export function PrintingRawMaterialEntryClient() {
     }
     loadMasterMaterials();
   }, []);
+
+  const realtimeClientIdRef = useRef<string | undefined>(undefined);
+  const broadcastSyncRef = useRef<((payload: any) => void) | null>(null);
+  const markLocalEditRef = useRef<(() => void) | null>(null);
+
+  // Compute live totals and row ratios/mileage
+  const { totals, calculatedEntries } = useMemo(() => {
+    return computePrintingRawMaterialTotals(entries, totalPrintMtrs);
+  }, [entries, totalPrintMtrs]);
+
+  const latestStateRef = useRef({
+    date,
+    shiftName,
+    operatorName,
+    supervisorName,
+    totalPrintMtrs,
+    totals,
+    status,
+    remarks,
+    entries,
+  });
+  latestStateRef.current = {
+    date,
+    shiftName,
+    operatorName,
+    supervisorName,
+    totalPrintMtrs,
+    totals,
+    status,
+    remarks,
+    entries,
+  };
+
+  const autoSave = useDebouncedAutoSave({
+    delayMs: 1200,
+    onSave: async ({ keepalive }) => {
+      const current = latestStateRef.current;
+      if (
+        isReadOnlyRef.current ||
+        isInitialLoadRef.current ||
+        !current.date ||
+        !current.shiftName
+      ) {
+        return "skipped";
+      }
+
+      const validEntries = current.entries.filter((e) => e.materialName && e.materialName.trim());
+      const hasAnyData =
+        validEntries.length > 0 ||
+        Boolean(current.operatorName.trim()) ||
+        Boolean(current.supervisorName.trim()) ||
+        Boolean(current.remarks.trim()) ||
+        current.totalPrintMtrs > 0;
+
+      if (!hasAnyData && deletedEntryIdsRef.current.size === 0) return "skipped";
+
+      const newStatus = current.status === "SUBMITTED" ? "SUBMITTED" : "DRAFT";
+      const currentPayload = {
+        date: current.date,
+        shiftName: current.shiftName,
+        operatorName: current.operatorName.trim() || undefined,
+        supervisorName: current.supervisorName.trim() || undefined,
+        totalPrintMtrs: current.totalPrintMtrs,
+        totalConsumedLitre: current.totals.totalConsumedLitre,
+        totalConsumedKg: current.totals.totalConsumedKg,
+        overallMileage: current.totals.overallMileage,
+        status: newStatus,
+        remarks: current.remarks.trim() || undefined,
+        entries: validEntries,
+      };
+
+      const serialized = serializePrintingRawMaterialPayload(currentPayload, validEntries);
+      if (
+        serialized === lastSavedPayloadRef.current &&
+        deletedEntryIdsRef.current.size === 0
+      ) {
+        hasUnsavedLocalEditsRef.current = false;
+        return "skipped";
+      }
+
+      const bodyStr = JSON.stringify({
+        ...currentPayload,
+        clientId: realtimeClientIdRef.current,
+        deletedEntryIds: Array.from(deletedEntryIdsRef.current),
+      });
+
+      const res = await fetch("/api/production/printing/raw-materials", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: bodyStr,
+        keepalive: keepalive && bodyStr.length <= 60000,
+      });
+
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || `Failed to save raw material report (HTTP ${res.status})`);
+      }
+
+      lastSavedPayloadRef.current = serialized;
+      hasUnsavedLocalEditsRef.current = false;
+      deletedEntryIdsRef.current.clear();
+      broadcastSyncRef.current?.({
+        action: newStatus === "SUBMITTED" ? "SUBMIT" : "SAVE",
+        date: current.date,
+        shift: current.shiftName,
+      });
+      return "saved";
+    },
+  });
+
+  const isAutoSaving = autoSave.isAutoSaving;
+  const autoSaveError = autoSave.autoSaveError;
+  const lastSavedAt = autoSave.lastAutoSavedAt;
+  const autoSaveResetRef = useRef(autoSave.reset);
+  autoSaveResetRef.current = autoSave.reset;
 
   // 2. Fetch Report for Date & Shift
   const loadReport = useCallback(async (silent: boolean = false) => {
@@ -204,7 +317,7 @@ export function PrintingRawMaterialEntryClient() {
           lastSavedPayloadRef.current = serializePrintingRawMaterialPayload(rep, incomingEntries);
           return ensureStarterPrintingRmRows(reconciled);
         });
-        setLastSavedAt(format(new Date(rep.updatedAt || Date.now()), "hh:mm a"));
+        autoSaveResetRef.current(rep.updatedAt ? new Date(rep.updatedAt) : new Date());
       } else {
         // No report yet: load linked values from dailyReportTotals if no unsaved local edits
         if (!hasUnsavedLocalEditsRef.current) {
@@ -222,7 +335,7 @@ export function PrintingRawMaterialEntryClient() {
           setStatus("DRAFT");
           setRemarks("");
           setEntries(ensureStarterPrintingRmRows([]));
-          setLastSavedAt(null);
+          autoSaveResetRef.current(null);
         }
       }
     } catch (err) {
@@ -230,22 +343,56 @@ export function PrintingRawMaterialEntryClient() {
     } finally {
       if (!silent) {
         setLoading(false);
-        isDirtyRef.current = false;
-        setTimeout(() => {
-          isInitialLoadRef.current = false;
-        }, 500);
+        isInitialLoadRef.current = false;
       }
     }
   }, [date, shiftName]);
 
+  const realtime = useProductionRealtime({
+    module: "printing",
+    sheet: "raw-materials",
+    date,
+    shift: shiftName,
+    onSync: (event?: { clientId?: string | null }) => {
+      if (event?.clientId && event.clientId === realtimeClientIdRef.current) return;
+      if (
+        autoSave.isAutoSaving ||
+        autoSave.isDirtyRef.current ||
+        Date.now() - lastUserEditTimeRef.current < 2500
+      ) {
+        return;
+      }
+      loadReport(true);
+    },
+  });
+
+  realtimeClientIdRef.current = realtime.clientId;
+  broadcastSyncRef.current = realtime.broadcastSync;
+  markLocalEditRef.current = realtime.markLocalEdit;
+
+  const scheduleAutoSave = useCallback(() => {
+    hasUnsavedLocalEditsRef.current = true;
+    lastUserEditTimeRef.current = Date.now();
+    markLocalEditRef.current?.();
+    autoSave.markDirtyAndSchedule();
+  }, [autoSave.markDirtyAndSchedule]);
+
   useEffect(() => {
+    hasUnsavedLocalEditsRef.current = false;
+    deletedEntryIdsRef.current.clear();
+    autoSaveResetRef.current(null);
     loadReport(false);
   }, [loadReport]);
 
   // Sleep wake-up catch-up (silent background refresh)
   useEffect(() => {
     const handleVisibilityOrFocus = () => {
-      if (document.visibilityState === "visible" && Date.now() - lastUserEditTimeRef.current >= 2500) {
+      if (
+        document.visibilityState === "visible" &&
+        !autoSave.isAutoSaving &&
+        !autoSave.isDirtyRef.current &&
+        Date.now() - lastUserEditTimeRef.current >= 2500
+      ) {
         loadReport(true);
       }
     };
@@ -255,24 +402,7 @@ export function PrintingRawMaterialEntryClient() {
       document.removeEventListener("visibilitychange", handleVisibilityOrFocus);
       window.removeEventListener("focus", handleVisibilityOrFocus);
     };
-  }, [loadReport]);
-
-  const realtime = useProductionRealtime({
-    module: "printing",
-    sheet: "raw-materials",
-    date,
-    shift: shiftName,
-    onSync: (event?: { clientId?: string | null }) => {
-      if (event?.clientId && event.clientId === realtime.clientId) return;
-      if (Date.now() - lastUserEditTimeRef.current < 2500) return;
-      loadReport(true);
-    },
-  });
-
-  // Compute live totals and row ratios/mileage
-  const { totals, calculatedEntries } = useMemo(() => {
-    return computePrintingRawMaterialTotals(entries, totalPrintMtrs);
-  }, [entries, totalPrintMtrs]);
+  }, [loadReport, autoSave.isAutoSaving, autoSave.isDirtyRef]);
 
   // Save handler (manual submit or silent auto-save)
   const handleSave = useCallback(
@@ -320,8 +450,6 @@ export function PrintingRawMaterialEntryClient() {
       }
 
       if (!silent) setSaving(true);
-      else setIsAutoSaving(true);
-      setAutoSaveError(null);
 
       try {
         const payloadWithMeta = {
@@ -342,13 +470,12 @@ export function PrintingRawMaterialEntryClient() {
         }
 
         setStatus(newStatus);
-        setLastSavedAt(format(new Date(), "hh:mm a"));
         lastSavedPayloadRef.current = serialized;
         hasUnsavedLocalEditsRef.current = false;
         deletedEntryIdsRef.current.clear();
-        isDirtyRef.current = false;
+        autoSave.reset(new Date());
 
-        realtime.broadcastSync({
+        broadcastSyncRef.current?.({
           action: newStatus === "SUBMITTED" ? "SUBMIT" : "SAVE",
           date,
           shift: shiftName,
@@ -364,11 +491,9 @@ export function PrintingRawMaterialEntryClient() {
       } catch (err) {
         console.error("Printing raw material auto-save error:", err);
         const errMsg = err instanceof Error ? err.message : "Auto-save failed";
-        setAutoSaveError(errMsg);
         if (!silent) toast.error(errMsg);
       } finally {
         setSaving(false);
-        setIsAutoSaving(false);
       }
     },
     [
@@ -381,21 +506,10 @@ export function PrintingRawMaterialEntryClient() {
       totalPrintMtrs,
       totals,
       remarks,
-      realtime,
+      realtime.clientId,
       isReadOnly,
+      autoSave,
     ]
-  );
-
-  // Debounced Auto-Save Trigger
-  const triggerAutoSave = useCallback(
-    (currentEntries: PrintingRawMaterialEntryItem[]) => {
-      if (isReadOnly) return;
-      if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
-      autoSaveTimerRef.current = setTimeout(() => {
-        handleSave("DRAFT", true, currentEntries);
-      }, 1500);
-    },
-    [handleSave, isReadOnly]
   );
 
   // Handle row change
@@ -405,10 +519,7 @@ export function PrintingRawMaterialEntryClient() {
       field: keyof PrintingRawMaterialEntryItem,
       value: PrintingRawMaterialEntryItem[keyof PrintingRawMaterialEntryItem]
     ) => {
-      isDirtyRef.current = true;
-      hasUnsavedLocalEditsRef.current = true;
-      lastUserEditTimeRef.current = Date.now();
-      realtime.markLocalEdit();
+      scheduleAutoSave();
       setEntries((prev) => {
         const next = [...prev];
         const row = { ...next[index], [field]: value };
@@ -426,43 +537,33 @@ export function PrintingRawMaterialEntryClient() {
         }
 
         next[index] = row;
-        triggerAutoSave(next);
         return next;
       });
     },
-    [masterMaterials, triggerAutoSave, realtime]
+    [masterMaterials, scheduleAutoSave]
   );
 
   const addRow = useCallback(
     (presetMaterial?: PrintingRawMaterialMasterItem) => {
-      isDirtyRef.current = true;
-      hasUnsavedLocalEditsRef.current = true;
-      lastUserEditTimeRef.current = Date.now();
-      realtime.markLocalEdit();
+      scheduleAutoSave();
       setEntries((prev) => {
         if (presetMaterial) {
           const firstBlankIdx = prev.findIndex((r) => !isPrintingRmRowPopulated(r));
           if (firstBlankIdx !== -1) {
             const next = [...prev];
             next[firstBlankIdx] = createBlankPrintingRmRow(firstBlankIdx + 1, presetMaterial);
-            triggerAutoSave(next);
             return next;
           }
         }
-        const next = [...prev, createBlankPrintingRmRow(prev.length + 1, presetMaterial)];
-        triggerAutoSave(next);
-        return next;
+        return [...prev, createBlankPrintingRmRow(prev.length + 1, presetMaterial)];
       });
     },
-    [triggerAutoSave, realtime]
+    [scheduleAutoSave]
   );
 
   const removeRow = useCallback(
     (index: number) => {
-      isDirtyRef.current = true;
-      hasUnsavedLocalEditsRef.current = true;
-      lastUserEditTimeRef.current = Date.now();
-      realtime.markLocalEdit();
+      scheduleAutoSave();
       setEntries((prev) => {
         const target = prev[index];
         if (target) {
@@ -472,17 +573,13 @@ export function PrintingRawMaterialEntryClient() {
           deletedEntryIdsRef.current.add(getPrintingRawMaterialRowKey(target, index));
         }
         const filtered = prev.filter((_, i) => i !== index);
-        const next = ensureStarterPrintingRmRows(
+        return ensureStarterPrintingRmRows(
           filtered,
           filtered.length === 0 ? DEFAULT_PRINTING_RM_STARTER_ROWS : 0
         );
-        if (target && isPrintingRmRowPopulated(target)) {
-          triggerAutoSave(next);
-        }
-        return next;
       });
     },
-    [triggerAutoSave, realtime]
+    [scheduleAutoSave]
   );
 
   const reportDataForPrint: PrintingRawMaterialReportData = useMemo(() => {
@@ -540,6 +637,9 @@ export function PrintingRawMaterialEntryClient() {
                 autoSaving={isAutoSaving}
                 lastAutoSavedAt={lastSavedAt}
                 saveError={autoSaveError}
+                onRetry={() => {
+                  void autoSave.flush();
+                }}
                 savedPrefix="All saved"
               />
             </div>
@@ -617,10 +717,8 @@ export function PrintingRawMaterialEntryClient() {
               disabled={isReadOnly}
               value={operatorName}
               onChange={(name) => {
-                isDirtyRef.current = true;
-                lastUserEditTimeRef.current = Date.now();
-                realtime.markLocalEdit();
                 setOperatorName(name);
+                scheduleAutoSave();
               }}
               placeholder="Select operator..."
             />
@@ -635,10 +733,8 @@ export function PrintingRawMaterialEntryClient() {
               disabled={isReadOnly}
               value={supervisorName}
               onChange={(name) => {
-                isDirtyRef.current = true;
-                lastUserEditTimeRef.current = Date.now();
-                realtime.markLocalEdit();
                 setSupervisorName(name);
+                scheduleAutoSave();
               }}
               placeholder="Select supervisor..."
             />
@@ -657,7 +753,10 @@ export function PrintingRawMaterialEntryClient() {
                 min="0"
                 disabled={isReadOnly}
                 value={totalPrintMtrs}
-                onChange={(e) => setTotalPrintMtrs(Number(e.target.value) || 0)}
+                onChange={(e) => {
+                  setTotalPrintMtrs(Number(e.target.value) || 0);
+                  scheduleAutoSave();
+                }}
                 className="w-full px-3 py-1.5 text-sm font-bold font-mono text-blue-700 bg-blue-50/40 border border-blue-200 rounded-md focus:ring-2 focus:ring-primary/20 disabled:opacity-60 disabled:cursor-not-allowed"
               />
               <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-blue-500 font-medium">
@@ -1200,18 +1299,19 @@ export function PrintingRawMaterialEntryClient() {
             </>
           )}
 
-          <div className={isReadOnly ? "grid grid-cols-1 gap-2" : "grid grid-cols-2 gap-2"}>
-            {!isReadOnly && (
-              <button
-                type="button"
-                onClick={() => handleSave("DRAFT")}
-                disabled={saving}
-                className="h-10 rounded-xl border border-slate-200 text-slate-700 font-semibold text-xs flex items-center justify-center gap-1.5"
-              >
-                <CheckCircle2 className="h-4 w-4 text-slate-500" />
-                Save Draft
-              </button>
-            )}
+          {autoSaveError && (
+            <button
+              type="button"
+              onClick={() => {
+                void autoSave.flush();
+              }}
+              className="w-full h-10 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 font-semibold text-xs flex items-center justify-center gap-1.5"
+            >
+              Retry Auto-save
+            </button>
+          )}
+
+          <div className="grid grid-cols-1 gap-2">
             <button
               type="button"
               onClick={() => setPrintModalOpen(true)}
@@ -1235,10 +1335,8 @@ export function PrintingRawMaterialEntryClient() {
           placeholder="State any temperature / viscosity adjustments, shade changeover flushing, or machine idle remarks..."
           value={remarks}
           onChange={(e) => {
-            isDirtyRef.current = true;
-            lastUserEditTimeRef.current = Date.now();
-            realtime.markLocalEdit();
             setRemarks(e.target.value);
+            scheduleAutoSave();
           }}
           className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:ring-2 focus:ring-primary/20 focus:border-primary disabled:opacity-60"
         />
