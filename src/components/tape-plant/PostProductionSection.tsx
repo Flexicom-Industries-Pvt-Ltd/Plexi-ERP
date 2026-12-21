@@ -3,7 +3,6 @@
 import React, { useEffect, useState, useCallback, useRef } from "react";
 import { toast } from "sonner";
 import {
-  Save,
   CheckCircle,
   Loader2,
   PackageCheck,
@@ -25,6 +24,8 @@ import { OperatorSelect } from "./OperatorSelect";
 import dynamic from "next/dynamic";
 import { useProductionRealtime } from "@/hooks/useProductionRealtime";
 import { RealtimeSyncBadge } from "@/components/production/RealtimeSyncBadge";
+import { AutoSaveStatusPill } from "@/components/production/AutoSaveStatusPill";
+import { useDebouncedAutoSave } from "@/hooks/useDebouncedAutoSave";
 import { useModulePermissions } from "@/components/providers/PermissionsProvider";
 
 const PostProductionPrintPreviewModal = dynamic(
@@ -68,18 +69,28 @@ export function PostProductionSection({ date, shiftId, shiftName }: PostProducti
   const isAllShiftView = shiftId?.toUpperCase() === "ALL";
   const [status, setStatus] = useState("SAVED");
   const isReadOnly = !canWrite || status === "APPROVED";
+  const isReadOnlyRef = useRef(isReadOnly);
+  isReadOnlyRef.current = isReadOnly;
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [backgroundSyncing, setBackgroundSyncing] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [autoSaving, setAutoSaving] = useState(false);
-  const [lastAutoSavedAt, setLastAutoSavedAt] = useState<Date | null>(null);
   const isInitialLoadedRef = useRef(false);
+  const hasUnsavedLocalEditsRef = useRef(false);
   const lastSavedPayloadRef = useRef("");
   const lastUserEditTimeRef = useRef<number>(0);
   const [operatorName, setOperatorName] = useState("");
   const [operatorId, setOperatorId] = useState("");
   const [entries, setEntries] = useState<RecipePostProductionEntry[]>([]);
+  const latestStateRef = useRef({
+    date,
+    shiftId,
+    operatorName,
+    operatorId,
+    entries,
+    status,
+  });
+  latestStateRef.current = { date, shiftId, operatorName, operatorId, entries, status };
   const [showPrintModal, setShowPrintModal] = useState(false);
   const [expandedRuns, setExpandedRuns] = useState<Set<number>>(new Set());
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -123,7 +134,7 @@ export function PostProductionSection({ date, shiftId, shiftName }: PostProducti
         const data = await res.json();
 
         // If user started typing while a background sync was in flight, avoid clobbering unsaved input
-        if (silent && Date.now() - lastUserEditTimeRef.current < 2500) {
+        if (silent && (hasUnsavedLocalEditsRef.current || Date.now() - lastUserEditTimeRef.current < 2500)) {
           return;
         }
 
@@ -178,7 +189,106 @@ export function PostProductionSection({ date, shiftId, shiftName }: PostProducti
     [date, shiftId]
   );
 
+  const realtime = useProductionRealtime({
+    module: "tape-plant",
+    sheet: "post-production",
+    date,
+    shift: shiftId,
+    onSync: (event) => {
+      if (!date || !shiftId) return;
+      if (event?.clientId && event.clientId === realtime.clientId) return;
+      if (
+        autoSave.isAutoSaving ||
+        autoSave.isDirtyRef.current ||
+        Date.now() - lastUserEditTimeRef.current < 2500
+      ) {
+        return;
+      }
+      fetchPostProductionData({ silent: true });
+    },
+  });
+
+  const realtimeClientIdRef = useRef(realtime.clientId);
+  realtimeClientIdRef.current = realtime.clientId;
+  const broadcastSyncRef = useRef(realtime.broadcastSync);
+  broadcastSyncRef.current = realtime.broadcastSync;
+  const markLocalEditRef = useRef(realtime.markLocalEdit);
+  markLocalEditRef.current = realtime.markLocalEdit;
+
+  const autoSave = useDebouncedAutoSave({
+    delayMs: 1000,
+    onSave: async ({ keepalive }) => {
+      const current = latestStateRef.current;
+      if (
+        isReadOnlyRef.current ||
+        !isInitialLoadedRef.current ||
+        !current.date ||
+        !current.shiftId ||
+        current.entries.length === 0
+      ) {
+        return "skipped";
+      }
+
+      const targetStatus = current.status === "SUBMITTED" ? "SUBMITTED" : "SAVED";
+      const snapshotKey = JSON.stringify({
+        date: current.date,
+        shiftId: current.shiftId,
+        operatorName: current.operatorName,
+        operatorId: current.operatorId,
+        entries: current.entries,
+        status: targetStatus,
+      });
+      if (snapshotKey === lastSavedPayloadRef.current) return "skipped";
+
+      const bodyStr = JSON.stringify({
+        date: current.date,
+        shiftId: current.shiftId,
+        operatorName: current.operatorName,
+        operatorId: current.operatorId,
+        entries: current.entries,
+        status: targetStatus,
+        clientId: realtimeClientIdRef.current,
+      });
+
+      const res = await fetch("/api/production/tape-plant/post-production", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: bodyStr,
+        keepalive: keepalive && bodyStr.length <= 60000,
+      });
+      if (!res.ok) {
+        throw new Error(`Auto-save failed (HTTP ${res.status})`);
+      }
+
+      lastSavedPayloadRef.current = snapshotKey;
+      hasUnsavedLocalEditsRef.current = false;
+      broadcastSyncRef.current?.({
+        action: "SAVE",
+        date: current.date,
+        shift: current.shiftId,
+      });
+      return "saved";
+    },
+  });
+
+  const autoSaving = autoSave.isAutoSaving;
+  const lastAutoSavedAt = autoSave.lastAutoSavedAt;
+  const autoSaveResetRef = useRef(autoSave.reset);
+
   useEffect(() => {
+    autoSaveResetRef.current = autoSave.reset;
+  }, [autoSave.reset]);
+
+  const scheduleAutoSave = useCallback(() => {
+    hasUnsavedLocalEditsRef.current = true;
+    lastUserEditTimeRef.current = Date.now();
+    markLocalEditRef.current?.();
+    autoSave.markDirtyAndSchedule();
+  }, [autoSave.markDirtyAndSchedule]);
+
+  useEffect(() => {
+    hasUnsavedLocalEditsRef.current = false;
+    autoSaveResetRef.current(null);
     fetchPostProductionData({ silent: false });
   }, [fetchPostProductionData]);
 
@@ -188,7 +298,8 @@ export function PostProductionSection({ date, shiftId, shiftName }: PostProducti
       if (
         typeof document !== "undefined" &&
         document.visibilityState === "visible" &&
-        !autoSaving &&
+        !autoSave.isAutoSaving &&
+        !autoSave.isDirtyRef.current &&
         Date.now() - lastUserEditTimeRef.current >= 2500
       ) {
         fetchPostProductionData({ silent: true });
@@ -200,65 +311,9 @@ export function PostProductionSection({ date, shiftId, shiftName }: PostProducti
       document.removeEventListener("visibilitychange", handleVisibilityOrFocus);
       window.removeEventListener("focus", handleVisibilityOrFocus);
     };
-  }, [fetchPostProductionData, autoSaving]);
-
-  const realtime = useProductionRealtime({
-    module: "tape-plant",
-    sheet: "post-production",
-    date,
-    shift: shiftId,
-    onSync: (event) => {
-      if (!date || !shiftId || autoSaving) return;
-      if (event?.clientId && event.clientId === realtime.clientId) return;
-      if (Date.now() - lastUserEditTimeRef.current >= 2500) {
-        fetchPostProductionData({ silent: true });
-      }
-    },
-  });
-
-  // Debounced Auto-Save
-  useEffect(() => {
-    if (isReadOnly || !isInitialLoadedRef.current || !date || !shiftId || entries.length === 0) return;
-
-    const payload = {
-      date,
-      shiftId,
-      operatorName,
-      operatorId,
-      entries,
-      status: status === "SUBMITTED" ? "SUBMITTED" : "SAVED",
-      clientId: realtime.clientId,
-    };
-
-    const serialized = JSON.stringify(payload);
-    if (serialized === lastSavedPayloadRef.current) return;
-
-    const timer = setTimeout(async () => {
-      setAutoSaving(true);
-      try {
-        const res = await fetch("/api/production/tape-plant/post-production", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: serialized,
-        });
-        if (res.ok) {
-          lastSavedPayloadRef.current = serialized;
-          setLastAutoSavedAt(new Date());
-          realtime.broadcastSync({ action: "SAVE", date, shift: shiftId });
-        }
-      } catch (err) {
-        console.error("Auto-save error:", err);
-      } finally {
-        setAutoSaving(false);
-      }
-    }, 1000);
-
-    return () => clearTimeout(timer);
-  }, [entries, operatorName, operatorId, date, shiftId, status, realtime, isReadOnly]);
+  }, [fetchPostProductionData, autoSave.isAutoSaving, autoSave.isDirtyRef]);
 
   const updateEntryField = (index: number, field: keyof RecipePostProductionEntry, value: any) => {
-    realtime.markLocalEdit();
-    lastUserEditTimeRef.current = Date.now();
     setEntries((prev) => {
       const copy = [...prev];
       const item = { ...copy[index], [field]: value };
@@ -277,6 +332,7 @@ export function PostProductionSection({ date, shiftId, shiftName }: PostProducti
       copy[index] = item;
       return copy;
     });
+    scheduleAutoSave();
   };
 
   const toggleRunExpanded = (idx: number) => {
@@ -337,9 +393,17 @@ export function PostProductionSection({ date, shiftId, shiftName }: PostProducti
         throw new Error(err.error || "Failed to save post-production");
       }
 
-      lastSavedPayloadRef.current = JSON.stringify(payload);
-      setLastAutoSavedAt(new Date());
-      realtime.broadcastSync({
+      lastSavedPayloadRef.current = JSON.stringify({
+        date,
+        shiftId,
+        operatorName,
+        operatorId,
+        entries,
+        status: submitStatus,
+      });
+      hasUnsavedLocalEditsRef.current = false;
+      autoSave.reset(new Date());
+      broadcastSyncRef.current?.({
         action: submitStatus === "SUBMITTED" ? "SUBMIT" : "SAVE",
         date,
         shift: shiftId,
@@ -408,10 +472,9 @@ export function PostProductionSection({ date, shiftId, shiftName }: PostProducti
               value={operatorName}
               operatorId={operatorId}
               onChange={(name, id) => {
-                lastUserEditTimeRef.current = Date.now();
-                realtime.markLocalEdit();
                 setOperatorName(name);
                 setOperatorId(id || "");
+                scheduleAutoSave();
               }}
               section="TAPE_PLANT"
             />
@@ -426,19 +489,15 @@ export function PostProductionSection({ date, shiftId, shiftName }: PostProducti
             isSelfUpdate={realtime.isSelfUpdate}
           />
 
-          {autoSaving ? (
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-slate-50 text-slate-600 border border-slate-200 text-xs font-medium rounded-lg h-8">
-              <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />
-              <span>Auto-saving...</span>
-            </div>
-          ) : lastAutoSavedAt ? (
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-medium rounded-lg h-8">
-              <CheckCircle className="h-3.5 w-3.5 text-emerald-600" />
-              <span>
-                Auto-saved {lastAutoSavedAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}
-              </span>
-            </div>
-          ) : null}
+          <AutoSaveStatusPill
+            autoSaving={autoSaving}
+            lastAutoSavedAt={lastAutoSavedAt}
+            saveError={autoSave.autoSaveError}
+            onRetry={() => {
+              void autoSave.flush();
+            }}
+            savedPrefix="Auto-saved"
+          />
 
           <button
             type="button"
@@ -484,10 +543,9 @@ export function PostProductionSection({ date, shiftId, shiftName }: PostProducti
               value={operatorName}
               operatorId={operatorId}
               onChange={(name, id) => {
-                lastUserEditTimeRef.current = Date.now();
-                realtime.markLocalEdit();
                 setOperatorName(name);
                 setOperatorId(id || "");
+                scheduleAutoSave();
               }}
               section="TAPE_PLANT"
             />
@@ -517,6 +575,16 @@ export function PostProductionSection({ date, shiftId, shiftName }: PostProducti
                 <span className="p-1 bg-slate-100 text-slate-500 rounded text-[10px] inline-flex items-center gap-1">
                   <Loader2 className="h-3 w-3 animate-spin text-primary" />
                 </span>
+              ) : autoSave.autoSaveError ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    void autoSave.flush();
+                  }}
+                  className="px-2 py-0.5 bg-rose-50 text-rose-700 border border-rose-200 rounded text-[10px] font-semibold cursor-pointer"
+                >
+                  Retry
+                </button>
               ) : lastAutoSavedAt ? (
                 <span className="text-[10px] text-emerald-600 font-medium inline-flex items-center gap-0.5" title="Auto-saved">
                   <CheckCircle className="h-3 w-3" />
