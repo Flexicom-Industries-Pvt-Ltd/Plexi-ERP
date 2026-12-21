@@ -38,6 +38,8 @@ import { UniversalPersonnelInput } from "@/components/ui/UniversalPersonnelInput
 import { exportRpProductionExcel } from "@/lib/recycling/rp-export";
 import { useProductionRealtime } from "@/hooks/useProductionRealtime";
 import { RealtimeSyncBadge } from "@/components/production/RealtimeSyncBadge";
+import { AutoSaveStatusPill } from "@/components/production/AutoSaveStatusPill";
+import { useDebouncedAutoSave } from "@/hooks/useDebouncedAutoSave";
 import { NumericCellInput } from "./NumericCellInput";
 import { useModulePermissions } from "@/components/providers/PermissionsProvider";
 
@@ -56,15 +58,19 @@ export function RpProductionSheet() {
     createDefaultRpProductionReport(initialDate, ["Day Shift", "Night Shift"], 1)
   );
   const isReadOnly = !canWrite || report.status === "APPROVED";
+  const isReadOnlyRef = useRef(isReadOnly);
+  isReadOnlyRef.current = isReadOnly;
   const [prevMonthBaseline, setPrevMonthBaseline] =
     useState<RpProductionReportData | null>(null);
   const [previousDateCarried, setPreviousDateCarried] = useState<string | null>(null);
   const [migrationPending, setMigrationPending] = useState(false);
+  const migrationPendingRef = useRef(migrationPending);
+  migrationPendingRef.current = migrationPending;
 
   const [isLoading, setIsLoading] = useState(true);
+  const isLoadingRef = useRef(isLoading);
+  isLoadingRef.current = isLoading;
   const [isSaving, setIsSaving] = useState(false);
-  const [isAutoSaving, setIsAutoSaving] = useState(false);
-  const [lastAutoSavedAt, setLastAutoSavedAt] = useState<Date | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isPrintModalOpen, setIsPrintModalOpen] = useState(false);
 
@@ -72,7 +78,61 @@ export function RpProductionSheet() {
   const isInitialLoadedRef = useRef(false);
   const lastSavedPayloadRef = useRef("");
   const lastUserEditTimeRef = useRef(0);
-  const autoSaveTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const latestStateRef = useRef({ selectedDate, report });
+  latestStateRef.current = { selectedDate, report };
+  const realtimeClientIdRef = useRef<string | undefined>(undefined);
+  const broadcastSyncRef = useRef<((payload: any) => void) | null>(null);
+  const markLocalEditRef = useRef<(() => void) | null>(null);
+
+  const autoSave = useDebouncedAutoSave({
+    delayMs: 1200,
+    onSave: async ({ keepalive }) => {
+      const current = latestStateRef.current;
+      if (
+        isReadOnlyRef.current ||
+        !isInitialLoadedRef.current ||
+        migrationPendingRef.current ||
+        isLoadingRef.current
+      ) {
+        return "skipped";
+      }
+
+      const calculated = recalculateRpProductionReport(
+        current.report,
+        current.report.shiftNames
+      );
+      const payloadStr = JSON.stringify(calculated);
+      if (payloadStr === lastSavedPayloadRef.current) return "skipped";
+
+      const bodyStr = JSON.stringify({
+        ...calculated,
+        clientId: realtimeClientIdRef.current,
+      });
+
+      const res = await fetch("/api/production/recycling-plant/production", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: bodyStr,
+        keepalive: keepalive && bodyStr.length <= 60000,
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.success) {
+        throw new Error(json.error || `RP Production auto-save failed (HTTP ${res.status})`);
+      }
+
+      lastSavedPayloadRef.current = payloadStr;
+      broadcastSyncRef.current?.({
+        action: calculated.status === "SUBMITTED" ? "SUBMIT" : "SAVE",
+        date: current.selectedDate,
+      });
+      return "saved";
+    },
+  });
+
+  const isAutoSaving = autoSave.isAutoSaving;
+  const lastAutoSavedAt = autoSave.lastAutoSavedAt;
+  const autoSaveResetRef = useRef(autoSave.reset);
+  autoSaveResetRef.current = autoSave.reset;
 
   useEffect(() => {
     const paramDate = searchParams.get("date");
@@ -120,6 +180,7 @@ export function RpProductionSheet() {
             : null
         );
         lastSavedPayloadRef.current = JSON.stringify(hydrated);
+        autoSaveResetRef.current(json.report.updatedAt ? new Date(json.report.updatedAt) : null);
       } else {
         toast.error(json.error || "Failed to load RP Plant Production Report");
       }
@@ -131,7 +192,29 @@ export function RpProductionSheet() {
     }
   }, []);
 
+  const realtime = useProductionRealtime({
+    module: "recycling-plant",
+    sheet: "production",
+    date: selectedDate,
+    onSync: (event) => {
+      if (!selectedDate) return;
+      if (event?.clientId && event.clientId === realtimeClientIdRef.current) return;
+      if (
+        !autoSave.isAutoSaving &&
+        !autoSave.isDirtyRef.current &&
+        Date.now() - lastUserEditTimeRef.current >= 2500
+      ) {
+        fetchReport(selectedDate, true);
+      }
+    },
+  });
+
+  realtimeClientIdRef.current = realtime.clientId;
+  broadcastSyncRef.current = realtime.broadcastSync;
+  markLocalEditRef.current = realtime.markLocalEdit;
+
   useEffect(() => {
+    autoSaveResetRef.current(null);
     fetchReport(selectedDate);
   }, [selectedDate, fetchReport]);
 
@@ -141,6 +224,8 @@ export function RpProductionSheet() {
       if (
         typeof document !== "undefined" &&
         document.visibilityState === "visible" &&
+        !autoSave.isAutoSaving &&
+        !autoSave.isDirtyRef.current &&
         Date.now() - lastUserEditTimeRef.current >= 2500
       ) {
         fetchReport(selectedDate, true);
@@ -152,62 +237,13 @@ export function RpProductionSheet() {
       document.removeEventListener("visibilitychange", onFocusOrVisible);
       window.removeEventListener("focus", onFocusOrVisible);
     };
-  }, [selectedDate, fetchReport]);
+  }, [selectedDate, fetchReport, autoSave.isAutoSaving, autoSave.isDirtyRef]);
 
-  const realtime = useProductionRealtime({
-    module: "recycling-plant",
-    sheet: "production",
-    date: selectedDate,
-    onSync: (event) => {
-      if (!selectedDate || isAutoSaving) return;
-      if (event?.clientId && event.clientId === realtime.clientId) return;
-      if (Date.now() - lastUserEditTimeRef.current >= 2500) {
-        fetchReport(selectedDate, true);
-      }
-    },
-  });
-
-  // Debounced auto-save (1500ms)
-  useEffect(() => {
-    if (isReadOnly || !isInitialLoadedRef.current || migrationPending || isLoading) return;
-
-    const calculated = recalculateRpProductionReport(report, report.shiftNames);
-    const payloadStr = JSON.stringify(calculated);
-    if (payloadStr === lastSavedPayloadRef.current) return;
-
-    if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
-    autoSaveTimerRef.current = setTimeout(async () => {
-      setIsAutoSaving(true);
-      try {
-        const res = await fetch("/api/production/recycling-plant/production", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ ...calculated, clientId: realtime.clientId }),
-        });
-        const json = await res.json();
-        if (res.ok && json.success) {
-          lastSavedPayloadRef.current = payloadStr;
-          setLastAutoSavedAt(new Date());
-          realtime.broadcastSync({
-            action: calculated.status === "SUBMITTED" ? "SUBMIT" : "SAVE",
-            date: selectedDate,
-          });
-        }
-      } catch (err) {
-        console.error("RP Production auto-save failed:", err);
-      } finally {
-        setIsAutoSaving(false);
-      }
-    }, 1500);
-
-    return () => {
-      if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
-    };
-  }, [report, migrationPending, isLoading, selectedDate, realtime, isReadOnly]);
-
-  const markEdited = () => {
+  const markEdited = useCallback(() => {
     lastUserEditTimeRef.current = Date.now();
-  };
+    markLocalEditRef.current?.();
+    autoSave.markDirtyAndSchedule();
+  }, [autoSave.markDirtyAndSchedule]);
 
   const shiftDate = (delta: number) => {
     setSelectedDate(format(addDays(parseISO(selectedDate), delta), "yyyy-MM-dd"));
@@ -321,7 +357,7 @@ export function RpProductionSheet() {
       : "DRAFT"
   ) => {
     if (isReadOnly) return;
-    if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
+    autoSave.cancel();
     setIsSaving(true);
     try {
       const payload = recalculateRpProductionReport(
@@ -331,15 +367,15 @@ export function RpProductionSheet() {
       const res = await fetch("/api/production/recycling-plant/production", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...payload, clientId: realtime.clientId }),
+        body: JSON.stringify({ ...payload, clientId: realtimeClientIdRef.current }),
       });
       const json = await res.json();
       if (res.ok && json.success && json.report) {
         const saved = recalculateRpProductionReport(json.report, report.shiftNames);
         setReport(saved);
         lastSavedPayloadRef.current = JSON.stringify(saved);
-        setLastAutoSavedAt(new Date());
-        realtime.broadcastSync({
+        autoSave.reset(new Date());
+        broadcastSyncRef.current?.({
           action: targetStatus === "SUBMITTED" ? "SUBMIT" : "SAVE",
           date: selectedDate,
         });
@@ -386,16 +422,15 @@ export function RpProductionSheet() {
               >
                 {report.status}
               </Badge>
-              {isAutoSaving ? (
-                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-sky-600">
-                  <Loader2 className="h-3 w-3 animate-spin" />
-                  Auto-saving...
-                </span>
-              ) : lastAutoSavedAt ? (
-                <span className="text-[11px] text-slate-400">
-                  Saved {format(lastAutoSavedAt, "hh:mm a")}
-                </span>
-              ) : null}
+              <AutoSaveStatusPill
+                autoSaving={isAutoSaving}
+                lastAutoSavedAt={lastAutoSavedAt}
+                saveError={autoSave.autoSaveError}
+                onRetry={() => {
+                  void autoSave.flush();
+                }}
+                savedPrefix="Saved"
+              />
             </div>
           </div>
         </div>

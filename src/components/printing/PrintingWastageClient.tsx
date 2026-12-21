@@ -25,6 +25,8 @@ import dynamic from "next/dynamic";
 import { UniversalPersonnelInput } from "@/components/ui/UniversalPersonnelInput";
 import { useProductionRealtime } from "@/hooks/useProductionRealtime";
 import { RealtimeSyncBadge } from "@/components/production/RealtimeSyncBadge";
+import { AutoSaveStatusPill } from "@/components/production/AutoSaveStatusPill";
+import { useDebouncedAutoSave } from "@/hooks/useDebouncedAutoSave";
 import { useModulePermissions } from "@/components/providers/PermissionsProvider";
 
 const PrintingWastagePrintModal = dynamic(
@@ -42,6 +44,8 @@ export function PrintingWastageClient() {
   const [supervisorName, setSupervisorName] = useState<string>("");
   const [status, setStatus] = useState<"DRAFT" | "SUBMITTED" | "APPROVED">("DRAFT");
   const isReadOnly = !canWrite || status === "APPROVED";
+  const isReadOnlyRef = useRef(isReadOnly);
+  isReadOnlyRef.current = isReadOnly;
 
   useEffect(() => {
     const sp = new URLSearchParams(window.location.search);
@@ -62,20 +66,142 @@ export function PrintingWastageClient() {
 
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [isAutoSaving, setIsAutoSaving] = useState(false);
-  const [autoSaveError, setAutoSaveError] = useState<string | null>(null);
-  const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
   const [printModalOpen, setPrintModalOpen] = useState(false);
 
-  const autoSaveTimerRef = useRef<NodeJS.Timeout | null>(null);
   const isInitialLoadRef = useRef<boolean>(true);
-  const isDirtyRef = useRef<boolean>(false);
   const lastUserEditTimeRef = useRef<number>(0);
 
   // Google Docs Concurrent Sync & Focus Refs
   const lastSavedPayloadRef = useRef<string>("");
   const hasUnsavedLocalEditsRef = useRef<boolean>(false);
   const activeFocusedFieldRef = useRef<string | null>(null);
+
+  // Live calculations
+  const calc = useMemo(() => {
+    return calculatePrintingWastage(
+      totalProductionKg,
+      parseFloat(laminationFabricWasteKg) || 0,
+      parseFloat(printFabricWasteKg) || 0
+    );
+  }, [totalProductionKg, laminationFabricWasteKg, printFabricWasteKg]);
+
+  const latestStateRef = useRef({
+    date,
+    shiftName,
+    operatorName,
+    supervisorName,
+    totalProductionMtrs,
+    totalProductionKg,
+    laminationFabricWasteKg,
+    printFabricWasteKg,
+    calc,
+    status,
+    remarks,
+  });
+  latestStateRef.current = {
+    date,
+    shiftName,
+    operatorName,
+    supervisorName,
+    totalProductionMtrs,
+    totalProductionKg,
+    laminationFabricWasteKg,
+    printFabricWasteKg,
+    calc,
+    status,
+    remarks,
+  };
+
+  const realtimeClientIdRef = useRef<string | undefined>(undefined);
+  const broadcastSyncRef = useRef<((payload: any) => void) | null>(null);
+  const markLocalEditRef = useRef<(() => void) | null>(null);
+
+  const autoSave = useDebouncedAutoSave({
+    delayMs: 1000,
+    onSave: async ({ keepalive }) => {
+      const current = latestStateRef.current;
+      if (
+        isReadOnlyRef.current ||
+        isInitialLoadRef.current ||
+        !current.date ||
+        !current.shiftName
+      ) {
+        return "skipped";
+      }
+
+      const hasAnyData =
+        Boolean(current.laminationFabricWasteKg) ||
+        Boolean(current.printFabricWasteKg) ||
+        Boolean(current.remarks.trim()) ||
+        Boolean(current.operatorName.trim()) ||
+        Boolean(current.supervisorName.trim()) ||
+        current.totalProductionKg > 0;
+
+      if (!hasAnyData) return "skipped";
+
+      const newStatus = current.status === "SUBMITTED" ? "SUBMITTED" : "DRAFT";
+      const serialized = JSON.stringify({
+        operatorName: current.operatorName,
+        supervisorName: current.supervisorName,
+        totalProductionKg: current.totalProductionKg,
+        laminationFabricWasteKg: current.laminationFabricWasteKg,
+        printFabricWasteKg: current.printFabricWasteKg,
+        remarks: current.remarks.trim(),
+        status: newStatus,
+      });
+
+      if (serialized === lastSavedPayloadRef.current) {
+        hasUnsavedLocalEditsRef.current = false;
+        return "skipped";
+      }
+
+      const payload: PrintingWastageReportData & { clientId?: string } = {
+        date: current.date,
+        shiftName: current.shiftName,
+        operatorName: current.operatorName.trim() || undefined,
+        supervisorName: current.supervisorName.trim() || undefined,
+        totalProductionMtrs: current.totalProductionMtrs,
+        totalProductionKg: current.totalProductionKg,
+        laminationFabricWasteKg: parseFloat(current.laminationFabricWasteKg) || 0,
+        laminationFabricWastePct: current.calc.laminationFabricWastePct,
+        printFabricWasteKg: parseFloat(current.printFabricWasteKg) || 0,
+        printFabricWastePct: current.calc.printFabricWastePct,
+        totalWastageKg: current.calc.totalWastageKg,
+        totalWastagePct: current.calc.totalWastagePct,
+        status: newStatus,
+        remarks: current.remarks.trim() || undefined,
+        clientId: realtimeClientIdRef.current,
+      };
+
+      const bodyStr = JSON.stringify(payload);
+      const res = await fetch("/api/production/printing/wastage", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: bodyStr,
+        keepalive: keepalive && bodyStr.length <= 60000,
+      });
+
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || `Failed to save wastage report (HTTP ${res.status})`);
+      }
+
+      lastSavedPayloadRef.current = serialized;
+      hasUnsavedLocalEditsRef.current = false;
+      broadcastSyncRef.current?.({
+        action: newStatus === "SUBMITTED" ? "SUBMIT" : "SAVE",
+        date: current.date,
+        shift: current.shiftName,
+      });
+      return "saved";
+    },
+  });
+
+  const isAutoSaving = autoSave.isAutoSaving;
+  const autoSaveError = autoSave.autoSaveError;
+  const lastSavedAt = autoSave.lastAutoSavedAt;
+  const autoSaveResetRef = useRef(autoSave.reset);
+  autoSaveResetRef.current = autoSave.reset;
 
   // Fetch Report for Date & Shift
   const loadReport = useCallback(async (silent: boolean = false) => {
@@ -105,8 +231,11 @@ export function PrintingWastageClient() {
         if (activeFocusedFieldRef.current !== "printFabricWasteKg") {
           setPrintFabricWasteKg(rep.printFabricWasteKg ? String(rep.printFabricWasteKg) : "");
         }
-        setLastSavedAt(format(new Date(rep.updatedAt || Date.now()), "hh:mm a"));
+        autoSaveResetRef.current(rep.updatedAt ? new Date(rep.updatedAt) : new Date());
         lastSavedPayloadRef.current = JSON.stringify({
+          operatorName: rep.operatorName || "",
+          supervisorName: rep.supervisorName || "",
+          totalProductionKg: rep.totalProductionKg || data.dailyReportTotals?.totalProductionKg || 0,
           laminationFabricWasteKg: rep.laminationFabricWasteKg ? String(rep.laminationFabricWasteKg) : "",
           printFabricWasteKg: rep.printFabricWasteKg ? String(rep.printFabricWasteKg) : "",
           remarks: rep.remarks || "",
@@ -132,7 +261,7 @@ export function PrintingWastageClient() {
           setRemarks("");
           setLaminationFabricWasteKg("");
           setPrintFabricWasteKg("");
-          setLastSavedAt(null);
+          autoSaveResetRef.current(null);
         }
       }
     } catch (err) {
@@ -140,22 +269,55 @@ export function PrintingWastageClient() {
     } finally {
       if (!silent) {
         setLoading(false);
-        isDirtyRef.current = false;
-        setTimeout(() => {
-          isInitialLoadRef.current = false;
-        }, 500);
+        isInitialLoadRef.current = false;
       }
     }
   }, [date, shiftName]);
 
+  const realtime = useProductionRealtime({
+    module: "printing",
+    sheet: "wastage",
+    date,
+    shift: shiftName,
+    onSync: (event?: { clientId?: string | null }) => {
+      if (event?.clientId && event.clientId === realtimeClientIdRef.current) return;
+      if (
+        autoSave.isAutoSaving ||
+        autoSave.isDirtyRef.current ||
+        Date.now() - lastUserEditTimeRef.current < 2500
+      ) {
+        return;
+      }
+      loadReport(true);
+    },
+  });
+
+  realtimeClientIdRef.current = realtime.clientId;
+  broadcastSyncRef.current = realtime.broadcastSync;
+  markLocalEditRef.current = realtime.markLocalEdit;
+
+  const scheduleAutoSave = useCallback(() => {
+    hasUnsavedLocalEditsRef.current = true;
+    lastUserEditTimeRef.current = Date.now();
+    markLocalEditRef.current?.();
+    autoSave.markDirtyAndSchedule();
+  }, [autoSave.markDirtyAndSchedule]);
+
   useEffect(() => {
+    hasUnsavedLocalEditsRef.current = false;
+    autoSaveResetRef.current(null);
     loadReport(false);
   }, [loadReport]);
 
   // Sleep wake-up catch-up (silent background refresh)
   useEffect(() => {
     const handleVisibilityOrFocus = () => {
-      if (document.visibilityState === "visible" && Date.now() - lastUserEditTimeRef.current >= 2500) {
+      if (
+        document.visibilityState === "visible" &&
+        !autoSave.isAutoSaving &&
+        !autoSave.isDirtyRef.current &&
+        Date.now() - lastUserEditTimeRef.current >= 2500
+      ) {
         loadReport(true);
       }
     };
@@ -165,28 +327,7 @@ export function PrintingWastageClient() {
       document.removeEventListener("visibilitychange", handleVisibilityOrFocus);
       window.removeEventListener("focus", handleVisibilityOrFocus);
     };
-  }, [loadReport]);
-
-  const realtime = useProductionRealtime({
-    module: "printing",
-    sheet: "wastage",
-    date,
-    shift: shiftName,
-    onSync: (event?: { clientId?: string | null }) => {
-      if (event?.clientId && event.clientId === realtime.clientId) return;
-      if (Date.now() - lastUserEditTimeRef.current < 2500) return;
-      loadReport(true);
-    },
-  });
-
-  // Live calculations
-  const calc = useMemo(() => {
-    return calculatePrintingWastage(
-      totalProductionKg,
-      parseFloat(laminationFabricWasteKg) || 0,
-      parseFloat(printFabricWasteKg) || 0
-    );
-  }, [totalProductionKg, laminationFabricWasteKg, printFabricWasteKg]);
+  }, [loadReport, autoSave.isAutoSaving, autoSave.isDirtyRef]);
 
   // Save handler (manual submit or silent auto-save)
   const handleSave = useCallback(
@@ -217,6 +358,9 @@ export function PrintingWastageClient() {
       const newStatus = targetStatus || status;
 
       const serialized = JSON.stringify({
+        operatorName: operatorName,
+        supervisorName: supervisorName,
+        totalProductionKg: totalProductionKg,
         laminationFabricWasteKg: currentLaminationWaste,
         printFabricWasteKg: currentPrintWaste,
         remarks: currentRemarks.trim(),
@@ -226,8 +370,6 @@ export function PrintingWastageClient() {
       if (silent && serialized === lastSavedPayloadRef.current) return;
 
       if (!silent) setSaving(true);
-      else setIsAutoSaving(true);
-      setAutoSaveError(null);
 
       try {
         const payload: PrintingWastageReportData & { clientId?: string } = {
@@ -260,12 +402,11 @@ export function PrintingWastageClient() {
         }
 
         setStatus(newStatus);
-        setLastSavedAt(format(new Date(), "hh:mm a"));
         lastSavedPayloadRef.current = serialized;
         hasUnsavedLocalEditsRef.current = false;
-        isDirtyRef.current = false;
+        autoSave.reset(new Date());
 
-        realtime.broadcastSync({
+        broadcastSyncRef.current?.({
           action: newStatus === "SUBMITTED" ? "SUBMIT" : "SAVE",
           date,
           shift: shiftName,
@@ -281,11 +422,9 @@ export function PrintingWastageClient() {
       } catch (err) {
         console.error("Printing wastage auto-save error:", err);
         const errMsg = err instanceof Error ? err.message : "Auto-save failed";
-        setAutoSaveError(errMsg);
         if (!silent) toast.error(errMsg);
       } finally {
         setSaving(false);
-        setIsAutoSaving(false);
       }
     },
     [
@@ -300,47 +439,11 @@ export function PrintingWastageClient() {
       calc,
       status,
       remarks,
-      realtime,
+      realtime.clientId,
       isReadOnly,
+      autoSave,
     ]
   );
-
-  // Debounced Auto-Save Trigger
-  const triggerAutoSave = useCallback(
-    (nextLaminationWaste?: string, nextPrintWaste?: string, nextRemarks?: string) => {
-      if (isReadOnly) return;
-      if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
-      autoSaveTimerRef.current = setTimeout(() => {
-        handleSave("DRAFT", true, nextLaminationWaste, nextPrintWaste, nextRemarks);
-      }, 1500);
-    },
-    [handleSave, isReadOnly]
-  );
-
-  // Debounced Auto-Save Trigger (auto save as draft)
-  useEffect(() => {
-    if (isReadOnly || isInitialLoadRef.current || loading || !isDirtyRef.current) return;
-    const hasAnyData =
-      Boolean(laminationFabricWasteKg) ||
-      Boolean(printFabricWasteKg) ||
-      Boolean(remarks.trim()) ||
-      Boolean(operatorName.trim()) ||
-      Boolean(supervisorName.trim());
-
-    if (!hasAnyData) return;
-
-    if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
-
-    autoSaveTimerRef.current = setTimeout(() => {
-      if (isDirtyRef.current) {
-        handleSave("DRAFT", true);
-      }
-    }, 1200);
-
-    return () => {
-      if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
-    };
-  }, [laminationFabricWasteKg, printFabricWasteKg, remarks, operatorName, supervisorName, totalProductionKg, loading, handleSave]);
 
   const reportDataForPrint: PrintingWastageReportData = useMemo(() => {
     return {
@@ -400,25 +503,15 @@ export function PrintingWastageClient() {
                 </span>
 
                 {/* Auto-Save Live Status Pill */}
-                {isAutoSaving ? (
-                  <span className="inline-flex items-center gap-1.5 text-xs text-amber-700 bg-amber-50/80 px-2.5 py-0.5 rounded-full border border-amber-200 font-medium">
-                    <Loader2 className="h-3 w-3 animate-spin text-amber-600" />
-                    Auto-saving...
-                  </span>
-                ) : autoSaveError ? (
-                  <span
-                    className="inline-flex items-center gap-1.5 text-xs text-rose-700 bg-rose-50/80 px-2.5 py-0.5 rounded-full border border-rose-200 font-medium cursor-help"
-                    title={autoSaveError}
-                  >
-                    <AlertCircle className="h-3 w-3 text-rose-600" />
-                    Auto-save failed
-                  </span>
-                ) : lastSavedAt ? (
-                  <span className="inline-flex items-center gap-1.5 text-xs text-emerald-700 bg-emerald-50/80 px-2.5 py-0.5 rounded-full border border-emerald-200 font-medium">
-                    <CheckCircle2 className="h-3 w-3 text-emerald-600" />
-                    All changes saved ({lastSavedAt})
-                  </span>
-                ) : null}
+                <AutoSaveStatusPill
+                  autoSaving={isAutoSaving}
+                  lastAutoSavedAt={lastSavedAt}
+                  saveError={autoSaveError}
+                  onRetry={() => {
+                    void autoSave.flush();
+                  }}
+                  savedPrefix="All saved"
+                />
               </div>
             </div>
           </div>
@@ -505,10 +598,8 @@ export function PrintingWastageClient() {
               disabled={isReadOnly}
               value={operatorName}
               onChange={(name) => {
-                isDirtyRef.current = true;
-                lastUserEditTimeRef.current = Date.now();
-                realtime.markLocalEdit();
                 setOperatorName(name);
+                scheduleAutoSave();
               }}
               placeholder="Select operator..."
               inputClassName="h-9"
@@ -526,10 +617,8 @@ export function PrintingWastageClient() {
               disabled={isReadOnly}
               value={supervisorName}
               onChange={(name) => {
-                isDirtyRef.current = true;
-                lastUserEditTimeRef.current = Date.now();
-                realtime.markLocalEdit();
                 setSupervisorName(name);
+                scheduleAutoSave();
               }}
               placeholder="Select supervisor..."
               inputClassName="h-9"
@@ -544,7 +633,10 @@ export function PrintingWastageClient() {
             <select
               value={status}
               disabled={isReadOnly}
-              onChange={(e) => setStatus(e.target.value as "DRAFT" | "SUBMITTED" | "APPROVED")}
+              onChange={(e) => {
+                setStatus(e.target.value as "DRAFT" | "SUBMITTED" | "APPROVED");
+                scheduleAutoSave();
+              }}
               className="w-full h-9 px-3 py-1.5 text-xs border border-slate-200 rounded-md focus:ring-1 focus:ring-primary bg-white font-medium disabled:opacity-60"
             >
               <option value="DRAFT">Draft</option>
@@ -564,12 +656,8 @@ export function PrintingWastageClient() {
               placeholder="Trim scrap cause, roll core tail, or color mismatch..."
               value={remarks}
               onChange={(e) => {
-                isDirtyRef.current = true;
-                hasUnsavedLocalEditsRef.current = true;
-                lastUserEditTimeRef.current = Date.now();
-                realtime.markLocalEdit();
                 setRemarks(e.target.value);
-                triggerAutoSave(laminationFabricWasteKg, printFabricWasteKg, e.target.value);
+                scheduleAutoSave();
               }}
               onFocus={() => {
                 activeFocusedFieldRef.current = "remarks";
@@ -720,7 +808,10 @@ export function PrintingWastageClient() {
                       step="0.1"
                       min="0"
                       value={totalProductionKg}
-                      onChange={(e) => setTotalProductionKg(parseFloat(e.target.value) || 0)}
+                      onChange={(e) => {
+                        setTotalProductionKg(parseFloat(e.target.value) || 0);
+                        scheduleAutoSave();
+                      }}
                       placeholder="0.00"
                       className="w-full h-8 px-3 text-right font-bold text-xs pr-6 bg-slate-50 border border-slate-200 rounded-md focus:ring-1 focus:ring-primary"
                     />
@@ -737,12 +828,8 @@ export function PrintingWastageClient() {
                       min="0"
                       value={laminationFabricWasteKg}
                       onChange={(e) => {
-                        isDirtyRef.current = true;
-                        hasUnsavedLocalEditsRef.current = true;
-                        lastUserEditTimeRef.current = Date.now();
-                        realtime.markLocalEdit();
                         setLaminationFabricWasteKg(e.target.value);
-                        triggerAutoSave(e.target.value, printFabricWasteKg, remarks);
+                        scheduleAutoSave();
                       }}
                       onFocus={() => {
                         activeFocusedFieldRef.current = "laminationFabricWasteKg";
@@ -787,7 +874,10 @@ export function PrintingWastageClient() {
                       step="0.1"
                       min="0"
                       value={totalProductionKg}
-                      onChange={(e) => setTotalProductionKg(parseFloat(e.target.value) || 0)}
+                      onChange={(e) => {
+                        setTotalProductionKg(parseFloat(e.target.value) || 0);
+                        scheduleAutoSave();
+                      }}
                       placeholder="0.00"
                       className="w-full h-8 px-3 text-right font-bold text-xs pr-6 bg-slate-50 border border-slate-200 rounded-md focus:ring-1 focus:ring-primary"
                     />
@@ -804,12 +894,8 @@ export function PrintingWastageClient() {
                       min="0"
                       value={printFabricWasteKg}
                       onChange={(e) => {
-                        isDirtyRef.current = true;
-                        hasUnsavedLocalEditsRef.current = true;
-                        lastUserEditTimeRef.current = Date.now();
-                        realtime.markLocalEdit();
                         setPrintFabricWasteKg(e.target.value);
-                        triggerAutoSave(laminationFabricWasteKg, e.target.value, remarks);
+                        scheduleAutoSave();
                       }}
                       onFocus={() => {
                         activeFocusedFieldRef.current = "printFabricWasteKg";
@@ -894,7 +980,10 @@ export function PrintingWastageClient() {
                   step="0.1"
                   min="0"
                   value={totalProductionKg}
-                  onChange={(e) => setTotalProductionKg(parseFloat(e.target.value) || 0)}
+                  onChange={(e) => {
+                    setTotalProductionKg(parseFloat(e.target.value) || 0);
+                    scheduleAutoSave();
+                  }}
                   placeholder="0.00"
                   className="w-full h-9 px-3 text-xs font-bold text-slate-900 pr-7 bg-slate-50 border border-slate-200 rounded-lg focus:ring-1 focus:ring-primary"
                 />
@@ -915,12 +1004,8 @@ export function PrintingWastageClient() {
                   min="0"
                   value={laminationFabricWasteKg}
                   onChange={(e) => {
-                    isDirtyRef.current = true;
-                    hasUnsavedLocalEditsRef.current = true;
-                    lastUserEditTimeRef.current = Date.now();
-                    realtime.markLocalEdit();
                     setLaminationFabricWasteKg(e.target.value);
-                    triggerAutoSave(e.target.value, printFabricWasteKg, remarks);
+                    scheduleAutoSave();
                   }}
                   onFocus={() => {
                     activeFocusedFieldRef.current = "laminationFabricWasteKg";
@@ -982,7 +1067,10 @@ export function PrintingWastageClient() {
                   step="0.1"
                   min="0"
                   value={totalProductionKg}
-                  onChange={(e) => setTotalProductionKg(parseFloat(e.target.value) || 0)}
+                  onChange={(e) => {
+                    setTotalProductionKg(parseFloat(e.target.value) || 0);
+                    scheduleAutoSave();
+                  }}
                   placeholder="0.00"
                   className="w-full h-9 px-3 text-xs font-bold text-slate-900 pr-7 bg-slate-50 border border-slate-200 rounded-lg focus:ring-1 focus:ring-primary"
                 />
@@ -1003,12 +1091,8 @@ export function PrintingWastageClient() {
                   min="0"
                   value={printFabricWasteKg}
                   onChange={(e) => {
-                    isDirtyRef.current = true;
-                    hasUnsavedLocalEditsRef.current = true;
-                    lastUserEditTimeRef.current = Date.now();
-                    realtime.markLocalEdit();
                     setPrintFabricWasteKg(e.target.value);
-                    triggerAutoSave(laminationFabricWasteKg, e.target.value, remarks);
+                    scheduleAutoSave();
                   }}
                   onFocus={() => {
                     activeFocusedFieldRef.current = "printFabricWasteKg";
@@ -1093,19 +1177,19 @@ export function PrintingWastageClient() {
             </button>
           )}
 
-          <div className={isReadOnly ? "grid grid-cols-1 gap-2" : "grid grid-cols-2 gap-2"}>
-            {!isReadOnly && (
-              <button
-                type="button"
-                onClick={() => handleSave("DRAFT", false)}
-                disabled={saving || loading}
-                className="h-10 text-xs font-semibold bg-white hover:bg-slate-50 text-slate-700 rounded-xl border border-slate-200 shadow-2xs flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50"
-              >
-                <CheckCircle2 className="h-3.5 w-3.5 text-slate-500" />
-                Save Draft
-              </button>
-            )}
+          {autoSaveError && (
+            <button
+              type="button"
+              onClick={() => {
+                void autoSave.flush();
+              }}
+              className="w-full h-10 text-xs font-semibold bg-rose-50 text-rose-700 rounded-xl border border-rose-200 flex items-center justify-center gap-1.5"
+            >
+              Retry Auto-save
+            </button>
+          )}
 
+          <div className="grid grid-cols-1 gap-2">
             <button
               type="button"
               onClick={() => setPrintModalOpen(true)}
