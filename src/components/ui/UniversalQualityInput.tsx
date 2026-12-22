@@ -110,6 +110,7 @@ export interface UniversalQualityInputProps {
   onFocus?: () => void;
   onBlur?: (e: React.FocusEvent<HTMLInputElement>) => void;
   onGridKeyDown?: (e: React.KeyboardEvent, rowIndex: number, colIndex: number) => void;
+  moveDownOnEnter?: boolean;
   allowManualTyping?: boolean;
   showClearButton?: boolean;
   showChevron?: boolean;
@@ -133,6 +134,7 @@ export function UniversalQualityInput({
   onFocus,
   onBlur,
   onGridKeyDown,
+  moveDownOnEnter = false,
   allowManualTyping = true,
   showClearButton = true,
   showChevron = true,
@@ -356,6 +358,10 @@ export function UniversalQualityInput({
       }
     } else {
       // If dropdown is closed:
+      if (e.key === "Enter" && moveDownOnEnter && onGridKeyDown) {
+        onGridKeyDown(e, rowIndex, colIndex);
+        return;
+      }
       if (e.key === "Enter" || (e.altKey && e.key === "ArrowDown")) {
         e.preventDefault();
         e.stopPropagation();

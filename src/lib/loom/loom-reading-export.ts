@@ -75,7 +75,6 @@ export async function exportLoomReadingSheetExcel(options: ExportLoomReadingOpti
   reportRows.push([
     "Loom No.",
     "Operator Name",
-    "Size (mm)",
     "DNR",
     "Type / Quality",
     `I/R ${initialTimeSlot}`,
@@ -105,7 +104,6 @@ export async function exportLoomReadingSheetExcel(options: ExportLoomReadingOpti
     reportRows.push([
       e.loomNumber,
       e.operatorName || "—",
-      e.size || "—",
       e.denier || "—",
       e.qualityType || "—",
       e.initialReading !== null ? e.initialReading : "",
@@ -149,7 +147,6 @@ export async function exportLoomReadingSheetExcel(options: ExportLoomReadingOpti
     "",
     "",
     "",
-    "",
     totalR1Prod,
     "",
     totalR2Prod,
@@ -180,7 +177,6 @@ export async function exportLoomReadingSheetExcel(options: ExportLoomReadingOpti
 
   reportRows.push([
     "PROGRESSIVE CUMULATIVE METERS",
-    "",
     "",
     "",
     "",
@@ -238,7 +234,6 @@ export async function exportLoomReadingSheetExcel(options: ExportLoomReadingOpti
   ws["!cols"] = [
     { wch: 10 }, // Loom No.
     { wch: 16 }, // Operator Name
-    { wch: 10 }, // Size
     { wch: 10 }, // DNR
     { wch: 22 }, // Type
     { wch: 12 }, // I/R
