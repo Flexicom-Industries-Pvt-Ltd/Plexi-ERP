@@ -9,11 +9,6 @@ import { emitProductionSync } from "@/lib/realtime/production-bus";
 import { triggerOpportunisticPhotoPrune } from "@/lib/production/photo-retention";
 import { approvedSheetLockedResponse, isSheetApproved } from "@/lib/production/approval-lock";
 import { getNormalizedShiftCandidates } from "@/lib/loom/reading-sheet-google-docs-sync";
-import {
-  SyncableReadingEntry,
-  selectReadingEntriesForRollSync,
-  syncReadingEntriesToRollCutting,
-} from "@/lib/loom/sync-reading-to-roll-cutting";
 import { getTotalFactoryLooms } from "@/lib/loom/loom-config";
 import {
   LoomReadingEntryItem,
@@ -514,7 +509,6 @@ export async function POST(request: NextRequest) {
       let averageEfficiency = 0;
       let totalShiftKg = 0;
       let resolvedShiftNameForSync = shiftName;
-      let mergedEntriesForRollSync: SyncableReadingEntry[] = [];
 
       const lockKey = `loom_reading_sheet:${date}:${shiftName}`;
       const savedSheet = await withResourceLock(lockKey, async () => {
@@ -555,16 +549,34 @@ export async function POST(request: NextRequest) {
           existingEntryMap.set(`${ex.loomNumber}_${ex.rowSequence || 1}`, ex);
         });
 
-        // Merge incoming delta/full entries with existing persisted rows for accurate KPIs & roll sync
-        const mergedForTotals = new Map<string, SyncableReadingEntry & { efficiencyPct: number }>();
+        // Merge incoming delta/full entries with existing persisted rows for accurate sheet KPIs
+        const mergedForTotals = new Map<
+          string,
+          Pick<
+            LoomReadingEntryItem,
+            | "loomNumber"
+            | "rowSequence"
+            | "status"
+            | "totalProduction"
+            | "initialReading"
+            | "r1Reading"
+            | "r2Reading"
+            | "r3Reading"
+            | "r4Reading"
+            | "r5Reading"
+            | "r6Reading"
+            | "operatorName"
+            | "qualityType"
+            | "breakdownReason"
+            | "changeoverTargetQuality"
+          > & { breakdownMinutes: number; efficiencyPct: number }
+        >();
         for (const [k, ex] of existingEntryMap.entries()) {
           if (deletionKeySet.has(k)) continue;
           mergedForTotals.set(k, {
             loomNumber: ex.loomNumber,
             rowSequence: ex.rowSequence || 1,
             operatorName: ex.operatorName ?? null,
-            size: ex.size ?? null,
-            denier: ex.denier ?? null,
             qualityType: ex.qualityType ?? null,
             initialReading: ex.initialReading ?? null,
             r1Reading: ex.r1Reading ?? null,
@@ -579,8 +591,6 @@ export async function POST(request: NextRequest) {
             changeoverTargetQuality: ex.changeoverTargetQuality ?? null,
             efficiencyPct: ex.efficiencyPct || 0,
             status: ex.status || "RUNNING",
-            remarks: ex.remarks ?? null,
-            photoUrl: ex.photoUrl ?? null,
           });
         }
         for (const item of processedEntries) {
@@ -590,8 +600,6 @@ export async function POST(request: NextRequest) {
             loomNumber: item.loomNumber,
             rowSequence: item.rowSequence,
             operatorName: item.operatorName,
-            size: item.size,
-            denier: item.denier,
             qualityType: item.qualityType,
             initialReading: item.initialReading,
             r1Reading: item.r1Reading,
@@ -606,13 +614,10 @@ export async function POST(request: NextRequest) {
             changeoverTargetQuality: item.changeoverTargetQuality,
             efficiencyPct: item.efficiencyPct,
             status: item.status,
-            remarks: item.remarks,
-            photoUrl: item.photoUrl,
           });
         }
 
         const mergedList = Array.from(mergedForTotals.values());
-        mergedEntriesForRollSync = mergedList;
 
         let totalRunningEffSum = 0;
         let runningWithEffCount = 0;
@@ -932,57 +937,14 @@ export async function POST(request: NextRequest) {
         role: (authResult.session?.user as any)?.roleName || (authResult.session?.user as any)?.role || "Staff",
       };
 
-      // Sync completed old changeover entries immediately AND all produced entries on SUBMITTED/APPROVED
       const isSheetSubmitted = status === "SUBMITTED" || status === "APPROVED";
-      const entriesToRollSync = selectReadingEntriesForRollSync(
-        mergedEntriesForRollSync,
-        isSheetSubmitted
-      );
-      let rollSyncCount = 0;
-
-      if (entriesToRollSync.length > 0) {
-        try {
-          const syncRes = await syncReadingEntriesToRollCutting({
-            date,
-            shiftName: resolvedShiftNameForSync,
-            preparedBy: preparedBy || userEmail,
-            entriesToSync: entriesToRollSync,
-            triggerSource: isSheetSubmitted ? "SUBMIT" : "CHANGEOVER",
-          });
-          rollSyncCount = syncRes.syncedCount;
-
-          if (syncRes.createdCount > 0 || syncRes.updatedCount > 0) {
-            const syncAction = isSheetSubmitted ? "SUBMIT" : "CHANGEOVER_SYNC";
-            emitProductionSync({
-              module: "loom",
-              sheet: "roll-cutting",
-              action: syncAction,
-              date,
-              shift: syncRes.shiftName,
-              clientId: body.clientId,
-              user: syncUser,
-            });
-            emitProductionSync({
-              module: "loom",
-              sheet: "roll-stock",
-              action: syncAction,
-              date,
-              shift: syncRes.shiftName,
-              clientId: body.clientId,
-              user: syncUser,
-            });
-          }
-        } catch (syncErr) {
-          console.error("Failed syncing reading entries to Roll Cutting / Roll Stock:", syncErr);
-        }
-      }
 
       await logAudit({
         action: "UPDATE",
         module: "LOOM",
         entityId: savedSheet.id,
         newValues: {
-          details: `Saved 2 Hours Loom Reading Sheet for ${date} (${resolvedShiftNameForSync}): ${sheetTotalMeters.toLocaleString()} meters, ${runningCount} running looms, Avg Eff: ${averageEfficiency}%${rollSyncCount > 0 ? `, synced ${rollSyncCount} roll(s) to Roll Cutting & Stock` : ""}.`,
+          details: `Saved 2 Hours Loom Reading Sheet for ${date} (${resolvedShiftNameForSync}): ${sheetTotalMeters.toLocaleString()} meters, ${runningCount} running looms, Avg Eff: ${averageEfficiency}%.`,
         },
       });
 
@@ -1026,7 +988,6 @@ export async function POST(request: NextRequest) {
         runningCount,
         averageEfficiency,
         totalBreakdownMins,
-        rollSyncCount,
         message: "Loom 2 Hours Reading Sheet saved successfully",
       });
     }

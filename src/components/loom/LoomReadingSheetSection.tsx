@@ -888,12 +888,8 @@ export function LoomReadingSheetSection() {
       });
 
       if (targetStatus === "SUBMITTED") {
-        const rollSyncText =
-          json.rollSyncCount > 0
-            ? ` ${json.rollSyncCount} completed roll(s) synced to Roll Cutting & Roll Stock.`
-            : "";
         showNotification(
-          `Sheet submitted successfully: ${liveTotals.totalShiftMeters.toLocaleString()} m across ${liveTotals.runningLooms} running looms (Avg Eff: ${liveTotals.averageEfficiency}%).${rollSyncText}`
+          `Sheet submitted successfully: ${liveTotals.totalShiftMeters.toLocaleString()} m across ${liveTotals.runningLooms} running looms (Avg Eff: ${liveTotals.averageEfficiency}%).`
         );
       } else {
         showNotification(
