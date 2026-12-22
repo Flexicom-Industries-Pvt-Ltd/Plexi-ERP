@@ -18,6 +18,10 @@ import {
   PostProductionPrintData,
   resolvePostProductionShiftBadge,
 } from "@/lib/tape-plant/print-post-production-sheet";
+import {
+  computeTapePlantEfficiency,
+  resolveTapePlantCapacityKg,
+} from "@/lib/tape-plant/post-production-sync";
 import { DownloadPdfButton } from "@/components/shared/DownloadPdfButton";
 import { issueAndPrintDocument } from "@/lib/document-control/client-issue";
 import { IssueDocumentDescriptor } from "@/lib/document-control/document-registry";
@@ -28,6 +32,7 @@ interface PostProductionPrintPreviewModalProps {
   open: boolean;
   onClose: () => void;
   date: string;
+  shiftId?: string;
   shiftName: string;
   operatorName?: string;
   status: string;
@@ -38,6 +43,7 @@ export function PostProductionPrintPreviewModal({
   open,
   onClose,
   date,
+  shiftId,
   shiftName,
   operatorName,
   status,
@@ -61,11 +67,13 @@ export function PostProductionPrintPreviewModal({
   const totalGapKg = totalPlannedKg - totalDoneKg;
   const totalWasteKg = entries.reduce((s, e) => s + (Number(e.wasteKg) || 0), 0);
   const totalNetKg = totalDoneKg - totalWasteKg;
-  const overallEfficiency = totalPlannedKg > 0 ? Math.round((totalNetKg / totalPlannedKg) * 100) : 0;
+  const shiftCapacityKg = resolveTapePlantCapacityKg({ shiftId, shiftName });
+  const overallEfficiency = computeTapePlantEfficiency(totalDoneKg, shiftCapacityKg);
   const totalWastePercent = totalDoneKg > 0 ? ((totalWasteKg / totalDoneKg) * 100).toFixed(1) : "0.0";
 
   const printData: PostProductionPrintData = {
     date,
+    shiftId,
     shiftName,
     operatorName,
     status,
@@ -315,7 +323,7 @@ export function PostProductionPrintPreviewModal({
                       const waste = Number(entry.wasteKg) || 0;
                       const wastePct = done > 0 ? ((waste / done) * 100).toFixed(1) : (Number(entry.wastePercent) || 0).toFixed(1);
                       const net = done - waste;
-                      const eff = planned > 0 ? Math.round((net / planned) * 100) : (done > 0 ? 100 : 0);
+                      const eff = computeTapePlantEfficiency(done, shiftCapacityKg);
 
                       return (
                         <tr

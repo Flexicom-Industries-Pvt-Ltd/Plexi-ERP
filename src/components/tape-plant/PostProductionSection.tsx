@@ -27,6 +27,10 @@ import { RealtimeSyncBadge } from "@/components/production/RealtimeSyncBadge";
 import { AutoSaveStatusPill } from "@/components/production/AutoSaveStatusPill";
 import { useDebouncedAutoSave } from "@/hooks/useDebouncedAutoSave";
 import { useModulePermissions } from "@/components/providers/PermissionsProvider";
+import {
+  computeTapePlantEfficiency,
+  resolveTapePlantCapacityKg,
+} from "@/lib/tape-plant/post-production-sync";
 
 const PostProductionPrintPreviewModal = dynamic(
   () => import("./PostProductionPrintPreviewModal").then((m) => m.PostProductionPrintPreviewModal),
@@ -361,7 +365,8 @@ export function PostProductionSection({ date, shiftId, shiftName }: PostProducti
   const totalWasteKg = entries.reduce((acc, e) => acc + (Number(e.wasteKg) || 0), 0);
   const totalGapKg = totalPlannedKg - totalDoneKg;
   const totalNetKg = totalDoneKg - totalWasteKg;
-  const overallEfficiency = totalPlannedKg > 0 ? ((totalDoneKg / totalPlannedKg) * 100).toFixed(1) : "0";
+  const shiftCapacityKg = resolveTapePlantCapacityKg({ shiftId, shiftName });
+  const overallEfficiency = computeTapePlantEfficiency(totalDoneKg, shiftCapacityKg);
 
   const handleSave = async (submitStatus: "SAVED" | "SUBMITTED") => {
     if (isReadOnly) return;
@@ -698,13 +703,21 @@ export function PostProductionSection({ date, shiftId, shiftName }: PostProducti
               </div>
             </div>
 
-            <div className="p-2.5 sm:p-3 bg-indigo-50/50 rounded-xl border border-indigo-200 shadow-sm col-span-2 sm:col-span-1">
+            <div
+              className="p-2.5 sm:p-3 bg-indigo-50/50 rounded-xl border border-indigo-200 shadow-sm col-span-2 sm:col-span-1"
+              title={`Calculated vs machine capacity: ${shiftCapacityKg.toLocaleString()} KG (850 KG/hr)`}
+            >
               <div className="flex items-center justify-between text-indigo-700 mb-1">
                 <span className="text-[10px] sm:text-[11px] font-bold uppercase">Efficiency</span>
                 <Layers className="h-3.5 w-3.5 text-indigo-500" />
               </div>
-              <div className="text-sm sm:text-base font-extrabold text-indigo-950 font-mono">
-                {overallEfficiency}%
+              <div className="flex items-baseline gap-1.5">
+                <span className="text-sm sm:text-base font-extrabold text-indigo-950 font-mono">
+                  {overallEfficiency}%
+                </span>
+                <span className="text-[10px] font-mono text-indigo-600/80">
+                  / {(shiftCapacityKg / 1000).toFixed(1)}t
+                </span>
               </div>
             </div>
           </div>
@@ -1143,6 +1156,7 @@ export function PostProductionSection({ date, shiftId, shiftName }: PostProducti
         open={showPrintModal}
         onClose={() => setShowPrintModal(false)}
         date={date}
+        shiftId={shiftId}
         shiftName={shiftName}
         operatorName={operatorName}
         status={status}
