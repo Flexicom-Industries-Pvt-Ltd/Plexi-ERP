@@ -1,8 +1,12 @@
 import { PostProductionPrintData, resolvePostProductionShiftBadge } from "./print-post-production-sheet";
+import {
+  computeTapePlantEfficiency,
+  resolveTapePlantCapacityKg,
+} from "./post-production-sync";
 
 export async function exportTapePlantPostProductionExcel(data: PostProductionPrintData): Promise<void> {
   const XLSX = await import("xlsx");
-  const { date, shiftName, operatorName, status, entries } = data;
+  const { date, shiftId, shiftName, operatorName, status, entries } = data;
   const wb = XLSX.utils.book_new();
 
   const titleRow = [
@@ -37,7 +41,8 @@ export async function exportTapePlantPostProductionExcel(data: PostProductionPri
   const totalWaste = entries.reduce((s, e) => s + (Number(e.wasteKg) || 0), 0);
   const totalNet = totalDone - totalWaste;
   const totalWastePct = totalDone > 0 ? Number(((totalWaste / totalDone) * 100).toFixed(1)) : 0;
-  const totalEfficiency = totalPlanned > 0 ? Math.round((totalNet / totalPlanned) * 100) : 0;
+  const shiftCapacityKg = resolveTapePlantCapacityKg({ shiftId, shiftName });
+  const totalEfficiency = computeTapePlantEfficiency(totalDone, shiftCapacityKg);
 
   const dataRows = entries.map((entry, index) => {
     const planned = Number(entry.plannedProductionKg) || 0;
@@ -46,7 +51,7 @@ export async function exportTapePlantPostProductionExcel(data: PostProductionPri
     const waste = Number(entry.wasteKg) || 0;
     const wastePct = done > 0 ? Number(((waste / done) * 100).toFixed(1)) : 0;
     const net = done - waste;
-    const eff = planned > 0 ? Math.round((net / planned) * 100) : (done > 0 ? 100 : 0);
+    const eff = computeTapePlantEfficiency(done, shiftCapacityKg);
 
     return [
       index + 1,
