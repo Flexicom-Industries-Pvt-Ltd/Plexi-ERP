@@ -166,6 +166,7 @@ export function LoomReadingSheetSection() {
   const hasUnsavedLocalEditsRef = useRef<boolean>(false);
   const deletedEntriesRef = useRef<Set<string>>(new Set());
   const flushImmediatelyRef = useRef<boolean>(false);
+  const desktopTbodyRef = useRef<HTMLTableSectionElement>(null);
 
   const [data, setData] = useState<ReadingSheetData | null>(null);
   const totalFactoryLooms = useFactoryLoomsCount(data?.kpis?.totalLooms);
@@ -199,7 +200,6 @@ export function LoomReadingSheetSection() {
   const [bulkEndLoom, setBulkEndLoom] = useState<string>("34");
   const [bulkOperator, setBulkOperator] = useState<string>("");
   const [bulkQuality, setBulkQuality] = useState<string>("");
-  const [bulkSize, setBulkSize] = useState<string>("");
   const [bulkDenier, setBulkDenier] = useState<string>("");
 
   const [resetModalOpen, setResetModalOpen] = useState<boolean>(false);
@@ -809,7 +809,6 @@ export function LoomReadingSheetSection() {
           String(e.loomNumber).includes(term) ||
           (e.operatorName && e.operatorName.toLowerCase().includes(term)) ||
           (e.qualityType && e.qualityType.toLowerCase().includes(term)) ||
-          (e.size && e.size.toLowerCase().includes(term)) ||
           (e.denier && e.denier.toLowerCase().includes(term)) ||
           (e.breakdownReason && e.breakdownReason.toLowerCase().includes(term)) ||
           (e.remarks && e.remarks.toLowerCase().includes(term));
@@ -818,6 +817,58 @@ export function LoomReadingSheetSection() {
       return true;
     });
   }, [entries, filterActiveOnly, statusFilter, searchTerm]);
+
+  // PC desktop table only: Enter moves focus straight down to the next row in the same column
+  // (Shift+Enter moves straight up), while Tab continues moving horizontally.
+  const handleDesktopTableKeyDown = useCallback(
+    (ev: React.KeyboardEvent) => {
+      if (
+        ev.key !== "Enter" ||
+        ev.altKey ||
+        ev.ctrlKey ||
+        ev.metaKey ||
+        ev.nativeEvent.isComposing
+      ) {
+        return;
+      }
+
+      const target = ev.target as HTMLElement | null;
+      if (!target || target.tagName === "BUTTON" || target.tagName === "TEXTAREA") return;
+
+      const cellEl = target.closest?.("[data-grid-cell]") as HTMLElement | null;
+      const cellId = cellEl?.getAttribute("data-grid-cell");
+      const match = cellId?.match(/^loom-(\d+):(.+)$/);
+      if (!match) return;
+
+      ev.preventDefault();
+      const currentRowIdx = parseInt(match[1], 10);
+      const colKey = match[2];
+      const step = ev.shiftKey ? -1 : 1;
+
+      for (let r = currentRowIdx + step; r >= 0 && r < filteredEntries.length; r += step) {
+        const nextEl = desktopTbodyRef.current?.querySelector<HTMLElement>(
+          `[data-grid-cell="loom-${r}:${colKey}"]`
+        );
+        if (
+          nextEl &&
+          !(nextEl as HTMLInputElement | HTMLSelectElement).disabled &&
+          !(nextEl as HTMLInputElement).readOnly
+        ) {
+          nextEl.scrollIntoView({ block: "nearest", inline: "nearest" });
+          nextEl.focus();
+          if (nextEl instanceof HTMLInputElement) {
+            try {
+              nextEl.select();
+            } catch {
+              // ignore non-selectable input types
+            }
+          }
+          return;
+        }
+      }
+    },
+    [filteredEntries.length]
+  );
 
   const isFiltered = filterActiveOnly || statusFilter !== "ALL" || Boolean(searchTerm.trim());
   const filterLabel = filterActiveOnly
@@ -923,7 +974,6 @@ export function LoomReadingSheetSection() {
               ...e,
               operatorName: bulkOperator !== "" ? bulkOperator : e.operatorName,
               qualityType: bulkQuality !== "" ? bulkQuality : e.qualityType,
-              size: bulkSize !== "" ? bulkSize : e.size,
               denier: bulkDenier !== "" ? bulkDenier : e.denier,
             };
             const eff = computeLoomEfficiency(
@@ -1530,9 +1580,6 @@ export function LoomReadingSheetSection() {
                   Operator Name
                 </th>
                 <th className="py-3 px-2 text-center w-28 min-w-[100px] border-r border-slate-200" rowSpan={2}>
-                  Size (mm)
-                </th>
-                <th className="py-3 px-2 text-center w-28 min-w-[100px] border-r border-slate-200" rowSpan={2}>
                   Denier (DNR)
                 </th>
                 <th className="py-3 px-3.5 w-64 min-w-[240px] border-r border-slate-200" rowSpan={2}>
@@ -1840,10 +1887,14 @@ export function LoomReadingSheetSection() {
                 <th className="py-1 px-2 text-right w-24 min-w-[90px] bg-emerald-50 text-emerald-800 border-r border-slate-200 font-black">Prod</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody
+              ref={desktopTbodyRef}
+              onKeyDown={handleDesktopTableKeyDown}
+              className="divide-y divide-slate-100"
+            >
               {loading ? (
                 <tr>
-                  <td colSpan={24} className="py-16 text-center text-slate-400">
+                  <td colSpan={23} className="py-16 text-center text-slate-400">
                     <div className="inline-flex items-center gap-2.5 font-semibold text-sm">
                       <div className="h-5 w-5 border-2 border-slate-300 border-t-slate-800 rounded-full animate-spin" />
                       <span>Loading Circular Loom 2-Hours Reading Sheet...</span>
@@ -1852,12 +1903,12 @@ export function LoomReadingSheetSection() {
                 </tr>
               ) : filteredEntries.length === 0 ? (
                 <tr>
-                  <td colSpan={24} className="py-12 text-center text-slate-400 font-medium italic text-sm">
+                  <td colSpan={23} className="py-12 text-center text-slate-400 font-medium italic text-sm">
                     No loom machines match the active filters.
                   </td>
                 </tr>
               ) : (
-                filteredEntries.map((e) => {
+                filteredEntries.map((e, rowIdx) => {
                   const isRunning = e.status === "RUNNING" || (e.totalProduction && e.totalProduction > 0);
                   const isLpp = (e.qualityType || "").toUpperCase().includes("LPP");
                   const stdSpeed = isLpp ? "2.50 m/m" : "2.01 m/m";
@@ -1974,6 +2025,7 @@ export function LoomReadingSheetSection() {
                       {/* Operator Name Dropdown (from Data Centre) */}
                       <td className="py-1.5 px-2.5 border-r border-slate-100">
                         <select
+                          data-grid-cell={`loom-${rowIdx}:operatorName`}
                           value={e.operatorName || ""}
                           onChange={(ev) => handleEntryChange(e.loomNumber, rowSeq, "operatorName", ev.target.value)}
                           onFocus={() => setFocusedCell(e.loomNumber, rowSeq, "operatorName")}
@@ -1993,24 +2045,11 @@ export function LoomReadingSheetSection() {
                         </select>
                       </td>
 
-                      {/* Size (Auto-derived from Quality) */}
-                      <td className="py-1.5 px-2 border-r border-slate-100">
-                        <input
-                          type="text"
-                          value={e.size || ""}
-                          onChange={(ev) => handleEntryChange(e.loomNumber, rowSeq, "size", ev.target.value)}
-                          onFocus={() => setFocusedCell(e.loomNumber, rowSeq, "size")}
-                          onBlur={clearFocusedCell}
-                          placeholder="Size"
-                          title="Auto-derived from assigned Quality"
-                          className="w-full px-2 py-1.5 text-xs text-center font-mono font-bold text-slate-800 bg-slate-100/60 group-hover:bg-white focus:bg-white border border-transparent hover:border-slate-300 focus:border-slate-800 rounded-lg outline-none placeholder:text-slate-300 transition-all"
-                        />
-                      </td>
-
                       {/* Denier (Auto-derived from Quality) */}
                       <td className="py-1.5 px-2 border-r border-slate-100">
                         <input
                           type="text"
+                          data-grid-cell={`loom-${rowIdx}:denier`}
                           value={e.denier || ""}
                           onChange={(ev) => handleEntryChange(e.loomNumber, rowSeq, "denier", ev.target.value)}
                           onFocus={() => setFocusedCell(e.loomNumber, rowSeq, "denier")}
@@ -2026,6 +2065,11 @@ export function LoomReadingSheetSection() {
                         <UniversalQualityInput
                           value={e.qualityType || ""}
                           disabled={slotLocks.isOldClosedRow}
+                          gridCellId={`loom-${rowIdx}:qualityType`}
+                          rowIndex={rowIdx}
+                          colIndex={2}
+                          moveDownOnEnter={true}
+                          onGridKeyDown={(ev) => handleDesktopTableKeyDown(ev)}
                           onChange={(newCode) => {
                             handleEntryChange(e.loomNumber, rowSeq, "qualityType", newCode);
                           }}
@@ -2049,6 +2093,7 @@ export function LoomReadingSheetSection() {
                       <td className="py-1.5 px-2.5 bg-slate-50/50 border-r border-slate-100">
                         <input
                           type="number"
+                          data-grid-cell={`loom-${rowIdx}:initialReading`}
                           disabled={isInitialLocked}
                           readOnly={isInitialLocked}
                           value={e.initialReading !== null && e.initialReading !== undefined ? e.initialReading : ""}
@@ -2076,6 +2121,7 @@ export function LoomReadingSheetSection() {
                       <td className="py-1.5 px-2">
                         <input
                           type="number"
+                          data-grid-cell={`loom-${rowIdx}:r1Reading`}
                           disabled={isR1Locked}
                           readOnly={isR1Locked}
                           value={e.r1Reading !== null && e.r1Reading !== undefined ? e.r1Reading : ""}
@@ -2106,6 +2152,7 @@ export function LoomReadingSheetSection() {
                       <td className="py-1.5 px-2">
                         <input
                           type="number"
+                          data-grid-cell={`loom-${rowIdx}:r2Reading`}
                           disabled={isR2Locked}
                           readOnly={isR2Locked}
                           value={e.r2Reading !== null && e.r2Reading !== undefined ? e.r2Reading : ""}
@@ -2136,6 +2183,7 @@ export function LoomReadingSheetSection() {
                       <td className="py-1.5 px-2">
                         <input
                           type="number"
+                          data-grid-cell={`loom-${rowIdx}:r3Reading`}
                           disabled={isR3Locked}
                           readOnly={isR3Locked}
                           value={e.r3Reading !== null && e.r3Reading !== undefined ? e.r3Reading : ""}
@@ -2166,6 +2214,7 @@ export function LoomReadingSheetSection() {
                       <td className="py-1.5 px-2">
                         <input
                           type="number"
+                          data-grid-cell={`loom-${rowIdx}:r4Reading`}
                           disabled={isR4Locked}
                           readOnly={isR4Locked}
                           value={e.r4Reading !== null && e.r4Reading !== undefined ? e.r4Reading : ""}
@@ -2196,6 +2245,7 @@ export function LoomReadingSheetSection() {
                       <td className="py-1.5 px-2">
                         <input
                           type="number"
+                          data-grid-cell={`loom-${rowIdx}:r5Reading`}
                           disabled={isR5Locked}
                           readOnly={isR5Locked}
                           value={e.r5Reading !== null && e.r5Reading !== undefined ? e.r5Reading : ""}
@@ -2226,6 +2276,7 @@ export function LoomReadingSheetSection() {
                       <td className="py-1.5 px-2.5 bg-slate-50/50 border-r border-slate-100">
                         <input
                           type="number"
+                          data-grid-cell={`loom-${rowIdx}:r6Reading`}
                           disabled={isR6Locked}
                           readOnly={isR6Locked}
                           value={e.r6Reading !== null && e.r6Reading !== undefined ? e.r6Reading : ""}
@@ -2258,6 +2309,7 @@ export function LoomReadingSheetSection() {
                       <td className="py-1.5 px-2.5 border-r border-slate-100 bg-amber-50/20">
                         <div className="flex items-center gap-1.5">
                           <select
+                            data-grid-cell={`loom-${rowIdx}:breakdownReason`}
                             value={e.breakdownReason || ""}
                             onChange={(ev) => handleEntryChange(e.loomNumber, rowSeq, "breakdownReason", ev.target.value || null)}
                             onFocus={() => setFocusedCell(e.loomNumber, rowSeq, "breakdownReason")}
@@ -2274,6 +2326,7 @@ export function LoomReadingSheetSection() {
                           <div className="flex items-center gap-1 shrink-0 bg-white px-1.5 py-0.5 border border-amber-300 rounded-lg">
                             <input
                               type="number"
+                              data-grid-cell={`loom-${rowIdx}:breakdownMinutes`}
                               min="0"
                               max="720"
                               value={e.breakdownMinutes !== null && e.breakdownMinutes !== undefined ? e.breakdownMinutes : ""}
@@ -2301,6 +2354,11 @@ export function LoomReadingSheetSection() {
                         {e.breakdownReason === "Change Over" || e.changeoverTargetQuality ? (
                           <UniversalQualityInput
                             value={e.changeoverTargetQuality || ""}
+                            gridCellId={`loom-${rowIdx}:changeoverTargetQuality`}
+                            rowIndex={rowIdx}
+                            colIndex={12}
+                            moveDownOnEnter={true}
+                            onGridKeyDown={(ev) => handleDesktopTableKeyDown(ev)}
                             onChange={(newCode) => {
                               handleEntryChange(e.loomNumber, rowSeq, "changeoverTargetQuality", newCode || null);
                             }}
@@ -2343,6 +2401,7 @@ export function LoomReadingSheetSection() {
                       {/* Remarks / Status / Actions */}
                       <td className="py-1.5 px-3 flex items-center gap-2">
                         <select
+                          data-grid-cell={`loom-${rowIdx}:status`}
                           value={e.status}
                           onChange={(ev) => handleEntryChange(e.loomNumber, rowSeq, "status", ev.target.value)}
                           onFocus={() => setFocusedCell(e.loomNumber, rowSeq, "status")}
@@ -2367,6 +2426,7 @@ export function LoomReadingSheetSection() {
                         </select>
                         <input
                           type="text"
+                          data-grid-cell={`loom-${rowIdx}:remarks`}
                           value={e.remarks || ""}
                           onChange={(ev) => handleEntryChange(e.loomNumber, rowSeq, "remarks", ev.target.value)}
                           onFocus={() => setFocusedCell(e.loomNumber, rowSeq, "remarks")}
@@ -2396,7 +2456,7 @@ export function LoomReadingSheetSection() {
                 <td className="sticky left-0 bg-slate-200/90 z-20 py-3 px-3 text-center font-black font-mono text-sm text-slate-900 border-r-2 border-slate-300 shadow-[2px_0_5px_-2px_rgba(0,0,0,0.08)]">
                   TOTAL
                 </td>
-                <td colSpan={6} className="py-3 px-4 text-right uppercase text-[11px] font-bold text-slate-700 border-r border-slate-200">
+                <td colSpan={5} className="py-3 px-4 text-right uppercase text-[11px] font-bold text-slate-700 border-r border-slate-200">
                   Total Interval Production (Meters):
                 </td>
                 <td className="border-r border-slate-200"></td>
@@ -2967,7 +3027,7 @@ export function LoomReadingSheetSection() {
                           </span>
                         </div>
                         <div className="text-[11px] text-slate-500 font-mono truncate">
-                          {e.qualityType || "No Quality"} • {e.size ? `${e.size}mm` : "-"} / {e.denier ? `${e.denier}D` : "-"}
+                          {e.qualityType || "No Quality"}{e.denier ? ` • ${e.denier}D` : ""}
                         </div>
                       </div>
                     </div>
@@ -3360,7 +3420,6 @@ export function LoomReadingSheetSection() {
                   setBulkQuality(val);
                   const found = opt || (data?.availableQualities || []).find((q) => q.code === val);
                   if (found) {
-                    setBulkSize(found.size ? String(found.size).replace("mm", "") : (found.reedSpaceCm ? String(found.reedSpaceCm * 10) : ""));
                     setBulkDenier(found.denier ? String(found.denier) : "");
                   }
                 }}
@@ -3370,27 +3429,15 @@ export function LoomReadingSheetSection() {
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-[11px] font-semibold text-slate-600 mb-1">Size (mm):</label>
-                <input
-                  type="text"
-                  value={bulkSize}
-                  onChange={(e) => setBulkSize(e.target.value)}
-                  placeholder="Auto / mm"
-                  className="w-full px-2.5 py-1.5 text-xs font-mono font-bold bg-slate-50 border border-slate-200 rounded-lg outline-none focus:border-slate-800"
-                />
-              </div>
-              <div>
-                <label className="block text-[11px] font-semibold text-slate-600 mb-1">Denier (DNR):</label>
-                <input
-                  type="text"
-                  value={bulkDenier}
-                  onChange={(e) => setBulkDenier(e.target.value)}
-                  placeholder="Auto / DNR"
-                  className="w-full px-2.5 py-1.5 text-xs font-mono font-bold bg-slate-50 border border-slate-200 rounded-lg outline-none focus:border-slate-800"
-                />
-              </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 mb-1">Denier (DNR):</label>
+              <input
+                type="text"
+                value={bulkDenier}
+                onChange={(e) => setBulkDenier(e.target.value)}
+                placeholder="Auto / DNR"
+                className="w-full px-2.5 py-1.5 text-xs font-mono font-bold bg-slate-50 border border-slate-200 rounded-lg outline-none focus:border-slate-800"
+              />
             </div>
 
             <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">

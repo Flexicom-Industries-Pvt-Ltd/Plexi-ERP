@@ -111,9 +111,6 @@ export function generateLoomReadingHtml(data: PrintLoomReadingOptions): string {
               ${e.operatorName || "—"}
             </td>
             <td style="text-align: center; font-family: monospace; font-size: 7pt;">
-              ${e.size || "—"}
-            </td>
-            <td style="text-align: center; font-family: monospace; font-size: 7pt;">
               ${e.denier || "—"}
             </td>
             <td style="font-size: 7pt; font-weight: 700; color: #0f172a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 95px;">
@@ -441,7 +438,6 @@ export function generateLoomReadingHtml(data: PrintLoomReadingOptions): string {
         <tr>
           <th style="width: 28px;" rowspan="2">L/No.</th>
           <th style="width: 60px;" rowspan="2">Operator</th>
-          <th style="width: 26px;" rowspan="2">Size</th>
           <th style="width: 26px;" rowspan="2">DNR</th>
           <th style="width: 78px;" rowspan="2">Type / Quality</th>
           <th style="width: 38px;" rowspan="2">I/R ${initialTimeSlot}</th>
@@ -476,7 +472,7 @@ export function generateLoomReadingHtml(data: PrintLoomReadingOptions): string {
       <tfoot>
         <!-- Row 1: Interval Totals -->
         <tr style="background-color: #f1f5f9; font-weight: 800;">
-          <td colspan="6" style="text-align: right; text-transform: uppercase; font-size: 6.5pt; color: #0f172a;">
+          <td colspan="5" style="text-align: right; text-transform: uppercase; font-size: 6.5pt; color: #0f172a;">
             Total Interval Production (Meters):
           </td>
           <td style="background: #f1f5f9;"></td>
@@ -515,7 +511,7 @@ export function generateLoomReadingHtml(data: PrintLoomReadingOptions): string {
 
         <!-- Row 2: Progressive Cumulative Numbers -->
         <tr style="background-color: #f8fafc; font-weight: 700;">
-          <td colspan="6" style="text-align: right; text-transform: uppercase; font-size: 6pt; color: #475569;">
+          <td colspan="5" style="text-align: right; text-transform: uppercase; font-size: 6pt; color: #475569;">
             Progressive Cumulative Shift Meters:
           </td>
           <td style="background: #f8fafc;"></td>
