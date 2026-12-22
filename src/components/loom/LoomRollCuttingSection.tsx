@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { toast } from "sonner";
+import { useFactoryLoomsCount } from "@/hooks/useFactoryLoomsCount";
 import {
   Search,
   Plus,
@@ -141,6 +142,8 @@ export function LoomRollCuttingSection() {
   const [availableContractors, setAvailableContractors] = useState<AvailableContractor[]>([]);
   const [availableSupervisors, setAvailableSupervisors] = useState<AvailableSupervisor[]>([]);
   const [loomAllocations, setLoomAllocations] = useState<Record<number, { qualityCode: string; size: string; denier: string }>>({});
+  const [totalLoomsFromApi, setTotalLoomsFromApi] = useState<number | undefined>(undefined);
+  const totalFactoryLooms = useFactoryLoomsCount(totalLoomsFromApi);
   const [suggestedRollNumber, setSuggestedRollNumber] = useState("ROL-202611-00001");
   const suggestedRollNumberRef = useRef("ROL-202611-00001");
   const [printModalOpen, setPrintModalOpen] = useState(false);
@@ -315,6 +318,9 @@ export function LoomRollCuttingSection() {
       setAvailableContractors(json.availableContractors || []);
       setAvailableSupervisors(json.availableSupervisors || []);
       setLoomAllocations(json.loomAllocations || {});
+      if (typeof json.kpis?.totalLooms === "number") {
+        setTotalLoomsFromApi(json.kpis.totalLooms);
+      }
       if (json.suggestedNextRollNumber) {
         suggestedRollNumberRef.current = json.suggestedNextRollNumber;
         setSuggestedRollNumber(json.suggestedNextRollNumber);
@@ -565,7 +571,7 @@ export function LoomRollCuttingSection() {
           if (alloc.size) {
             current.size = alloc.size;
           }
-        } else if (loomNum >= 1 && loomNum <= 91) {
+        } else if (loomNum >= 1 && loomNum <= totalFactoryLooms) {
           // Asynchronously query live Loom Summary if allocation wasn't preloaded
           fetch(`/api/production/loom/summary?loomNumber=${loomNum}`)
             .then((res) => (res.ok ? res.json() : null))
@@ -706,7 +712,7 @@ export function LoomRollCuttingSection() {
     const resolved = resolveNextSuggestedRollNumber(entries, nextRoll, selectedDate);
     nextRoll = resolved.assignedRollNumber;
 
-    const defaultLoom = lastPopulated ? (Number(lastPopulated.loomNumber) % 91) + 1 : 1;
+    const defaultLoom = lastPopulated ? (Number(lastPopulated.loomNumber) % totalFactoryLooms) + 1 : 1;
     const alloc = loomAllocations[defaultLoom];
 
     const newEntry: LoomRollCuttingEntryItem = {
@@ -1293,7 +1299,7 @@ export function LoomRollCuttingSection() {
                       <input
                         type="number"
                         min={1}
-                        max={91}
+                        max={totalFactoryLooms}
                         list="roll-cutting-loom-options"
                         value={entry.loomNumber || ""}
                         onChange={(e) => {
@@ -1303,14 +1309,14 @@ export function LoomRollCuttingSection() {
                         onFocus={() => setFocusedCell(entry.id || entry.rollNumber || String(idx), "loomNumber")}
                         onBlur={(e) => {
                           const val = Number(e.target.value);
-                          if (!isNaN(val) && val >= 1 && val <= 91) {
+                          if (!isNaN(val) && val >= 1 && val <= totalFactoryLooms) {
                             handleUpdateEntry(idx, "loomNumber", val);
                           }
                           clearFocusedCell();
                         }}
                         className="w-full text-xs font-mono font-bold text-center px-3 py-2 rounded-lg border bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300 border-sky-300 dark:border-sky-800 focus:ring-2 focus:ring-sky-500/20 outline-hidden shadow-2xs"
-                        placeholder="1-91"
-                        title="Type Loom # (1-91) - Quality and specs auto-populate instantly"
+                        placeholder={`1-${totalFactoryLooms}`}
+                        title={`Type Loom # (1-${totalFactoryLooms}) - Quality and specs auto-populate instantly`}
                       />
                     </td>
 
@@ -1545,7 +1551,7 @@ export function LoomRollCuttingSection() {
           </table>
           </fieldset>
           <datalist id="roll-cutting-loom-options">
-            {Array.from({ length: 91 }, (_, i) => i + 1).map((num) => (
+            {Array.from({ length: totalFactoryLooms }, (_, i) => i + 1).map((num) => (
               <option key={num} value={num}>
                 Loom #{num} {loomAllocations[num]?.qualityCode ? `• ${loomAllocations[num].qualityCode}` : ""}
               </option>
@@ -1904,17 +1910,17 @@ export function LoomRollCuttingSection() {
                         </div>
 
                         <div className="col-span-1">
-                          <label className="block text-[10px] font-bold text-slate-500 mb-1 truncate" title="Loom # (1-91)">Loom #:</label>
+                          <label className="block text-[10px] font-bold text-slate-500 mb-1 truncate" title={`Loom # (1-${totalFactoryLooms})`}>Loom #:</label>
                           <input
                             type="number"
                             min="1"
-                            max="91"
+                            max={totalFactoryLooms}
                             value={entry.loomNumber || ""}
                             onChange={(e) => handleUpdateEntry(idx, "loomNumber", Number(e.target.value))}
                             onFocus={() => setFocusedCell(entry.id || entry.rollNumber || String(idx), "loomNumber")}
                             onBlur={clearFocusedCell}
                             className="w-full !min-h-0 h-9 text-xs font-mono font-bold text-center px-1 rounded-xl border bg-sky-50 text-sky-800 border-sky-300 outline-none"
-                            placeholder="1-91"
+                            placeholder={`1-${totalFactoryLooms}`}
                           />
                         </div>
 

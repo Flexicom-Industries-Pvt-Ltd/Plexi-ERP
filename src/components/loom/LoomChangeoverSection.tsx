@@ -21,6 +21,7 @@ import { exportLoomChangeoverExcel } from "@/lib/loom/loom-changeover-export";
 import { generateLoomChangeoverHtml } from "@/lib/loom/print-loom-changeover";
 import { issueAndPrintDocument } from "@/lib/document-control/client-issue";
 import { LOOM_BREAKDOWN_REASONS } from "@/lib/loom/loom-reading-types";
+import { DEFAULT_TOTAL_FACTORY_LOOMS } from "@/lib/loom/loom-constants";
 import { useProductionRealtime } from "@/hooks/useProductionRealtime";
 import { RealtimeSyncBadge } from "@/components/production/RealtimeSyncBadge";
 
@@ -53,7 +54,7 @@ export function LoomChangeoverSection() {
     avgDowntimeMinutes: 0,
     uniqueLoomsCount: 0,
     uniqueBreakdownLoomsCount: 0,
-    factoryTotalLooms: 91,
+    factoryTotalLooms: DEFAULT_TOTAL_FACTORY_LOOMS,
   });
 
   const fetchData = useCallback(async () => {

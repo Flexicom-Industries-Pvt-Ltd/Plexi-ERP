@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { requireLoomApiPermission } from "@/lib/loom/permissions";
+import { getTotalFactoryLooms } from "@/lib/loom/loom-config";
 import { emitProductionSync } from "@/lib/realtime/production-bus";
 import {
   BOBBIN_WEIGHT_KG,
@@ -34,7 +35,7 @@ export async function GET(request: NextRequest) {
   const loomNumberFilter = searchParams.get("loomNumber");
 
   try {
-    const TOTAL_LOOMS = 91;
+    const TOTAL_LOOMS = await getTotalFactoryLooms();
 
     // 1. Fetch live Tape Plant Recipes, Shifts, and Manual Loom Machine Mappings
     const [tapeRecipes, shifts, mappings, bobbinIssuesRaw] = await Promise.all([
@@ -470,7 +471,7 @@ export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
     const { action, loomNumber, qualityCode, loomNumbers, date, shifts } = body;
-    const TOTAL_LOOMS = 91;
+    const TOTAL_LOOMS = await getTotalFactoryLooms();
 
     const cleanDate = typeof date === "string" && date.trim() ? date.trim() : null;
     const cleanShifts = Array.isArray(shifts)

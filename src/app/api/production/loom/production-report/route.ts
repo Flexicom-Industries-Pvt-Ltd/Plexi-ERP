@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { requireApiAuth } from "@/lib/api-auth";
 import { Module } from "@/generated/prisma";
+import { getTotalFactoryLooms } from "@/lib/loom/loom-config";
 
 export const dynamic = "force-dynamic";
 
@@ -455,6 +456,8 @@ export async function GET(request: NextRequest) {
 
     const grandTotalBreakdownMinutes = allReadingEntries.reduce((s, e) => s + e.breakdownMinutes, 0);
 
+    const totalFactoryLooms = await getTotalFactoryLooms();
+
     return NextResponse.json({
       period: {
         startDate,
@@ -476,6 +479,7 @@ export async function GET(request: NextRequest) {
         avgEfficiency: grandAvgEfficiency,
         totalBreakdownMinutes: grandTotalBreakdownMinutes,
         activeLoomsCount: activeLoomSet.size,
+        totalFactoryLooms,
         activeSupervisorsCount: supervisorWise.length,
         activeOperatorsCount: operatorWise.length,
       },

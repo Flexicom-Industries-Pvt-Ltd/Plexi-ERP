@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { requireLoomApiPermission } from "@/lib/loom/permissions";
+import { getTotalFactoryLooms } from "@/lib/loom/loom-config";
 import { logAudit } from "@/lib/audit-logger";
 import { emitProductionSync } from "@/lib/realtime/production-bus";
 import { triggerOpportunisticPhotoPrune } from "@/lib/production/photo-retention";
@@ -199,7 +200,7 @@ export async function GET(request: NextRequest) {
     });
 
     // Build loom allocation quick-reference map
-    const TOTAL_LOOMS = 91;
+    const TOTAL_LOOMS = await getTotalFactoryLooms();
     const loomAllocations: Record<number, { qualityCode: string; size: string; denier: string }> = {};
 
     // 1. Authoritative loom mappings (from Loom Summary / Loom Machine Mapping)
@@ -367,6 +368,7 @@ export async function GET(request: NextRequest) {
       },
       entries: filteredEntries,
       kpis: {
+        totalLooms: TOTAL_LOOMS,
         totalRollsCount,
         totalMeters,
         totalGrossWtKg,

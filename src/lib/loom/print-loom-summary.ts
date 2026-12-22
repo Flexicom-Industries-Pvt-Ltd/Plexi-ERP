@@ -5,7 +5,7 @@
  * 
  * Supports view-aware and filter-aware printing:
  * - Recipe-Wise View: Prints Recipe Formulation & Tape Dispense Schedule
- * - Loom-Wise View: Prints Circular Loom Machines 1-91 Matrix & Status (including Active-Only filter)
+ * - Loom-Wise View: Prints Circular Loom Machines Matrix & Status (including Active-Only filter)
  */
 
 import { LoomSummaryDataset } from "./loom-summary-export";
@@ -442,7 +442,7 @@ export function generateLoomSummaryHtml(data: PrintLoomSummaryOptions): string {
   }
 
   // -------------------------------------------------------------
-  // VIEW 2: LOOM-WISE PRINT GENERATION (LOOMS 1 TO 91 OR ACTIVE ONLY)
+  // VIEW 2: LOOM-WISE PRINT GENERATION (ALL LOOMS OR ACTIVE ONLY)
   // -------------------------------------------------------------
   const docRef = `LM-MACH-${docDate}`;
   let looms: LoomMachineSummaryItem[] = data.loomSummaries && data.loomSummaries.length > 0
@@ -772,7 +772,7 @@ export function generateLoomSummaryHtml(data: PrintLoomSummaryOptions): string {
       </tr>
     </table>
 
-    <!-- 2. LOOMS 1 TO 91 STATUS & ACTIVE RECIPES -->
+    <!-- 2. LOOM SHED STATUS & ACTIVE RECIPES -->
     <div class="section-title">CIRCULAR LOOM MACHINES OPERATIONAL STATUS & ALLOCATED RECIPES</div>
     <table class="data-table">
       <thead>

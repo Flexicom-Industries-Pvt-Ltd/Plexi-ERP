@@ -5,6 +5,7 @@ import {
   ReportKpis,
   ReportPeriod,
 } from "./print-loom-production-report";
+import { DEFAULT_TOTAL_FACTORY_LOOMS } from "./loom-constants";
 
 export interface ProductionReportExportOptions {
   period: ReportPeriod;
@@ -25,7 +26,7 @@ export async function exportLoomProductionReportExcel(options: ProductionReportE
     ["LOOM PRODUCTION REPORT - EXECUTIVE SUMMARY"],
     ["Period:", `${period.startDate} to ${period.endDate}`],
     ["Shift Filter:", period.shiftName],
-    ["Target Loom:", period.targetLoomNumber ? `Loom #${period.targetLoomNumber}` : "All (1-91)"],
+    ["Target Loom:", period.targetLoomNumber ? `Loom #${period.targetLoomNumber}` : `All (1-${kpis.totalFactoryLooms || DEFAULT_TOTAL_FACTORY_LOOMS})`],
     ["Target Supervisor:", period.targetSupervisor || "All"],
     ["Target Operator:", period.targetOperator || "All"],
     [],

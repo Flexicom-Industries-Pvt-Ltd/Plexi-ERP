@@ -22,6 +22,7 @@ import {
 } from "@/lib/tape-plant/bobbin-stock";
 import { BobbinIssueSlipData, LoomAllocationItem } from "@/lib/tape-plant/print-bobbin-issue-slip";
 import { UniversalQualityInput } from "@/components/ui/UniversalQualityInput";
+import { useFactoryLoomsCount } from "@/hooks/useFactoryLoomsCount";
 
 interface StockQualityOption {
   recipeQuality: string;
@@ -56,6 +57,7 @@ export function BobbinIssueModal({
   defaultRecipeQuality,
   availableStock = [],
 }: BobbinIssueModalProps) {
+  const totalFactoryLooms = useFactoryLoomsCount();
   const [submitting, setSubmitting] = useState(false);
   const [date, setDate] = useState(() => defaultDate || new Date().toISOString().slice(0, 10));
   const [shiftId, setShiftId] = useState(() => defaultShiftId || "shift_day");
@@ -407,7 +409,7 @@ export function BobbinIssueModal({
                           className="w-full text-xs font-semibold text-slate-900 bg-white border border-slate-200 rounded-lg px-2 py-1.5 outline-none focus:border-slate-800 transition-colors cursor-pointer"
                         >
                           <option value="">Select Loom...</option>
-                          {Array.from({ length: 91 }, (_, i) => i + 1).map((num) => (
+                          {Array.from({ length: totalFactoryLooms }, (_, i) => i + 1).map((num) => (
                             <option key={num} value={num}>
                               Loom #{num}
                             </option>
@@ -501,7 +503,7 @@ export function BobbinIssueModal({
                           className="w-full text-xs font-semibold text-slate-900 bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 outline-none focus:border-slate-800 transition-colors cursor-pointer"
                         >
                           <option value="">Select Loom...</option>
-                          {Array.from({ length: 91 }, (_, i) => i + 1).map((num) => (
+                          {Array.from({ length: totalFactoryLooms }, (_, i) => i + 1).map((num) => (
                             <option key={num} value={num}>
                               Loom #{num}
                             </option>
