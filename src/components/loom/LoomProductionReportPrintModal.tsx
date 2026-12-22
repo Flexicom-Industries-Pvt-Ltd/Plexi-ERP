@@ -25,6 +25,7 @@ import { DownloadPdfButton } from "@/components/shared/DownloadPdfButton";
 import { issueAndPrintDocument } from "@/lib/document-control/client-issue";
 import { IssueDocumentDescriptor } from "@/lib/document-control/document-registry";
 import { exportLoomProductionReportExcel } from "@/lib/loom/loom-production-report-export";
+import { DEFAULT_TOTAL_FACTORY_LOOMS } from "@/lib/loom/loom-constants";
 
 export type ViewCriteria = "LOOM" | "SUPERVISOR" | "OPERATOR" | "CONSOLIDATED";
 
@@ -52,6 +53,8 @@ export function LoomProductionReportPrintModal({
   const [selectedCriteria, setSelectedCriteria] = useState<ViewCriteria>(initialCriteria);
 
   if (!open) return null;
+
+  const totalFactoryLooms = kpis.totalFactoryLooms || DEFAULT_TOTAL_FACTORY_LOOMS;
 
   const docDate = (period.startDate === period.endDate ? period.startDate : `${period.startDate}_${period.endDate}`).replace(/[^a-zA-Z0-9]/g, "");
   const docRef = `LM-PRD-${docDate}`;
@@ -207,7 +210,7 @@ export function LoomProductionReportPrintModal({
                   : "bg-slate-700 hover:bg-slate-600 text-slate-300"
               }`}
             >
-              Loom-Wise (#1-91)
+              Loom-Wise (#1-{totalFactoryLooms})
             </button>
             <button
               onClick={() => setSelectedCriteria("SUPERVISOR")}
@@ -320,7 +323,7 @@ export function LoomProductionReportPrintModal({
                   <span className="text-xs font-normal text-amber-700">Minutes</span>
                 </div>
                 <div className="text-[10px] text-amber-800">
-                  Active Looms: <strong>{kpis.activeLoomsCount} / 91</strong> • Supers: {kpis.activeSupervisorsCount} • Ops: {kpis.activeOperatorsCount}
+                  Active Looms: <strong>{kpis.activeLoomsCount} / {totalFactoryLooms}</strong> • Supers: {kpis.activeSupervisorsCount} • Ops: {kpis.activeOperatorsCount}
                 </div>
               </div>
             </div>
@@ -331,7 +334,7 @@ export function LoomProductionReportPrintModal({
                 <div className="text-xs font-extrabold text-slate-900 uppercase tracking-wide mb-2 flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <span className="h-2 w-2 rounded-full bg-sky-600"></span>
-                    <span>1. Loom-Wise Production & Performance Breakdown (Looms #1 to #91)</span>
+                    <span>1. Loom-Wise Production & Performance Breakdown (Looms #1 to #{totalFactoryLooms})</span>
                   </div>
                   <span className="text-[10px] font-mono text-slate-500">{loomWise.length} Looms Recorded</span>
                 </div>

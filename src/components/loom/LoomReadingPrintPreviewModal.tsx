@@ -8,7 +8,7 @@ import {
   FileText,
   Filter,
 } from "lucide-react";
-import { LoomReadingEntryItem, IntervalKpiSummary } from "@/lib/loom/loom-reading-types";
+import { LoomReadingEntryItem, IntervalKpiSummary, TOTAL_FACTORY_LOOMS } from "@/lib/loom/loom-reading-types";
 import { exportLoomReadingSheetExcel } from "@/lib/loom/loom-reading-export";
 import {
   generateLoomReadingHtml,
@@ -126,7 +126,7 @@ export function LoomReadingPrintPreviewModal({
     initialTimeSlot,
     entries,
     kpis: {
-      totalLooms: 91,
+      totalLooms: kpis?.totalLooms || TOTAL_FACTORY_LOOMS,
       runningLoomsCount: runningLooms,
       idleLoomsCount: idleLooms,
       totalShiftMeters: totalMeters,
@@ -177,7 +177,7 @@ export function LoomReadingPrintPreviewModal({
       initialTimeSlot,
       entries,
       kpis: {
-        totalLooms: 91,
+        totalLooms: kpis?.totalLooms || TOTAL_FACTORY_LOOMS,
         runningLoomsCount: runningLooms,
         idleLoomsCount: idleLooms,
         totalShiftMeters: totalMeters,
@@ -208,7 +208,7 @@ export function LoomReadingPrintPreviewModal({
                 {isFiltered && (
                   <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30">
                     <Filter className="h-3 w-3" />
-                    {filterLabel || `Filtered (${entries.length} of 91 Looms)`}
+                    {filterLabel || `Filtered (${entries.length} of ${kpis?.totalLooms || TOTAL_FACTORY_LOOMS} Looms)`}
                   </span>
                 )}
               </div>
@@ -301,9 +301,9 @@ export function LoomReadingPrintPreviewModal({
                 <div>
                   Scope:{" "}
                   <strong className="text-slate-900">
-                    {isFiltered || entries.length < 91
-                      ? `Filtered (${entries.length} of 91 Looms)`
-                      : "All Circular Looms (1-91)"}
+                    {isFiltered || entries.length < (kpis?.totalLooms || TOTAL_FACTORY_LOOMS)
+                      ? `Filtered (${entries.length} of ${kpis?.totalLooms || TOTAL_FACTORY_LOOMS} Looms)`
+                      : `All Circular Looms (1-${kpis?.totalLooms || TOTAL_FACTORY_LOOMS})`}
                   </strong>
                 </div>
                 <div>

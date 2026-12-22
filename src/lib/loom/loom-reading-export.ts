@@ -60,7 +60,7 @@ export async function exportLoomReadingSheetExcel(options: ExportLoomReadingOpti
     "",
     `Exported: ${new Date().toLocaleString()}`,
     "",
-    `Scope: ${filterActiveOnly ? "Active Running Looms" : "All Circular Looms (1-91)"}`,
+    `Scope: ${filterActiveOnly ? "Active Running Looms" : `All Circular Looms (1-${options.kpis?.totalLooms ?? 94})`}`,
   ]);
   reportRows.push([]); // Empty row
 

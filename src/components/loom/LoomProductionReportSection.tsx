@@ -35,6 +35,7 @@ import { exportLoomProductionReportExcel } from "@/lib/loom/loom-production-repo
 import { LoomProductionReportPrintModal } from "./LoomProductionReportPrintModal";
 import { useProductionRealtime } from "@/hooks/useProductionRealtime";
 import { RealtimeSyncBadge } from "@/components/production/RealtimeSyncBadge";
+import { useFactoryLoomsCount } from "@/hooks/useFactoryLoomsCount";
 
 type ViewCriteria = "LOOM" | "SUPERVISOR" | "OPERATOR" | "CONSOLIDATED";
 
@@ -99,6 +100,7 @@ export function LoomProductionReportSection() {
   const [availableSupervisors, setAvailableSupervisors] = useState<FilterOption[]>([]);
   const [availableOperators, setAvailableOperators] = useState<FilterOption[]>([]);
   const [availableShifts, setAvailableShifts] = useState<FilterOption[]>([]);
+  const totalFactoryLooms = useFactoryLoomsCount(kpis.totalFactoryLooms);
 
   // Fetch Report Data
   const fetchReport = useCallback(async () => {
@@ -344,7 +346,7 @@ export function LoomProductionReportSection() {
                   className="w-full text-left px-3 py-2 rounded-lg hover:bg-muted font-medium flex items-center justify-between cursor-pointer"
                 >
                   <span>Preview Loom-Wise</span>
-                  <span className="text-[10px] text-muted-foreground font-mono">Loom #1-91</span>
+                  <span className="text-[10px] text-muted-foreground font-mono">Loom #1-{totalFactoryLooms}</span>
                 </button>
                 <button
                   onClick={() => handleOpenPrintModal("SUPERVISOR")}
@@ -436,8 +438,8 @@ export function LoomProductionReportSection() {
               onChange={(e) => setSelectedLoom(e.target.value)}
               className="w-full text-xs font-medium px-2.5 py-1.5 rounded-lg border bg-background text-foreground focus:ring-2 focus:ring-primary/20 outline-hidden cursor-pointer"
             >
-              <option value="ALL">All Looms (1 - 91)</option>
-              {Array.from({ length: 91 }, (_, i) => i + 1).map((num) => (
+              <option value="ALL">All Looms (1 - {totalFactoryLooms})</option>
+              {Array.from({ length: totalFactoryLooms }, (_, i) => i + 1).map((num) => (
                 <option key={num} value={num}>
                   Loom #{num}
                 </option>
@@ -1189,7 +1191,7 @@ export function LoomProductionReportSection() {
               className="w-full px-2 py-1.5 text-[11px] bg-slate-50 border border-slate-200 rounded-lg text-slate-900 font-medium"
             >
               <option value="ALL">All Looms</option>
-              {Array.from({ length: 91 }, (_, i) => i + 1).map((num) => (
+              {Array.from({ length: totalFactoryLooms }, (_, i) => i + 1).map((num) => (
                 <option key={num} value={num}>
                   Loom #{num}
                 </option>

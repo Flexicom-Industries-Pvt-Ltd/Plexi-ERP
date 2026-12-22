@@ -6,7 +6,7 @@ import { LoomClient } from "./loom-client";
 
 export const metadata: Metadata = {
   title: "Circular Loom Section | Flexicom ERP",
-  description: "Live Loom machine allocations, running tape plant qualities, and 1-91 factory floor matrix",
+  description: "Live Loom machine allocations, running tape plant qualities, and dynamic circular looms floor matrix",
 };
 
 export const dynamic = "force-dynamic";

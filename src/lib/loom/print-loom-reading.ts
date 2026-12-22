@@ -1,4 +1,4 @@
-import { LoomReadingEntryItem, IntervalKpiSummary, isLoomActive } from "./loom-reading-types";
+import { LoomReadingEntryItem, IntervalKpiSummary, isLoomActive, TOTAL_FACTORY_LOOMS } from "./loom-reading-types";
 
 export interface PrintLoomReadingOptions {
   date: string;
@@ -396,9 +396,9 @@ export function generateLoomReadingHtml(data: PrintLoomReadingOptions): string {
         <span>Scope: <strong>${
           filterActiveOnly
             ? "Active Running Looms Only"
-            : activeEntries.length < 91
-            ? `Filtered Report (${activeEntries.length} of 91 Looms)`
-            : "All Circular Looms (1-91)"
+            : activeEntries.length < (kpis?.totalLooms ?? TOTAL_FACTORY_LOOMS)
+            ? `Filtered Report (${activeEntries.length} of ${kpis?.totalLooms ?? TOTAL_FACTORY_LOOMS} Looms)`
+            : `All Circular Looms (1-${kpis?.totalLooms ?? TOTAL_FACTORY_LOOMS})`
         }</strong></span>
         <span>•</span>
         <span>Generated: <strong>${genTimestamp}</strong></span>
@@ -410,7 +410,7 @@ export function generateLoomReadingHtml(data: PrintLoomReadingOptions): string {
       <tr>
         <td style="width: 16.6%;">
           <div class="kpi-label">Running Looms</div>
-          <div class="kpi-val" style="color: #15803d;">${kpis?.runningLoomsCount ?? activeEntries.filter((e) => e.status === "RUNNING").length} <span style="font-size: 6.5pt; font-weight: normal;">/ 91</span></div>
+          <div class="kpi-val" style="color: #15803d;">${kpis?.runningLoomsCount ?? activeEntries.filter((e) => e.status === "RUNNING").length} <span style="font-size: 6.5pt; font-weight: normal;">/ ${kpis?.totalLooms ?? TOTAL_FACTORY_LOOMS}</span></div>
         </td>
         <td style="width: 16.6%;">
           <div class="kpi-label">Total Shift Production</div>

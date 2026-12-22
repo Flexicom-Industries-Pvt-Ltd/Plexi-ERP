@@ -5,6 +5,7 @@ import {
   isLoomActive,
   countUniqueLoomStatuses,
   LoomReadingEntryItem,
+  TOTAL_FACTORY_LOOMS,
 } from "../loom-reading-types";
 import { exportLoomReadingSheetExcel } from "../loom-reading-export";
 import { generateLoomReadingHtml } from "../print-loom-reading";
@@ -467,9 +468,9 @@ describe("2 Hours Loom Reading Export & Print Engine", () => {
       expect(nightInitial).toBe("20:00");
     });
 
-    it("should count unique physical looms (<= 91) even when 25 looms have changeover split rows", () => {
+    it(`should count unique physical looms (<= ${TOTAL_FACTORY_LOOMS}) even when 25 looms have changeover split rows`, () => {
       const entries: Array<Parameters<typeof countUniqueLoomStatuses>[0][number]> = [];
-      for (let i = 1; i <= 91; i++) {
+      for (let i = 1; i <= TOTAL_FACTORY_LOOMS; i++) {
         entries.push({
           loomNumber: i,
           qualityType: "PP/W/500",
@@ -508,16 +509,24 @@ describe("2 Hours Loom Reading Export & Print Engine", () => {
         }
       }
 
-      // 116 total rows across 91 physical looms
-      expect(entries).toHaveLength(116);
+      expect(entries).toHaveLength(TOTAL_FACTORY_LOOMS + 25);
       const activeCounts = countUniqueLoomStatuses(entries, { mode: "active" });
-      expect(activeCounts.runningLooms).toBe(91);
+      expect(activeCounts.runningLooms).toBe(TOTAL_FACTORY_LOOMS);
       expect(activeCounts.idleLooms).toBe(0);
-      expect(activeCounts.totalLooms).toBe(91);
+      expect(activeCounts.totalLooms).toBe(TOTAL_FACTORY_LOOMS);
 
       const runningCounts = countUniqueLoomStatuses(entries, { mode: "running" });
-      expect(runningCounts.runningLooms).toBe(91);
+      expect(runningCounts.runningLooms).toBe(TOTAL_FACTORY_LOOMS);
       expect(runningCounts.idleLooms).toBe(0);
+
+      // Also verifies explicit dynamic fleet capacity override
+      const expandedCounts = countUniqueLoomStatuses(entries, {
+        mode: "active",
+        totalFactoryLooms: TOTAL_FACTORY_LOOMS + 4,
+      });
+      expect(expandedCounts.runningLooms).toBe(TOTAL_FACTORY_LOOMS);
+      expect(expandedCounts.idleLooms).toBe(4);
+      expect(expandedCounts.totalLooms).toBe(TOTAL_FACTORY_LOOMS + 4);
     });
   });
 });
