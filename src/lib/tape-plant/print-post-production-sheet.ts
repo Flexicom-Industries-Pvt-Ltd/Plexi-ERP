@@ -6,6 +6,10 @@
  */
 
 import { resolvePlanningShiftLabel } from "./print-planning-sheet";
+import {
+  computeTapePlantEfficiency,
+  resolveTapePlantCapacityKg,
+} from "./post-production-sync";
 
 export interface PostProductionPrintEntry {
   id?: string;
@@ -31,6 +35,7 @@ export function resolvePostProductionShiftBadge(
 
 export interface PostProductionPrintData {
   date: string;
+  shiftId?: string;
   shiftName: string;
   operatorName?: string;
   status: string;
@@ -38,7 +43,7 @@ export interface PostProductionPrintData {
 }
 
 export function generatePostProductionSheetHtml(data: PostProductionPrintData): string {
-  const { date, shiftName, operatorName, status, entries } = data;
+  const { date, shiftId, shiftName, operatorName, status, entries } = data;
   const origin = typeof window !== "undefined" ? window.location.origin : "";
 
   const genTimestamp = new Date().toLocaleString("en-IN", {
@@ -59,7 +64,8 @@ export function generatePostProductionSheetHtml(data: PostProductionPrintData): 
   const totalGapKg = totalPlannedKg - totalDoneKg;
   const totalWasteKg = entries.reduce((s, e) => s + (Number(e.wasteKg) || 0), 0);
   const totalNetKg = totalDoneKg - totalWasteKg;
-  const overallEfficiency = totalPlannedKg > 0 ? Math.round((totalNetKg / totalPlannedKg) * 100) : 0;
+  const shiftCapacityKg = resolveTapePlantCapacityKg({ shiftId, shiftName });
+  const overallEfficiency = computeTapePlantEfficiency(totalDoneKg, shiftCapacityKg);
   const totalWastePercent = totalDoneKg > 0 ? ((totalWasteKg / totalDoneKg) * 100).toFixed(1) : "0.0";
 
   const rowsHtml = entries.map((entry, index) => {
@@ -69,7 +75,7 @@ export function generatePostProductionSheetHtml(data: PostProductionPrintData): 
     const waste = Number(entry.wasteKg) || 0;
     const wastePct = done > 0 ? ((waste / done) * 100).toFixed(1) : (Number(entry.wastePercent) || 0).toFixed(1);
     const net = done - waste;
-    const eff = planned > 0 ? Math.round((net / planned) * 100) : (done > 0 ? 100 : 0);
+    const eff = computeTapePlantEfficiency(done, shiftCapacityKg);
 
     const isEven = index % 2 === 1;
     const rowBg = isEven ? "background-color: #f8fafc;" : "background-color: #ffffff;";

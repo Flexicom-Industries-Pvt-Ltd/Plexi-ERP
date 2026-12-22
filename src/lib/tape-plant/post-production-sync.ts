@@ -1,3 +1,46 @@
+export const TAPE_PLANT_HOURLY_CAPACITY_KG = 850;
+export const TAPE_PLANT_SHIFT_HOURS = 12;
+export const TAPE_PLANT_SHIFT_CAPACITY_KG =
+  TAPE_PLANT_HOURLY_CAPACITY_KG * TAPE_PLANT_SHIFT_HOURS; // 10,200 KG per 12h shift
+
+/**
+ * Resolves Tape Plant theoretical machine capacity in KG for efficiency calculations:
+ * - Single 12h shift (Day or Night): 850 KG/hr * 12 hr = 10,200 KG
+ * - Combined 24h view (ALL / Day + Night): 20,400 KG
+ * - Multi-shift aggregate (`shiftCount`): 10,200 * shiftCount KG
+ */
+export function resolveTapePlantCapacityKg(options?: {
+  shiftId?: string | null;
+  shiftName?: string | null;
+  shiftCount?: number;
+}): number {
+  if (typeof options?.shiftCount === "number" && options.shiftCount > 0) {
+    return TAPE_PLANT_SHIFT_CAPACITY_KG * options.shiftCount;
+  }
+  const idUpper = (options?.shiftId || "").trim().toUpperCase();
+  const nameUpper = (options?.shiftName || "").trim().toUpperCase();
+  const isAllShifts =
+    idUpper === "ALL" ||
+    nameUpper === "ALL" ||
+    nameUpper.includes("DAY + NIGHT") ||
+    nameUpper.includes("24H") ||
+    nameUpper.includes("ALL SHIFTS");
+  return isAllShifts ? TAPE_PLANT_SHIFT_CAPACITY_KG * 2 : TAPE_PLANT_SHIFT_CAPACITY_KG;
+}
+
+/**
+ * Calculates Tape Plant efficiency % as (actualDoneKg / capacityKg) * 100 rounded to 1 decimal.
+ */
+export function computeTapePlantEfficiency(
+  productionDoneKg: number,
+  capacityKg: number = TAPE_PLANT_SHIFT_CAPACITY_KG
+): number {
+  if (!Number.isFinite(productionDoneKg) || productionDoneKg <= 0 || capacityKg <= 0) {
+    return 0;
+  }
+  return Number(((productionDoneKg / capacityKg) * 100).toFixed(1));
+}
+
 export interface PostProductionShiftInfo {
   id: string;
   name: string;

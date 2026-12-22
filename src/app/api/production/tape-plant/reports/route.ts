@@ -1,6 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { requireTapePlantApiPermission } from "@/lib/tape-plant/permissions";
+import {
+  TAPE_PLANT_SHIFT_CAPACITY_KG,
+  computeTapePlantEfficiency,
+} from "@/lib/tape-plant/post-production-sync";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -65,7 +69,7 @@ export async function GET(request: NextRequest) {
       const gapKg = plannedKg - doneKg;
       const wasteKg = p.wasteKg || 0;
       const netKg = doneKg - wasteKg;
-      const efficiency = plannedKg > 0 ? Number(((doneKg / plannedKg) * 100).toFixed(1)) : (doneKg > 0 ? 100 : 0);
+      const efficiency = computeTapePlantEfficiency(doneKg, TAPE_PLANT_SHIFT_CAPACITY_KG);
       const wasteRate = doneKg > 0 ? Number(((wasteKg / doneKg) * 100).toFixed(2)) : 0;
       const opName = (p.operatorName && p.operatorName.trim()) ? p.operatorName.trim() : "Unassigned / General";
 
@@ -100,7 +104,10 @@ export async function GET(request: NextRequest) {
     const totalWasteKg = summary.reduce((sum, r) => sum + r.wasteKg, 0);
     const totalNetKg = totalActualKg - totalWasteKg;
     const avgWastePercent = totalActualKg > 0 ? Number(((totalWasteKg / totalActualKg) * 100).toFixed(2)) : 0;
-    const avgEfficiencyPercent = totalPlannedKg > 0 ? Number(((totalActualKg / totalPlannedKg) * 100).toFixed(1)) : 100;
+    const avgEfficiencyPercent =
+      summary.length > 0
+        ? computeTapePlantEfficiency(totalActualKg, summary.length * TAPE_PLANT_SHIFT_CAPACITY_KG)
+        : 0;
 
     // 3. Shift-Wise Aggregation
     const shiftMap = new Map<string, {
@@ -138,7 +145,10 @@ export async function GET(request: NextRequest) {
       const gapKg = s.plannedKg - s.actualKg;
       const netKg = s.actualKg - s.wasteKg;
       const wastePercent = s.actualKg > 0 ? Number(((s.wasteKg / s.actualKg) * 100).toFixed(2)) : 0;
-      const efficiencyPercent = s.plannedKg > 0 ? Number(((s.actualKg / s.plannedKg) * 100).toFixed(1)) : (s.actualKg > 0 ? 100 : 0);
+      const efficiencyPercent = computeTapePlantEfficiency(
+        s.actualKg,
+        s.recordCount * TAPE_PLANT_SHIFT_CAPACITY_KG
+      );
       const productionShare = totalActualKg > 0 ? Number(((s.actualKg / totalActualKg) * 100).toFixed(1)) : 0;
 
       return {
@@ -191,7 +201,10 @@ export async function GET(request: NextRequest) {
       const gapKg = op.plannedKg - op.actualKg;
       const netKg = op.actualKg - op.wasteKg;
       const wastePercent = op.actualKg > 0 ? Number(((op.wasteKg / op.actualKg) * 100).toFixed(2)) : 0;
-      const efficiencyPercent = op.plannedKg > 0 ? Number(((op.actualKg / op.plannedKg) * 100).toFixed(1)) : (op.actualKg > 0 ? 100 : 0);
+      const efficiencyPercent = computeTapePlantEfficiency(
+        op.actualKg,
+        op.shiftCount * TAPE_PLANT_SHIFT_CAPACITY_KG
+      );
       const productionShare = totalActualKg > 0 ? Number(((op.actualKg / totalActualKg) * 100).toFixed(1)) : 0;
       const qualityScore = Number(Math.max(0, efficiencyPercent - (wastePercent * 2)).toFixed(1));
 
@@ -234,7 +247,10 @@ export async function GET(request: NextRequest) {
       plannedKg: s.plannedKg,
       actualKg: s.actualKg,
       efficiencyPercent: s.efficiencyPercent,
-      netEfficiencyPercent: s.plannedKg > 0 ? Number(((s.netKg / s.plannedKg) * 100).toFixed(1)) : (s.netKg > 0 ? 100 : 0),
+      netEfficiencyPercent: computeTapePlantEfficiency(
+        s.netKg,
+        s.recordCount * TAPE_PLANT_SHIFT_CAPACITY_KG
+      ),
       performanceTier: s.efficiencyPercent >= 98 ? "TOP_TIER" : s.efficiencyPercent >= 90 ? "ON_TARGET" : "BELOW_TARGET",
     })).sort((a, b) => b.efficiencyPercent - a.efficiencyPercent);
 
