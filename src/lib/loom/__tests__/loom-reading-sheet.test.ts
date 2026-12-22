@@ -241,6 +241,7 @@ describe("2 Hours Loom Reading Export & Print Engine", () => {
     expect(html).toContain("<!DOCTYPE html>");
     expect(html).toContain("Flexicom Industries Pvt. Limited");
     expect(html).toContain("2 HOUR'S LOOM PRODUCTION REPORT");
+    expect(html).not.toContain(">Size</th>");
     expect(html).toContain("#31");
     expect(html).toContain("Ravinder");
     expect(html).toContain("Mahal/LPP/W");

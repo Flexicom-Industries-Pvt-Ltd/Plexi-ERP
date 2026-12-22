@@ -387,9 +387,6 @@ export function LoomReadingPrintPreviewModal({
                       Operator
                     </th>
                     <th rowSpan={2} className="border border-slate-700 px-1.5 py-1.5 text-center w-11">
-                      Size
-                    </th>
-                    <th rowSpan={2} className="border border-slate-700 px-1.5 py-1.5 text-center w-11">
                       Denier
                     </th>
                     <th rowSpan={2} className="border border-slate-700 px-2 py-1.5 text-left min-w-[100px]">
@@ -451,7 +448,7 @@ export function LoomReadingPrintPreviewModal({
                 <tbody>
                   {entries.length === 0 ? (
                     <tr>
-                      <td colSpan={23} className="px-4 py-8 text-center text-slate-500 font-medium bg-slate-50">
+                      <td colSpan={22} className="px-4 py-8 text-center text-slate-500 font-medium bg-slate-50">
                         No loom entries found for this filter criteria.
                       </td>
                     </tr>
@@ -473,9 +470,6 @@ export function LoomReadingPrintPreviewModal({
                           </td>
                           <td className="border border-slate-200 px-2 py-1 font-medium truncate max-w-[90px]">
                             {e.operatorName || "—"}
-                          </td>
-                          <td className="border border-slate-200 px-1.5 py-1 text-center font-mono">
-                            {e.size || "—"}
                           </td>
                           <td className="border border-slate-200 px-1.5 py-1 text-center font-mono">
                             {e.denier || "—"}
@@ -580,7 +574,7 @@ export function LoomReadingPrintPreviewModal({
                 {/* Progressive Summary Totals Footer */}
                 <tfoot>
                   <tr className="bg-slate-100 border-t-2 border-slate-400 font-bold text-[10px]">
-                    <td colSpan={6} className="border border-slate-300 px-2 py-1.5 text-right uppercase tracking-wider text-slate-700">
+                    <td colSpan={5} className="border border-slate-300 px-2 py-1.5 text-right uppercase tracking-wider text-slate-700">
                       Interval Production (Mtrs)
                     </td>
                     <td colSpan={2} className="border border-slate-300 px-2 py-1 text-right font-mono text-emerald-800 bg-emerald-50/80">
@@ -615,7 +609,7 @@ export function LoomReadingPrintPreviewModal({
                   </tr>
 
                   <tr className="bg-slate-50 border-t border-slate-300 font-bold text-[10px]">
-                    <td colSpan={6} className="border border-slate-300 px-2 py-1.5 text-right uppercase tracking-wider text-slate-600">
+                    <td colSpan={5} className="border border-slate-300 px-2 py-1.5 text-right uppercase tracking-wider text-slate-600">
                       Cumulative Shift (Mtrs)
                     </td>
                     <td colSpan={2} className="border border-slate-300 px-2 py-1 text-right font-mono text-blue-900 bg-blue-50/60">
