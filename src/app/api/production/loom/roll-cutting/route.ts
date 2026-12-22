@@ -723,77 +723,7 @@ export async function POST(request: NextRequest) {
     }
 
     // -------------------------------------------------------------
-    // ACTION 2: AUTO_PREFILL_FROM_SHEET
-    // Pulls running looms with production/readings from the 2-Hour Sheet for quick roll logging
-    // -------------------------------------------------------------
-    if (action === "AUTO_PREFILL_FROM_SHEET") {
-      const candidateShiftNames = getNormalizedShiftCandidates(shiftName);
-      const sheet = await db.loomReadingSheet.findFirst({
-        where: {
-          date,
-          shiftName: { in: candidateShiftNames },
-        },
-        include: {
-          entries: {
-            orderBy: [{ loomNumber: "asc" }, { rowSequence: "asc" }],
-          },
-        },
-      });
-
-      if (!sheet || sheet.entries.length === 0) {
-        return NextResponse.json({
-          success: false,
-          message: "No 2-Hour Reading Sheet found for the selected date and shift.",
-        });
-      }
-
-      const prefilledEntries: LoomRollCuttingEntryItem[] = [];
-      let rollSeqOffset = 0;
-
-      for (const e of sheet.entries) {
-        const hasProd = (e.totalProduction || 0) > 0;
-        const hasReadings = e.initialReading !== null && (e.r6Reading !== null || e.r5Reading !== null || e.r4Reading !== null || e.r3Reading !== null || e.r2Reading !== null || e.r1Reading !== null);
-        
-        if (hasProd || hasReadings) {
-          const initRdg = e.initialReading ?? 0;
-          const finalRdg = e.r6Reading ?? e.r5Reading ?? e.r4Reading ?? e.r3Reading ?? e.r2Reading ?? e.r1Reading ?? (initRdg + (e.totalProduction || 0));
-          const meter = computeRollMeters(initRdg, finalRdg);
-          const estGross = Math.round((meter * 0.16 + 1.2) * 100) / 100;
-          const { nettWeightKg, avgWeightPerMeter } = computeRollWeightsAndAvg(meter, estGross, 1.2);
-
-          const rollNumber = await getGuaranteedServerRollNumber(date, rollSeqOffset);
-          rollSeqOffset += 1;
-
-          prefilledEntries.push({
-            sequence: prefilledEntries.length + 1,
-            rollNumber,
-            loomNumber: e.loomNumber,
-            size: e.size || "490",
-            qualityType: e.qualityType || "Mahal/LPP/W",
-            initialReading: initRdg,
-            finalReading: finalRdg,
-            meter,
-            grossWeightKg: estGross,
-            tareWeightKg: 1.2,
-            nettWeightKg,
-            avgWeightPerMeter,
-            supervisorSign: sheet.preparedBy || "",
-            remarks: e.breakdownReason ? `Changeover / Note: ${e.breakdownReason}` : "",
-            photoUrl: (e as any).photoUrl || null,
-          });
-        }
-      }
-
-      return NextResponse.json({
-        success: true,
-        count: prefilledEntries.length,
-        entries: prefilledEntries,
-        message: `Generated ${prefilledEntries.length} roll cutting rows from 2-Hour Reading Sheet.`,
-      });
-    }
-
-    // -------------------------------------------------------------
-    // ACTION 3: DELETE_REPORT
+    // ACTION 2: DELETE_REPORT
     // -------------------------------------------------------------
     if (action === "DELETE_REPORT") {
       const existing = await db.loomRollCuttingReport.findUnique({
