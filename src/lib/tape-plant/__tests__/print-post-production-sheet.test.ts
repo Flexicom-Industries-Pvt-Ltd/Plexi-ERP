@@ -3,6 +3,12 @@ import {
   generatePostProductionSheetHtml,
   PostProductionPrintData,
 } from "../print-post-production-sheet";
+import {
+  TAPE_PLANT_HOURLY_CAPACITY_KG,
+  TAPE_PLANT_SHIFT_CAPACITY_KG,
+  computeTapePlantEfficiency,
+  resolveTapePlantCapacityKg,
+} from "../post-production-sync";
 
 describe("Tape Plant Post Production Print Engine", () => {
   const mockData: PostProductionPrintData = {
@@ -59,6 +65,21 @@ describe("Tape Plant Post Production Print Engine", () => {
     expect(html).toContain("77");
     // Net output: 5530 - 77 = 5453
     expect(html).toContain("5,453");
+    // Efficiency: (5530 / 10200) * 100 = 54.2%
+    expect(html).toContain("54.2%");
+  });
+
+  it("calculates efficiency from 850 KG/hr x 12h = 10,200 KG machine capacity", () => {
+    expect(TAPE_PLANT_HOURLY_CAPACITY_KG).toBe(850);
+    expect(TAPE_PLANT_SHIFT_CAPACITY_KG).toBe(10200);
+    expect(computeTapePlantEfficiency(10200, 10200)).toBe(100);
+    expect(computeTapePlantEfficiency(5100, 10200)).toBe(50);
+    expect(computeTapePlantEfficiency(5530, 10200)).toBe(54.2);
+
+    // 24h ALL shifts view uses 20,400 KG combined capacity
+    expect(resolveTapePlantCapacityKg({ shiftId: "shift_day", shiftName: "Day" })).toBe(10200);
+    expect(resolveTapePlantCapacityKg({ shiftId: "ALL", shiftName: "All Shifts (Day + Night)" })).toBe(20400);
+    expect(computeTapePlantEfficiency(17000, resolveTapePlantCapacityKg({ shiftId: "ALL" }))).toBe(83.3);
   });
 
   it("should render per-recipe entries and official sign-offs", () => {
