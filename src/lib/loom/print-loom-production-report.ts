@@ -1,3 +1,5 @@
+import { DEFAULT_TOTAL_FACTORY_LOOMS } from "./loom-constants";
+
 /**
  * Flexicom Central ERP - Loom Production Report Print Engine
  * High-fidelity, enterprise standard output formatted for A4 landscape print.
@@ -55,6 +57,7 @@ export interface ReportKpis {
   avgEfficiency: number;
   totalBreakdownMinutes: number;
   activeLoomsCount: number;
+  totalFactoryLooms?: number;
   activeSupervisorsCount: number;
   activeOperatorsCount: number;
 }
@@ -315,7 +318,7 @@ export function generateLoomProductionReportHtml(options: PrintLoomProductionRep
         </td>
         <td style="width: 45%; text-align: right; font-size: 7.5pt; color: #334155;">
           <div><strong>Period:</strong> ${periodLabel}</div>
-          <div><strong>Shift Filter:</strong> ${period.shiftName} | <strong>Looms:</strong> ${period.targetLoomNumber ? `#${period.targetLoomNumber}` : "All (1-91)"}</div>
+          <div><strong>Shift Filter:</strong> ${period.shiftName} | <strong>Looms:</strong> ${period.targetLoomNumber ? `#${period.targetLoomNumber}` : `All (1-${kpis.totalFactoryLooms || DEFAULT_TOTAL_FACTORY_LOOMS})`}</div>
           <div><strong>Supervisor:</strong> ${period.targetSupervisor || "All"} | <strong>Operator:</strong> ${period.targetOperator || "All"}</div>
           <div style="font-size: 6.5pt; color: #64748b; margin-top: 2px;">Generated: ${genTimestamp}</div>
         </td>

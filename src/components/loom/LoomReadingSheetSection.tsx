@@ -62,6 +62,7 @@ import { useProductionRealtime } from "@/hooks/useProductionRealtime";
 import { RealtimeSyncBadge } from "@/components/production/RealtimeSyncBadge";
 import { getClientSession } from "@/lib/client-session";
 import { useModulePermissions } from "@/components/providers/PermissionsProvider";
+import { useFactoryLoomsCount } from "@/hooks/useFactoryLoomsCount";
 
 interface AvailableShift {
   id: string;
@@ -167,6 +168,7 @@ export function LoomReadingSheetSection() {
   const flushImmediatelyRef = useRef<boolean>(false);
 
   const [data, setData] = useState<ReadingSheetData | null>(null);
+  const totalFactoryLooms = useFactoryLoomsCount(data?.kpis?.totalLooms);
   const [entries, setEntries] = useState<LoomReadingEntryItem[]>([]);
   const [preparedBy, setPreparedBy] = useState<string>("");
   const [checkedBy, setCheckedBy] = useState<string>("");
@@ -911,8 +913,8 @@ export function LoomReadingSheetSection() {
     if (isReadOnly) return;
     const start = parseInt(bulkStartLoom, 10);
     const end = parseInt(bulkEndLoom, 10);
-    if (isNaN(start) || isNaN(end) || start < 1 || end > 91 || start > end) {
-      alert("Please enter a valid loom range between 1 and 91.");
+    if (isNaN(start) || isNaN(end) || start < 1 || end > totalFactoryLooms || start > end) {
+      alert(`Please enter a valid loom range between 1 and ${totalFactoryLooms}.`);
       return;
     }
 
@@ -1212,7 +1214,7 @@ export function LoomReadingSheetSection() {
                     initialTimeSlot,
                     entries: filteredEntries,
                     kpis: {
-                      totalLooms: 91,
+                      totalLooms: totalFactoryLooms,
                       runningLoomsCount: liveTotals.runningLooms,
                       idleLoomsCount: liveTotals.idleLooms,
                       totalShiftMeters: liveTotals.totalShiftMeters,
@@ -1357,7 +1359,7 @@ export function LoomReadingSheetSection() {
                     : "bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100"
                 }`}
               >
-                {filterActiveOnly ? "Active Only (Default)" : "All 91 Looms"}
+                {filterActiveOnly ? "Active Only (Default)" : `All ${totalFactoryLooms} Looms`}
               </button>
               <select
                 value={statusFilter}
@@ -1382,7 +1384,7 @@ export function LoomReadingSheetSection() {
             <span className="text-xl font-extrabold text-emerald-700 font-mono">
               {liveTotals.runningLooms}
             </span>
-            <span className="text-xs text-slate-500 font-medium">/ 91 Active</span>
+            <span className="text-xs text-slate-500 font-medium">/ {totalFactoryLooms} Active</span>
           </div>
         </div>
 
@@ -1511,7 +1513,7 @@ export function LoomReadingSheetSection() {
                 </>
               )}
             </button>
-            <span className="font-bold text-slate-800">Circular Loom 2-Hours Shift Log Grid (Looms #1 to #91)</span>
+            <span className="font-bold text-slate-800">Circular Loom 2-Hours Shift Log Grid (Looms #1 to #{totalFactoryLooms})</span>
           </div>
           <span className="text-[11px] font-medium text-slate-400 bg-white px-2.5 py-1 rounded-lg border border-slate-200">
             ← Scroll horizontally to view all intervals, breakdown reasons, and target changeover qualities →
@@ -2593,7 +2595,7 @@ export function LoomReadingSheetSection() {
                     initialTimeSlot,
                     entries: filteredEntries,
                     kpis: {
-                      totalLooms: 91,
+                      totalLooms: totalFactoryLooms,
                       runningLoomsCount: liveTotals.runningLooms,
                       idleLoomsCount: liveTotals.idleLooms,
                       totalShiftMeters: liveTotals.totalShiftMeters,
@@ -2676,7 +2678,7 @@ export function LoomReadingSheetSection() {
               <span className="text-xl font-extrabold text-emerald-700 font-mono">
                 {liveTotals.runningLooms}
               </span>
-              <span className="text-[11px] text-slate-500 font-medium">/ 91 Active</span>
+              <span className="text-[11px] text-slate-500 font-medium">/ {totalFactoryLooms} Active</span>
             </div>
           </div>
 
@@ -3318,7 +3320,7 @@ export function LoomReadingSheetSection() {
                 <input
                   type="number"
                   min="1"
-                  max="91"
+                  max={totalFactoryLooms}
                   value={bulkStartLoom}
                   onChange={(e) => setBulkStartLoom(e.target.value)}
                   className="w-full px-2.5 py-1.5 text-xs font-mono font-bold bg-slate-50 border border-slate-200 rounded-lg outline-none focus:border-slate-800"
@@ -3330,7 +3332,7 @@ export function LoomReadingSheetSection() {
                 <input
                   type="number"
                   min="1"
-                  max="91"
+                  max={totalFactoryLooms}
                   value={bulkEndLoom}
                   onChange={(e) => setBulkEndLoom(e.target.value)}
                   className="w-full px-2.5 py-1.5 text-xs font-mono font-bold bg-slate-50 border border-slate-200 rounded-lg outline-none focus:border-slate-800"
@@ -3460,7 +3462,7 @@ export function LoomReadingSheetSection() {
         initialTimeSlot={initialTimeSlot}
         entries={filteredEntries}
         kpis={{
-          totalLooms: 91,
+          totalLooms: totalFactoryLooms,
           runningLoomsCount: liveTotals.runningLooms,
           idleLoomsCount: liveTotals.idleLooms,
           totalShiftMeters: liveTotals.totalShiftMeters,

@@ -14,13 +14,13 @@ import {
   selectReadingEntriesForRollSync,
   syncReadingEntriesToRollCutting,
 } from "@/lib/loom/sync-reading-to-roll-cutting";
+import { getTotalFactoryLooms } from "@/lib/loom/loom-config";
 import {
   LoomReadingEntryItem,
   IntervalKpiSummary,
   computeIntervalDeltas,
   computeLoomEfficiency,
   countUniqueLoomStatuses,
-  TOTAL_FACTORY_LOOMS,
   DEFAULT_TIME_SLOTS,
   DEFAULT_INITIAL_SLOT,
   ESTIMATED_KG_PER_METER,
@@ -54,6 +54,7 @@ export async function GET(request: NextRequest) {
   const search = searchParams.get("search")?.toLowerCase().trim() || "";
 
   try {
+    const TOTAL_FACTORY_LOOMS = await getTotalFactoryLooms();
     const candidateShiftNames = getNormalizedShiftCandidates(shiftNameParam);
 
     // 1. Fetch available shifts, operators, active loom mappings, tape recipes, and existing sheet concurrently
@@ -423,6 +424,7 @@ export async function POST(request: NextRequest) {
   }
 
   try {
+    const TOTAL_FACTORY_LOOMS = await getTotalFactoryLooms();
     const body = await request.json();
     const action = body.action || "SAVE_SHEET";
     const date = body.date || new Date().toISOString().slice(0, 10);

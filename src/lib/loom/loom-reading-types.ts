@@ -1,4 +1,6 @@
-export const TOTAL_FACTORY_LOOMS = 91;
+import { DEFAULT_TOTAL_FACTORY_LOOMS } from "./loom-constants";
+
+export const TOTAL_FACTORY_LOOMS = DEFAULT_TOTAL_FACTORY_LOOMS;
 export const DEFAULT_TIME_SLOTS = ["10:00", "12:00", "02:00", "04:00", "06:00", "08:00"];
 export const DEFAULT_INITIAL_SLOT = "08:00";
 export const ESTIMATED_KG_PER_METER = 0.16;

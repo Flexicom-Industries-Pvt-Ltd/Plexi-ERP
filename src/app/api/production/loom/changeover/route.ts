@@ -1,11 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { requireLoomApiPermission } from "@/lib/loom/permissions";
+import { getTotalFactoryLooms } from "@/lib/loom/loom-config";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
-
-const TOTAL_FACTORY_LOOMS = 91;
 
 export interface LoomChangeoverLogItem {
   id: string;
@@ -38,6 +37,7 @@ export async function GET(request: NextRequest) {
   const filterReason = searchParams.get("reason") || "ALL";
 
   try {
+    const TOTAL_FACTORY_LOOMS = await getTotalFactoryLooms();
     // 1. Fetch completed changeovers & machine breakdown events from 2-Hour Reading Sheets ONLY
     const [sheetEvents, shifts] = await Promise.all([
       db.loomReadingEntry.findMany({

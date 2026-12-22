@@ -255,9 +255,14 @@ export async function exportLoomSummaryExcel(data: LoomSummaryDataset): Promise<
     l.lastReceivedBy || "—",
   ]);
 
+  const totalFactoryLooms =
+    data.kpis?.totalFactoryLooms ??
+    data.kpis?.totalLooms ??
+    (looms.length > 0 ? looms.length : 94);
+
   const loomSheetData = [
     ["FLEXICOM INDUSTRIES PVT. LTD. — LOOM MACHINE RUN REPORT"],
-    ["LOOMS 1 TO 91 STATUS & ACTIVE RECIPE MATRIX"],
+    [`LOOMS 1 TO ${totalFactoryLooms} STATUS & ACTIVE RECIPE MATRIX`],
     [`Date Context: ${dateLabel}`, `Shift Context: ${shiftLabel}`, `Generated: ${genTimestamp}`],
     emptyRow,
     loomHeader,
@@ -265,7 +270,7 @@ export async function exportLoomSummaryExcel(data: LoomSummaryDataset): Promise<
   ];
 
   const wsLooms = XLSX.utils.aoa_to_sheet(loomSheetData);
-  XLSX.utils.book_append_sheet(wb, wsLooms, "Looms 1-91 Matrix");
+  XLSX.utils.book_append_sheet(wb, wsLooms, `Looms 1-${totalFactoryLooms} Matrix`);
 
   // Trigger Excel File Download
   const filenameDate = (data.selectedDate && data.selectedDate !== "ALL" ? data.selectedDate : new Date().toISOString().slice(0, 10)).replace(/-/g, "");

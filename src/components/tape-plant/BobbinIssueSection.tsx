@@ -34,6 +34,7 @@ import { BOBBIN_WEIGHT_KG, CRATE_WEIGHT_KG } from "@/lib/tape-plant/bobbin-stock
 import { useProductionRealtime } from "@/hooks/useProductionRealtime";
 import { RealtimeSyncBadge } from "@/components/production/RealtimeSyncBadge";
 import { useModulePermissions } from "@/components/providers/PermissionsProvider";
+import { useFactoryLoomsCount } from "@/hooks/useFactoryLoomsCount";
 
 interface BobbinIssueItem {
   slNo: number;
@@ -92,6 +93,7 @@ export function BobbinIssueSection({ onNavigateToBobbinStock }: BobbinIssueSecti
   const { canCreate, canDelete } = useModulePermissions(["TAPE_PLANT", "PRODUCTION"]);
   const [activeSubTab, setActiveSubTab] = useState<"issues" | "ledger">("issues");
   const [loading, setLoading] = useState(true);
+  const totalFactoryLooms = useFactoryLoomsCount();
   const [refreshing, setRefreshing] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
 
@@ -706,7 +708,7 @@ export function BobbinIssueSection({ onNavigateToBobbinStock }: BobbinIssueSecti
                   className="text-xs font-medium text-slate-800 bg-transparent outline-none cursor-pointer"
                 >
                   <option value="ALL">All Looms</option>
-                  {Array.from({ length: 91 }, (_, i) => i + 1).map((num) => (
+                  {Array.from({ length: totalFactoryLooms }, (_, i) => i + 1).map((num) => (
                     <option key={num} value={num}>
                       Loom #{num}
                     </option>
