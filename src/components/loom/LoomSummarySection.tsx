@@ -36,6 +36,8 @@ import { UniversalQualityInput } from "@/components/ui/UniversalQualityInput";
 import { useProductionRealtime } from "@/hooks/useProductionRealtime";
 import { RealtimeSyncBadge } from "@/components/production/RealtimeSyncBadge";
 import { useModulePermissions } from "@/components/providers/PermissionsProvider";
+import { useFactoryLoomsCount } from "@/hooks/useFactoryLoomsCount";
+import { buildLoomRanges } from "@/lib/loom/loom-constants";
 
 // Color group styling helper for changeover and matrix cards
 export const COLOR_GROUP_STYLES: Record<string, { bg: string; text: string; border: string; dot: string }> = {
@@ -176,6 +178,12 @@ export function LoomSummarySection() {
       fetchSummary();
     },
   });
+
+  const totalFactoryLooms = useFactoryLoomsCount(
+    (data?.kpis as { totalFactoryLooms?: number; totalLooms?: number } | undefined)?.totalFactoryLooms ??
+      data?.kpis?.totalLooms
+  );
+  const loomRangeBuckets = useMemo(() => buildLoomRanges(totalFactoryLooms), [totalFactoryLooms]);
 
   const recipeList: RecipeLoomSummaryItem[] = data?.recipeSummaries || [];
   const rawLoomList: LoomMachineSummaryItem[] = data?.loomSummaries || [];
@@ -327,7 +335,7 @@ export function LoomSummarySection() {
     const validLooms: number[] = [];
     let blockedCount = 0;
 
-    for (let i = 1; i <= 91; i++) {
+    for (let i = 1; i <= totalFactoryLooms; i++) {
       const currentOwner = rawLoomList.find((l) => l.loomNumber === i)?.activeRecipe;
       const isOtherOwner = !!currentOwner && currentOwner.toLowerCase() !== bulkSelectedRecipe.toLowerCase();
       if (!isOtherOwner) {
@@ -594,7 +602,7 @@ export function LoomSummarySection() {
             <span className="text-xl font-bold font-mono text-slate-900">
               {kpis?.activeLoomsCount ?? 0}
             </span>
-            <span className="text-xs font-mono text-slate-400">/ 91 looms</span>
+            <span className="text-xs font-mono text-slate-400">/ {totalFactoryLooms} looms</span>
           </div>
         </div>
 
@@ -629,9 +637,9 @@ export function LoomSummarySection() {
           </div>
           <div className="mt-1.5 flex items-baseline gap-1.5">
             <span className="text-xl font-bold font-mono text-slate-900">
-              {kpis?.idleLoomsCount ?? Math.max(0, 91 - (kpis?.activeLoomsCount ?? 0))}
+              {kpis?.idleLoomsCount ?? Math.max(0, totalFactoryLooms - (kpis?.activeLoomsCount ?? 0))}
             </span>
-            <span className="text-xs font-mono text-slate-400">/ 91 idle</span>
+            <span className="text-xs font-mono text-slate-400">/ {totalFactoryLooms} idle</span>
           </div>
         </div>
 
@@ -643,7 +651,7 @@ export function LoomSummarySection() {
           </div>
           <div className="mt-1.5 flex items-baseline gap-1.5">
             <span className="text-xl font-bold font-mono text-slate-900">
-              91
+              {totalFactoryLooms}
             </span>
             <span className="text-xs text-slate-400">Circular Looms</span>
           </div>
@@ -702,7 +710,7 @@ export function LoomSummarySection() {
                       : "text-slate-600 hover:text-slate-900"
                   }`}
                 >
-                  Loom Shed (1–91)
+                  Loom Shed (1–{totalFactoryLooms})
                 </button>
               </div>
             </div>
@@ -867,7 +875,7 @@ export function LoomSummarySection() {
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
               <div className="flex items-center gap-2">
                 <span className="text-xs font-semibold text-slate-900">
-                  Loom Shed Machine Grid (1–91)
+                  Loom Shed Machine Grid (1–{totalFactoryLooms})
                 </span>
                 <span className="text-[11px] text-slate-400">
                   {isReadOnly ? "• Read-only overview" : "• Click any machine to assign or edit"}
@@ -883,7 +891,7 @@ export function LoomSummarySection() {
                     loomStatusFilter === "ALL" ? "bg-white text-slate-900 shadow-2xs font-semibold" : "text-slate-600"
                   }`}
                 >
-                  All (91)
+                  All ({totalFactoryLooms})
                 </button>
                 <button
                   type="button"
@@ -1039,7 +1047,7 @@ export function LoomSummarySection() {
           {/* Sub-bar with secondary actions */}
           <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-100 text-xs">
             <span className="text-[11px] font-medium text-slate-500 font-mono">
-              91 Circular Looms Shed
+              {totalFactoryLooms} Circular Looms Shed
             </span>
 
             <div className="flex items-center gap-1.5">
@@ -1092,7 +1100,7 @@ export function LoomSummarySection() {
                 <span className="text-lg font-bold font-mono text-emerald-950">
                   {kpis?.activeLoomsCount ?? 0}
                 </span>
-                <span className="text-[10px] font-mono text-emerald-700">/ 91</span>
+                <span className="text-[10px] font-mono text-emerald-700">/ {totalFactoryLooms}</span>
               </div>
             </div>
 
@@ -1125,9 +1133,9 @@ export function LoomSummarySection() {
               </div>
               <div className="mt-1 flex items-baseline gap-1">
                 <span className="text-lg font-bold font-mono text-amber-950">
-                  {kpis?.idleLoomsCount ?? Math.max(0, 91 - (kpis?.activeLoomsCount ?? 0))}
+                  {kpis?.idleLoomsCount ?? Math.max(0, totalFactoryLooms - (kpis?.activeLoomsCount ?? 0))}
                 </span>
-                <span className="text-[10px] font-mono text-amber-700">/ 91 idle</span>
+                <span className="text-[10px] font-mono text-amber-700">/ {totalFactoryLooms} idle</span>
               </div>
             </div>
 
@@ -1137,7 +1145,7 @@ export function LoomSummarySection() {
                 <LayoutGrid className="h-3 w-3 text-slate-400" />
               </div>
               <div className="mt-1 flex items-baseline gap-1">
-                <span className="text-lg font-bold font-mono text-slate-900">91</span>
+                <span className="text-lg font-bold font-mono text-slate-900">{totalFactoryLooms}</span>
                 <span className="text-[10px] text-slate-500">Looms</span>
               </div>
             </div>
@@ -1165,7 +1173,7 @@ export function LoomSummarySection() {
                   : "text-slate-600 hover:text-slate-900"
               }`}
             >
-              Loom Shed (1–91)
+              Loom Shed (1–{totalFactoryLooms})
             </button>
           </div>
 
@@ -1325,7 +1333,7 @@ export function LoomSummarySection() {
                       : "text-slate-600"
                   }`}
                 >
-                  All (91)
+                  All ({totalFactoryLooms})
                 </button>
                 <button
                   type="button"
@@ -1344,7 +1352,7 @@ export function LoomSummarySection() {
             {/* 5-Column Touch Grid */}
             <div className="bg-white p-3 rounded-xl border border-slate-200/90 shadow-2xs space-y-2">
               <div className="flex items-center justify-between text-[11px] text-slate-500 pb-1 border-b border-slate-100">
-                <span className="font-semibold text-slate-700">1–91 Machine Matrix</span>
+                <span className="font-semibold text-slate-700">1–{totalFactoryLooms} Machine Matrix</span>
                 <span>Tap machine to assign</span>
               </div>
 
@@ -1645,7 +1653,7 @@ export function LoomSummarySection() {
               <div className="space-y-2">
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-medium text-slate-700">
-                    Allocated Looms: <strong>{bulkSelectedLooms.length}</strong> of 91
+                    Allocated Looms: <strong>{bulkSelectedLooms.length}</strong> of {totalFactoryLooms}
                   </span>
                   <div className="flex items-center gap-1">
                     <button
@@ -1668,32 +1676,22 @@ export function LoomSummarySection() {
 
                 {/* Range Buttons */}
                 <div className="flex flex-wrap gap-1">
-                  {[
-                    [1, 10],
-                    [11, 20],
-                    [21, 30],
-                    [31, 40],
-                    [41, 50],
-                    [51, 60],
-                    [61, 70],
-                    [71, 80],
-                    [81, 91],
-                  ].map(([start, end]) => (
+                  {loomRangeBuckets.map(({ start, end, label }) => (
                     <button
                       key={`${start}-${end}`}
                       type="button"
                       onClick={() => handleSelectLoomRange(start, end)}
                       className="px-2 py-0.5 text-[10px] bg-slate-50 hover:bg-slate-100 text-slate-600 border border-slate-200 rounded cursor-pointer"
                     >
-                      +{start}..{end}
+                      {label}
                     </button>
                   ))}
                 </div>
 
-                {/* 1–91 Grid */}
+                {/* 1–N Grid */}
                 <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-200 space-y-2">
                   <div className="grid grid-cols-5 sm:grid-cols-10 md:grid-cols-13 gap-1.5 max-h-56 overflow-y-auto p-0.5">
-                    {Array.from({ length: 91 }, (_, i) => i + 1).map((loomNo) => {
+                    {Array.from({ length: totalFactoryLooms }, (_, i) => i + 1).map((loomNo) => {
                       const isSelected = bulkSelectedLooms.includes(loomNo);
                       const currentOwner = rawLoomList.find((l) => l.loomNumber === loomNo)?.activeRecipe;
                       const isOtherOwner = !!currentOwner && currentOwner.toLowerCase() !== bulkSelectedRecipe.toLowerCase();
@@ -1803,7 +1801,7 @@ export function LoomSummarySection() {
                   Reset All Loom Assignments to Blank?
                 </h3>
                 <p className="text-xs text-slate-500 mt-1">
-                  This will clear all 91 circular loom allocations and give you a completely clean, blank slate. You can then manually assign qualities to looms one by one.
+                  This will clear all {totalFactoryLooms} circular loom allocations and give you a completely clean, blank slate. You can then manually assign qualities to looms one by one.
                 </p>
               </div>
             </div>
