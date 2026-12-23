@@ -377,7 +377,7 @@ export function PostProductionSection({ date, shiftId, shiftName }: PostProducti
   ].filter(Boolean);
   const effSubLabel =
     effBreakdown.hasPp && effBreakdown.hasLpp
-      ? `PP ${effBreakdown.ppEfficiency}% · LPP ${effBreakdown.lppEfficiency}%`
+      ? `PP ${effBreakdown.ppEfficiency}% + LPP ${effBreakdown.lppEfficiency}%`
       : effBreakdown.hasLpp
       ? `LPP / ${(effBreakdown.lppCapacityKg / 1000).toFixed(1)}t`
       : `PP / ${(effBreakdown.ppCapacityKg / 1000).toFixed(1)}t`;

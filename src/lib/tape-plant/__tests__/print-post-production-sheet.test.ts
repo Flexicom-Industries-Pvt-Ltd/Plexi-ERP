@@ -70,8 +70,8 @@ describe("Tape Plant Post Production Print Engine", () => {
     expect(html).toContain("5,453");
     // Gap: Done (5530) - Planned (5500) = +30 surplus
     expect(html).toContain("+30");
-    // Mixed LPP (2480 / 8907 = 27.8%) & PP (3050 / 10302 = 29.6%) -> average = (27.8 + 29.6) / 2 = 28.7%
-    expect(html).toContain("28.7%");
+    // Mixed LPP (2480 / 8907 = 27.843%) + PP (3050 / 10302 = 29.606%) -> 57.4% of 12h shift capacity
+    expect(html).toContain("57.4%");
   });
 
   it("calculates quality-specific PP (10,302 KG) & LPP (8,907 KG) efficiency and signed Done-Planned gap", () => {
@@ -90,14 +90,26 @@ describe("Tape Plant Post Production Print Engine", () => {
     ]);
     expect(lppOnly.overallEfficiency).toBe(100);
 
-    // Combined PP + LPP -> average of PP efficiency & LPP efficiency
-    const mixed = computeTapePlantShiftEfficiencyBreakdown([
-      { recipeQuality: "AMB / PP / WHT / 500 / 76 / S1", productionDoneKg: 10302 },
+    // Mixed 12h shift (half PP + half LPP = 100% of 12h machine capacity)
+    const mixed12h = computeTapePlantShiftEfficiencyBreakdown([
+      { recipeQuality: "AMB / PP / WHT / 500 / 76 / S1", productionDoneKg: 5151 },
       { recipeQuality: "FERRUS / LPP / WH / 450 / 57 / S1", productionDoneKg: 4453.5 },
     ]);
-    expect(mixed.ppEfficiency).toBe(100);
-    expect(mixed.lppEfficiency).toBe(50);
-    expect(mixed.overallEfficiency).toBe(75);
+    expect(mixed12h.ppEfficiency).toBe(50);
+    expect(mixed12h.lppEfficiency).toBe(50);
+    expect(mixed12h.overallEfficiency).toBe(100);
+
+    // 24h ALL shifts view: Day ran 9,142 KG PP (88.7% of 12h) + Night ran 7,776 KG LPP (87.3% of 12h) -> 88.0% of 24h
+    const mixed24h = computeTapePlantShiftEfficiencyBreakdown(
+      [
+        { recipeQuality: "BVCL/PP/Y/490/76/HC", productionDoneKg: 9142 },
+        { recipeQuality: "AMB-NVCO/LPP/WHT/500/64/S1", productionDoneKg: 7776 },
+      ],
+      { shiftId: "ALL", shiftName: "All Shifts (Day + Night)" }
+    );
+    expect(mixed24h.ppEfficiency).toBe(44.4);
+    expect(mixed24h.lppEfficiency).toBe(43.7);
+    expect(mixed24h.overallEfficiency).toBe(88);
 
     // 24h ALL shifts view scales capacities 2x (PP: 20,604, LPP: 17,814)
     expect(
