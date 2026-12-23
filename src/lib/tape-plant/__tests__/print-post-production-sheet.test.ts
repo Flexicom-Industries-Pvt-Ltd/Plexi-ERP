@@ -4,9 +4,12 @@ import {
   PostProductionPrintData,
 } from "../print-post-production-sheet";
 import {
-  TAPE_PLANT_HOURLY_CAPACITY_KG,
-  TAPE_PLANT_SHIFT_CAPACITY_KG,
+  TAPE_PLANT_LPP_SHIFT_CAPACITY_KG,
+  TAPE_PLANT_PP_SHIFT_CAPACITY_KG,
+  computeProductionGapKg,
   computeTapePlantEfficiency,
+  computeTapePlantShiftEfficiencyBreakdown,
+  formatSignedKg,
   resolveTapePlantCapacityKg,
 } from "../post-production-sync";
 
@@ -65,21 +68,51 @@ describe("Tape Plant Post Production Print Engine", () => {
     expect(html).toContain("77");
     // Net output: 5530 - 77 = 5453
     expect(html).toContain("5,453");
-    // Efficiency: (5530 / 10200) * 100 = 54.2%
-    expect(html).toContain("54.2%");
+    // Gap: Done (5530) - Planned (5500) = +30 surplus
+    expect(html).toContain("+30");
+    // Mixed LPP (2480 / 8907 = 27.8%) & PP (3050 / 10302 = 29.6%) -> average = (27.8 + 29.6) / 2 = 28.7%
+    expect(html).toContain("28.7%");
   });
 
-  it("calculates efficiency from 850 KG/hr x 12h = 10,200 KG machine capacity", () => {
-    expect(TAPE_PLANT_HOURLY_CAPACITY_KG).toBe(850);
-    expect(TAPE_PLANT_SHIFT_CAPACITY_KG).toBe(10200);
-    expect(computeTapePlantEfficiency(10200, 10200)).toBe(100);
-    expect(computeTapePlantEfficiency(5100, 10200)).toBe(50);
-    expect(computeTapePlantEfficiency(5530, 10200)).toBe(54.2);
+  it("calculates quality-specific PP (10,302 KG) & LPP (8,907 KG) efficiency and signed Done-Planned gap", () => {
+    expect(TAPE_PLANT_PP_SHIFT_CAPACITY_KG).toBe(10302);
+    expect(TAPE_PLANT_LPP_SHIFT_CAPACITY_KG).toBe(8907);
 
-    // 24h ALL shifts view uses 20,400 KG combined capacity
-    expect(resolveTapePlantCapacityKg({ shiftId: "shift_day", shiftName: "Day" })).toBe(10200);
-    expect(resolveTapePlantCapacityKg({ shiftId: "ALL", shiftName: "All Shifts (Day + Night)" })).toBe(20400);
-    expect(computeTapePlantEfficiency(17000, resolveTapePlantCapacityKg({ shiftId: "ALL" }))).toBe(83.3);
+    // Single PP quality (12h)
+    const ppOnly = computeTapePlantShiftEfficiencyBreakdown([
+      { recipeQuality: "BVCL / PP / Y / 490 / 76 / HC", productionDoneKg: 5151 },
+    ]);
+    expect(ppOnly.overallEfficiency).toBe(50);
+
+    // Single LPP quality (12h)
+    const lppOnly = computeTapePlantShiftEfficiencyBreakdown([
+      { recipeQuality: "LOCAL / LPP / Y / 500 / 64 / HC", productionDoneKg: 8907 },
+    ]);
+    expect(lppOnly.overallEfficiency).toBe(100);
+
+    // Combined PP + LPP -> average of PP efficiency & LPP efficiency
+    const mixed = computeTapePlantShiftEfficiencyBreakdown([
+      { recipeQuality: "AMB / PP / WHT / 500 / 76 / S1", productionDoneKg: 10302 },
+      { recipeQuality: "FERRUS / LPP / WH / 450 / 57 / S1", productionDoneKg: 4453.5 },
+    ]);
+    expect(mixed.ppEfficiency).toBe(100);
+    expect(mixed.lppEfficiency).toBe(50);
+    expect(mixed.overallEfficiency).toBe(75);
+
+    // 24h ALL shifts view scales capacities 2x (PP: 20,604, LPP: 17,814)
+    expect(
+      resolveTapePlantCapacityKg({ recipeQuality: "AMB/PP", shiftId: "ALL", shiftName: "All Shifts (Day + Night)" })
+    ).toBe(20604);
+    expect(
+      resolveTapePlantCapacityKg({ recipeQuality: "FERRUS/LPP", shiftId: "ALL", shiftName: "All Shifts (Day + Night)" })
+    ).toBe(17814);
+    expect(computeTapePlantEfficiency(10302, 20604)).toBe(50);
+
+    // Signed Gap: Done - Planned (+ for surplus, - for shortfall)
+    expect(computeProductionGapKg(3758, 3000)).toBe(758);
+    expect(formatSignedKg(758)).toBe("+758");
+    expect(computeProductionGapKg(16918, 18000)).toBe(-1082);
+    expect(formatSignedKg(-1082)).toBe("-1,082");
   });
 
   it("should render per-recipe entries and official sign-offs", () => {

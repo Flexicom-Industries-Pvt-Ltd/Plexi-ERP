@@ -117,10 +117,10 @@ describe("Tape Plant Post-Production Day/Night Carryover & ALL Aggregation", () 
     expect(nightBoth.originalPlannedKg).toBe(3000);
     expect(nightBoth.carryoverDoneKg).toBe(1024);
     expect(nightBoth.carryoverWasteKg).toBe(29);
-    // Remaining target in Night = 3000 - 1024 = 1976
+    // Remaining target in Night = 3000 - 1024 = 1976; Done - Planned = 1500 - 1976 = -476
     expect(nightBoth.plannedProductionKg).toBe(1976);
     expect(nightBoth.productionDoneKg).toBe(1500);
-    expect(nightBoth.gapKg).toBe(476);
+    expect(nightBoth.gapKg).toBe(-476);
     expect(nightBoth.wasteKg).toBe(35);
 
     const nightSingle = nightView.entries.find((e) => e.recipeQuality === "AMB/PP/WHT/500/76/S1")!;
@@ -144,7 +144,7 @@ describe("Tape Plant Post-Production Day/Night Carryover & ALL Aggregation", () 
     expect(both.plannedProductionKg).toBe(3000);
     expect(both.productionDoneKg).toBe(2524); // 1024 + 1500
     expect(both.wasteKg).toBe(64); // 29 + 35
-    expect(both.gapKg).toBe(476); // 3000 - 2524
+    expect(both.gapKg).toBe(-476); // 2524 - 3000 (shortfall)
     expect(both.netProductionKg).toBe(2460); // 2524 - 64
     expect(both.shiftBreakdown).toEqual({
       dayDoneKg: 1024,

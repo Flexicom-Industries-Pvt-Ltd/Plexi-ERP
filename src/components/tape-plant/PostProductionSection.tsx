@@ -28,8 +28,9 @@ import { AutoSaveStatusPill } from "@/components/production/AutoSaveStatusPill";
 import { useDebouncedAutoSave } from "@/hooks/useDebouncedAutoSave";
 import { useModulePermissions } from "@/components/providers/PermissionsProvider";
 import {
-  computeTapePlantEfficiency,
-  resolveTapePlantCapacityKg,
+  computeProductionGapKg,
+  computeTapePlantShiftEfficiencyBreakdown,
+  formatSignedKg,
 } from "@/lib/tape-plant/post-production-sync";
 
 const PostProductionPrintPreviewModal = dynamic(
@@ -363,10 +364,23 @@ export function PostProductionSection({ date, shiftId, shiftName }: PostProducti
   const totalPlannedKg = entries.reduce((acc, e) => acc + (Number(e.plannedProductionKg) || 0), 0);
   const totalDoneKg = entries.reduce((acc, e) => acc + (Number(e.productionDoneKg) || 0), 0);
   const totalWasteKg = entries.reduce((acc, e) => acc + (Number(e.wasteKg) || 0), 0);
-  const totalGapKg = totalPlannedKg - totalDoneKg;
+  const totalGapKg = computeProductionGapKg(totalDoneKg, totalPlannedKg);
   const totalNetKg = totalDoneKg - totalWasteKg;
-  const shiftCapacityKg = resolveTapePlantCapacityKg({ shiftId, shiftName });
-  const overallEfficiency = computeTapePlantEfficiency(totalDoneKg, shiftCapacityKg);
+  const effBreakdown = computeTapePlantShiftEfficiencyBreakdown(entries, {
+    shiftId,
+    shiftName,
+  });
+  const overallEfficiency = effBreakdown.overallEfficiency;
+  const effTooltipParts = [
+    effBreakdown.hasPp ? `PP: ${effBreakdown.ppEfficiency}% (vs ${effBreakdown.ppCapacityKg.toLocaleString()} KG)` : null,
+    effBreakdown.hasLpp ? `LPP: ${effBreakdown.lppEfficiency}% (vs ${effBreakdown.lppCapacityKg.toLocaleString()} KG)` : null,
+  ].filter(Boolean);
+  const effSubLabel =
+    effBreakdown.hasPp && effBreakdown.hasLpp
+      ? `PP ${effBreakdown.ppEfficiency}% · LPP ${effBreakdown.lppEfficiency}%`
+      : effBreakdown.hasLpp
+      ? `LPP / ${(effBreakdown.lppCapacityKg / 1000).toFixed(1)}t`
+      : `PP / ${(effBreakdown.ppCapacityKg / 1000).toFixed(1)}t`;
 
   const handleSave = async (submitStatus: "SAVED" | "SUBMITTED") => {
     if (isReadOnly) return;
@@ -673,13 +687,38 @@ export function PostProductionSection({ date, shiftId, shiftName }: PostProducti
               </div>
             </div>
 
-            <div className="p-2.5 sm:p-3 bg-amber-50/50 rounded-xl border border-amber-200 shadow-sm">
-              <div className="flex items-center justify-between text-amber-700 mb-1">
+            <div
+              className={`p-2.5 sm:p-3 rounded-xl border shadow-sm ${
+                totalGapKg >= 0
+                  ? "bg-emerald-50/50 border-emerald-200"
+                  : "bg-amber-50/50 border-amber-200"
+              }`}
+            >
+              <div
+                className={`flex items-center justify-between mb-1 ${
+                  totalGapKg >= 0 ? "text-emerald-700" : "text-amber-700"
+                }`}
+              >
                 <span className="text-[10px] sm:text-[11px] font-bold uppercase">Gap</span>
-                <AlertCircle className="h-3.5 w-3.5 text-amber-500" />
+                <AlertCircle
+                  className={`h-3.5 w-3.5 ${
+                    totalGapKg >= 0 ? "text-emerald-500" : "text-amber-500"
+                  }`}
+                />
               </div>
-              <div className="text-sm sm:text-base font-extrabold text-amber-900 font-mono">
-                {totalGapKg.toLocaleString()} <span className="text-[10px] sm:text-xs font-medium text-amber-600">KG</span>
+              <div
+                className={`text-sm sm:text-base font-extrabold font-mono ${
+                  totalGapKg >= 0 ? "text-emerald-900" : "text-amber-900"
+                }`}
+              >
+                {formatSignedKg(totalGapKg)}{" "}
+                <span
+                  className={`text-[10px] sm:text-xs font-medium ${
+                    totalGapKg >= 0 ? "text-emerald-600" : "text-amber-600"
+                  }`}
+                >
+                  KG
+                </span>
               </div>
             </div>
 
@@ -705,18 +744,22 @@ export function PostProductionSection({ date, shiftId, shiftName }: PostProducti
 
             <div
               className="p-2.5 sm:p-3 bg-indigo-50/50 rounded-xl border border-indigo-200 shadow-sm col-span-2 sm:col-span-1"
-              title={`Calculated vs machine capacity: ${shiftCapacityKg.toLocaleString()} KG (850 KG/hr)`}
+              title={
+                effTooltipParts.length > 0
+                  ? effTooltipParts.join(" | ")
+                  : `PP capacity: ${effBreakdown.ppCapacityKg.toLocaleString()} KG · LPP capacity: ${effBreakdown.lppCapacityKg.toLocaleString()} KG`
+              }
             >
               <div className="flex items-center justify-between text-indigo-700 mb-1">
                 <span className="text-[10px] sm:text-[11px] font-bold uppercase">Efficiency</span>
                 <Layers className="h-3.5 w-3.5 text-indigo-500" />
               </div>
-              <div className="flex items-baseline gap-1.5">
+              <div className="flex items-baseline gap-1.5 flex-wrap">
                 <span className="text-sm sm:text-base font-extrabold text-indigo-950 font-mono">
                   {overallEfficiency}%
                 </span>
                 <span className="text-[10px] font-mono text-indigo-600/80">
-                  / {(shiftCapacityKg / 1000).toFixed(1)}t
+                  {effSubLabel}
                 </span>
               </div>
             </div>
@@ -815,7 +858,7 @@ export function PostProductionSection({ date, shiftId, shiftName }: PostProducti
               const isExpanded = expandedRuns.has(index);
               const planned = Number(entry.plannedProductionKg) || 0;
               const done = Number(entry.productionDoneKg) || 0;
-              const gap = planned - done;
+              const gap = computeProductionGapKg(done, planned);
               const waste = Number(entry.wasteKg) || 0;
               const net = done - waste;
               const isBoth = Boolean(entry.isDayNight);
@@ -926,13 +969,13 @@ export function PostProductionSection({ date, shiftId, shiftName }: PostProducti
 
                         <div className="grid grid-cols-2 gap-2">
                           <div className="space-y-0.5">
-                            <label className="text-[10px] font-bold text-slate-500 block truncate">Gap (Planned - Done)</label>
+                            <label className="text-[10px] font-bold text-slate-500 block truncate">Gap (Done - Planned)</label>
                             <div
                               className={`h-8 px-2.5 flex items-center justify-end font-mono font-extrabold text-xs bg-white border rounded ${
-                                gap <= 0 ? "text-emerald-700 border-emerald-300" : "text-amber-700 border-amber-200"
+                                gap >= 0 ? "text-emerald-700 border-emerald-300" : "text-amber-700 border-amber-200"
                               }`}
                             >
-                              {gap.toLocaleString()} KG
+                              {formatSignedKg(gap)} KG
                             </div>
                           </div>
 
@@ -994,7 +1037,7 @@ export function PostProductionSection({ date, shiftId, shiftName }: PostProducti
             {entries.map((entry, index) => {
               const planned = Number(entry.plannedProductionKg) || 0;
               const done = Number(entry.productionDoneKg) || 0;
-              const gap = planned - done;
+              const gap = computeProductionGapKg(done, planned);
               const waste = Number(entry.wasteKg) || 0;
               const net = done - waste;
               const isBoth = Boolean(entry.isDayNight);
@@ -1086,17 +1129,17 @@ export function PostProductionSection({ date, shiftId, shiftName }: PostProducti
                       />
                     </div>
 
-                    {/* Gap KG (Auto-calculated: Planned - Done) */}
+                    {/* Gap KG (Auto-calculated: Done - Planned) */}
                     <div className="p-3 bg-slate-100/70">
                       <label className="block text-[11px] font-extrabold text-slate-700 uppercase mb-1">
                         Gap (KG)
                       </label>
                       <div
                         className={`h-8 px-2.5 flex items-center justify-end font-mono font-extrabold text-xs bg-white border rounded ${
-                          gap <= 0 ? "text-emerald-700 border-emerald-300" : "text-amber-700 border-amber-200"
+                          gap >= 0 ? "text-emerald-700 border-emerald-300" : "text-amber-700 border-amber-200"
                         }`}
                       >
-                        {gap.toLocaleString()} KG
+                        {formatSignedKg(gap)} KG
                       </div>
                     </div>
 
