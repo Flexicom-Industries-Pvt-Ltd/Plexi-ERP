@@ -76,10 +76,13 @@ export interface TapePlantEfficiencyBreakdown {
 }
 
 /**
- * Calculates per-category (PP vs 10,302 KG, LPP vs 8,907 KG per 12h shift) and overall efficiency:
- * - Only PP active -> ppEfficiency
- * - Only LPP active -> lppEfficiency
- * - Both PP & LPP active -> average of (ppEfficiency + lppEfficiency) / 2
+ * Calculates per-category and overall Tape Plant efficiency against the available
+ * shift hours (12h per single shift, 24h for ALL Day+Night, N*12h for multi-shift reports):
+ * - Single 12h shift: PP uses 10,302 KG base, LPP uses 8,907 KG base
+ * - Combined 24h (ALL): 20,604 KG PP base, 17,814 KG LPP base
+ * - Combined utilization = (ppDone / ppCapacityKg + lppDone / lppCapacityKg) * 100
+ *   (So 9,142 KG PP in Day [88.7%] + 7,776 KG LPP in Night [87.3%] = 88.0% in 24h ALL view,
+ *   never double-divided into 44% across 48h.)
  */
 export function computeTapePlantShiftEfficiencyBreakdown(
   entries: ReadonlyArray<{
@@ -113,14 +116,10 @@ export function computeTapePlantShiftEfficiencyBreakdown(
   const ppEfficiency = hasPp ? computeTapePlantEfficiency(ppDoneKg, ppCapacityKg) : 0;
   const lppEfficiency = hasLpp ? computeTapePlantEfficiency(lppDoneKg, lppCapacityKg) : 0;
 
-  let overallEfficiency = 0;
-  if (hasPp && hasLpp) {
-    overallEfficiency = Number(((ppEfficiency + lppEfficiency) / 2).toFixed(1));
-  } else if (hasPp) {
-    overallEfficiency = ppEfficiency;
-  } else if (hasLpp) {
-    overallEfficiency = lppEfficiency;
-  }
+  const rawTotalPct =
+    (hasPp && ppCapacityKg > 0 ? (ppDoneKg / ppCapacityKg) * 100 : 0) +
+    (hasLpp && lppCapacityKg > 0 ? (lppDoneKg / lppCapacityKg) * 100 : 0);
+  const overallEfficiency = rawTotalPct > 0 ? Number(rawTotalPct.toFixed(1)) : 0;
 
   return {
     overallEfficiency,
