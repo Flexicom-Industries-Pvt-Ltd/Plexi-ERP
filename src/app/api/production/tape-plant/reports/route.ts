@@ -2,8 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { requireTapePlantApiPermission } from "@/lib/tape-plant/permissions";
 import {
-  TAPE_PLANT_SHIFT_CAPACITY_KG,
-  computeTapePlantEfficiency,
+  computeProductionGapKg,
+  computeTapePlantShiftEfficiencyBreakdown,
 } from "@/lib/tape-plant/post-production-sync";
 
 export const dynamic = "force-dynamic";
@@ -62,14 +62,23 @@ export async function GET(request: NextRequest) {
     });
 
     // 1. Granular Production Summary records
+    const allEffEntries: Array<{ recipeQuality: string; productionDoneKg: number }> = [];
+    const effEntriesBySummaryId = new Map<
+      string,
+      Array<{ recipeQuality: string; productionDoneKg: number }>
+    >();
+    const netEffEntriesBySummaryId = new Map<
+      string,
+      Array<{ recipeQuality: string; productionDoneKg: number }>
+    >();
+
     const summary = postProductions.map((p: any) => {
       const shiftPlans = plans.filter((pl: any) => pl.date === p.date && (pl.shiftId === p.shiftId || pl.isDayNight));
       const plannedKg = p.plannedProductionKg || shiftPlans.reduce((sum, pl) => sum + (pl.plannedQtyKg || 0), 0);
       const doneKg = p.productionDoneKg || 0;
-      const gapKg = plannedKg - doneKg;
+      const gapKg = computeProductionGapKg(doneKg, plannedKg);
       const wasteKg = p.wasteKg || 0;
       const netKg = doneKg - wasteKg;
-      const efficiency = computeTapePlantEfficiency(doneKg, TAPE_PLANT_SHIFT_CAPACITY_KG);
       const wasteRate = doneKg > 0 ? Number(((wasteKg / doneKg) * 100).toFixed(2)) : 0;
       const opName = (p.operatorName && p.operatorName.trim()) ? p.operatorName.trim() : "Unassigned / General";
 
@@ -77,6 +86,40 @@ export async function GET(request: NextRequest) {
         p.recipeQuality ||
         Array.from(new Set(shiftPlans.map((pl) => pl.recipeQuality).filter(Boolean))).join(", ") ||
         "—";
+
+      const rawEntries = Array.isArray(p.entries) ? (p.entries as any[]) : [];
+      const matchingEntries = recipeQuality
+        ? rawEntries.filter((ee) =>
+            String(ee?.recipeQuality || "").toLowerCase().includes(recipeQuality.toLowerCase())
+          )
+        : rawEntries;
+
+      const recordEffEntries =
+        matchingEntries.length > 0
+          ? matchingEntries.map((ee) => ({
+              recipeQuality: String(ee?.recipeQuality || combinedRecipe || ""),
+              productionDoneKg: Number(ee?.productionDoneKg) || 0,
+            }))
+          : [{ recipeQuality: combinedRecipe, productionDoneKg: doneKg }];
+
+      const recordNetEffEntries =
+        matchingEntries.length > 0
+          ? matchingEntries.map((ee) => ({
+              recipeQuality: String(ee?.recipeQuality || combinedRecipe || ""),
+              productionDoneKg: Math.max(
+                0,
+                (Number(ee?.productionDoneKg) || 0) - (Number(ee?.wasteKg) || 0)
+              ),
+            }))
+          : [{ recipeQuality: combinedRecipe, productionDoneKg: Math.max(0, netKg) }];
+
+      effEntriesBySummaryId.set(p.id, recordEffEntries);
+      netEffEntriesBySummaryId.set(p.id, recordNetEffEntries);
+      allEffEntries.push(...recordEffEntries);
+
+      const efficiency = computeTapePlantShiftEfficiencyBreakdown(recordEffEntries, {
+        shiftCount: 1,
+      }).overallEfficiency;
 
       return {
         id: p.id,
@@ -100,13 +143,15 @@ export async function GET(request: NextRequest) {
     // 2. Global Totals
     const totalPlannedKg = summary.reduce((sum, r) => sum + r.plannedKg, 0);
     const totalActualKg = summary.reduce((sum, r) => sum + r.actualKg, 0);
-    const totalGapKg = totalPlannedKg - totalActualKg;
+    const totalGapKg = computeProductionGapKg(totalActualKg, totalPlannedKg);
     const totalWasteKg = summary.reduce((sum, r) => sum + r.wasteKg, 0);
     const totalNetKg = totalActualKg - totalWasteKg;
     const avgWastePercent = totalActualKg > 0 ? Number(((totalWasteKg / totalActualKg) * 100).toFixed(2)) : 0;
     const avgEfficiencyPercent =
       summary.length > 0
-        ? computeTapePlantEfficiency(totalActualKg, summary.length * TAPE_PLANT_SHIFT_CAPACITY_KG)
+        ? computeTapePlantShiftEfficiencyBreakdown(allEffEntries, {
+            shiftCount: summary.length,
+          }).overallEfficiency
         : 0;
 
     // 3. Shift-Wise Aggregation
@@ -118,6 +163,8 @@ export async function GET(request: NextRequest) {
       actualKg: number;
       wasteKg: number;
       operators: Set<string>;
+      effEntries: Array<{ recipeQuality: string; productionDoneKg: number }>;
+      netEffEntries: Array<{ recipeQuality: string; productionDoneKg: number }>;
     }>();
 
     summary.forEach((r) => {
@@ -131,6 +178,8 @@ export async function GET(request: NextRequest) {
           actualKg: 0,
           wasteKg: 0,
           operators: new Set<string>(),
+          effEntries: [],
+          netEffEntries: [],
         });
       }
       const item = shiftMap.get(key)!;
@@ -139,16 +188,20 @@ export async function GET(request: NextRequest) {
       item.actualKg += r.actualKg;
       item.wasteKg += r.wasteKg;
       if (r.operatorName) item.operators.add(r.operatorName);
+      item.effEntries.push(...(effEntriesBySummaryId.get(r.id) || []));
+      item.netEffEntries.push(...(netEffEntriesBySummaryId.get(r.id) || []));
     });
 
     const shiftWise = Array.from(shiftMap.values()).map((s) => {
-      const gapKg = s.plannedKg - s.actualKg;
+      const gapKg = computeProductionGapKg(s.actualKg, s.plannedKg);
       const netKg = s.actualKg - s.wasteKg;
       const wastePercent = s.actualKg > 0 ? Number(((s.wasteKg / s.actualKg) * 100).toFixed(2)) : 0;
-      const efficiencyPercent = computeTapePlantEfficiency(
-        s.actualKg,
-        s.recordCount * TAPE_PLANT_SHIFT_CAPACITY_KG
-      );
+      const efficiencyPercent = computeTapePlantShiftEfficiencyBreakdown(s.effEntries, {
+        shiftCount: s.recordCount,
+      }).overallEfficiency;
+      const netEfficiencyPercent = computeTapePlantShiftEfficiencyBreakdown(s.netEffEntries, {
+        shiftCount: s.recordCount,
+      }).overallEfficiency;
       const productionShare = totalActualKg > 0 ? Number(((s.actualKg / totalActualKg) * 100).toFixed(1)) : 0;
 
       return {
@@ -162,6 +215,7 @@ export async function GET(request: NextRequest) {
         wastePercent,
         netKg,
         efficiencyPercent,
+        netEfficiencyPercent,
         productionShare,
         operators: Array.from(s.operators),
       };
@@ -175,6 +229,7 @@ export async function GET(request: NextRequest) {
       actualKg: number;
       wasteKg: number;
       shifts: Set<string>;
+      effEntries: Array<{ recipeQuality: string; productionDoneKg: number }>;
     }>();
 
     summary.forEach((r) => {
@@ -187,6 +242,7 @@ export async function GET(request: NextRequest) {
           actualKg: 0,
           wasteKg: 0,
           shifts: new Set<string>(),
+          effEntries: [],
         });
       }
       const item = opMap.get(key)!;
@@ -195,16 +251,16 @@ export async function GET(request: NextRequest) {
       item.actualKg += r.actualKg;
       item.wasteKg += r.wasteKg;
       if (r.shiftName) item.shifts.add(r.shiftName);
+      item.effEntries.push(...(effEntriesBySummaryId.get(r.id) || []));
     });
 
     const operatorWise = Array.from(opMap.values()).map((op) => {
-      const gapKg = op.plannedKg - op.actualKg;
+      const gapKg = computeProductionGapKg(op.actualKg, op.plannedKg);
       const netKg = op.actualKg - op.wasteKg;
       const wastePercent = op.actualKg > 0 ? Number(((op.wasteKg / op.actualKg) * 100).toFixed(2)) : 0;
-      const efficiencyPercent = computeTapePlantEfficiency(
-        op.actualKg,
-        op.shiftCount * TAPE_PLANT_SHIFT_CAPACITY_KG
-      );
+      const efficiencyPercent = computeTapePlantShiftEfficiencyBreakdown(op.effEntries, {
+        shiftCount: op.shiftCount,
+      }).overallEfficiency;
       const productionShare = totalActualKg > 0 ? Number(((op.actualKg / totalActualKg) * 100).toFixed(1)) : 0;
       const qualityScore = Number(Math.max(0, efficiencyPercent - (wastePercent * 2)).toFixed(1));
 
@@ -247,10 +303,7 @@ export async function GET(request: NextRequest) {
       plannedKg: s.plannedKg,
       actualKg: s.actualKg,
       efficiencyPercent: s.efficiencyPercent,
-      netEfficiencyPercent: computeTapePlantEfficiency(
-        s.netKg,
-        s.recordCount * TAPE_PLANT_SHIFT_CAPACITY_KG
-      ),
+      netEfficiencyPercent: s.netEfficiencyPercent,
       performanceTier: s.efficiencyPercent >= 98 ? "TOP_TIER" : s.efficiencyPercent >= 90 ? "ON_TARGET" : "BELOW_TARGET",
     })).sort((a, b) => b.efficiencyPercent - a.efficiencyPercent);
 

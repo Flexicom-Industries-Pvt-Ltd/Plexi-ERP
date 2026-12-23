@@ -13,6 +13,7 @@ import {
 } from "@/lib/tape-plant/print-report-sheet";
 import { DownloadPdfButton } from "@/components/shared/DownloadPdfButton";
 import { issueAndPrintDocument } from "@/lib/document-control/client-issue";
+import { formatSignedKg } from "@/lib/tape-plant/post-production-sync";
 import { IssueDocumentDescriptor } from "@/lib/document-control/document-registry";
 import { toast } from "sonner";
 
@@ -262,8 +263,8 @@ export function ReportPrintPreviewModal({
                 <span className="text-slate-500 block text-[10px] uppercase font-bold tracking-wider">
                   Variance / Gap
                 </span>
-                <span className={`text-sm sm:text-base font-black font-mono ${totals.totalGapKg <= 0 ? "text-emerald-700" : "text-amber-700"}`}>
-                  {totals.totalGapKg.toLocaleString()} <span className="text-xs font-normal">KG</span>
+                <span className={`text-sm sm:text-base font-black font-mono ${totals.totalGapKg >= 0 ? "text-emerald-700" : "text-amber-700"}`}>
+                  {formatSignedKg(totals.totalGapKg)} <span className="text-xs font-normal">KG</span>
                 </span>
               </div>
 
@@ -321,7 +322,7 @@ export function ReportPrintPreviewModal({
                           <td className="py-1.5 px-2.5 text-center font-mono border-r border-slate-200">{s.recordCount}</td>
                           <td className="py-1.5 px-2.5 text-right font-mono border-r border-slate-200">{s.plannedKg.toLocaleString()}</td>
                           <td className="py-1.5 px-2.5 text-right font-mono font-bold text-slate-900 bg-slate-50 border-r border-slate-200">{s.actualKg.toLocaleString()}</td>
-                          <td className={`py-1.5 px-2.5 text-right font-mono border-r border-slate-200 ${s.gapKg > 0 ? "text-amber-700" : "text-emerald-700"}`}>{s.gapKg.toLocaleString()}</td>
+                          <td className={`py-1.5 px-2.5 text-right font-mono border-r border-slate-200 ${s.gapKg >= 0 ? "text-emerald-700" : "text-amber-700"}`}>{formatSignedKg(s.gapKg)}</td>
                           <td className="py-1.5 px-2.5 text-right font-mono font-semibold text-rose-700 border-r border-slate-200">{s.wasteKg.toLocaleString()}</td>
                           <td className="py-1.5 px-2.5 text-right font-mono border-r border-slate-200">{s.wastePercent.toFixed(2)}%</td>
                           <td className="py-1.5 px-2.5 text-right font-mono font-bold text-emerald-800 border-r border-slate-200">{s.netKg.toLocaleString()}</td>
@@ -337,7 +338,7 @@ export function ReportPrintPreviewModal({
                         <td className="py-2 px-2.5 text-center font-mono border-r border-slate-300">{totals.recordCount}</td>
                         <td className="py-2 px-2.5 text-right font-mono border-r border-slate-300">{totals.totalPlannedKg.toLocaleString()}</td>
                         <td className="py-2 px-2.5 text-right font-mono font-black border-r border-slate-300">{totals.totalActualKg.toLocaleString()}</td>
-                        <td className="py-2 px-2.5 text-right font-mono border-r border-slate-300">{totals.totalGapKg.toLocaleString()}</td>
+                        <td className="py-2 px-2.5 text-right font-mono border-r border-slate-300">{formatSignedKg(totals.totalGapKg)}</td>
                         <td className="py-2 px-2.5 text-right font-mono text-rose-700 border-r border-slate-300">{totals.totalWasteKg.toLocaleString()}</td>
                         <td className="py-2 px-2.5 text-right font-mono border-r border-slate-300">{totals.avgWastePercent.toFixed(2)}%</td>
                         <td className="py-2 px-2.5 text-right font-mono text-emerald-800 border-r border-slate-300">{totals.totalNetKg.toLocaleString()}</td>
@@ -386,7 +387,7 @@ export function ReportPrintPreviewModal({
                           <td className="py-1.5 px-2 font-mono font-bold text-[10px] text-slate-900 border-r border-slate-200">{r.recipeQuality}</td>
                           <td className="py-1.5 px-2 text-right font-mono border-r border-slate-200">{r.plannedKg.toLocaleString()}</td>
                           <td className="py-1.5 px-2 text-right font-mono font-bold text-slate-900 bg-slate-50 border-r border-slate-200">{r.actualKg.toLocaleString()}</td>
-                          <td className={`py-1.5 px-2 text-right font-mono border-r border-slate-200 ${r.gapKg > 0 ? "text-amber-700" : "text-emerald-700"}`}>{r.gapKg.toLocaleString()}</td>
+                          <td className={`py-1.5 px-2 text-right font-mono border-r border-slate-200 ${r.gapKg >= 0 ? "text-emerald-700" : "text-amber-700"}`}>{formatSignedKg(r.gapKg)}</td>
                           <td className="py-1.5 px-2 text-right font-mono font-semibold text-rose-700 border-r border-slate-200">{r.wasteKg.toLocaleString()}</td>
                           <td className="py-1.5 px-2 text-right font-mono border-r border-slate-200">{r.wastePercent.toFixed(2)}%</td>
                           <td className="py-1.5 px-2 text-right font-mono font-bold text-emerald-800 border-r border-slate-200">{r.netKg.toLocaleString()}</td>
@@ -400,7 +401,7 @@ export function ReportPrintPreviewModal({
                         <td colSpan={5} className="py-2 px-2 text-center border-r border-slate-300">TOTAL SUMMARY:</td>
                         <td className="py-2 px-2 text-right font-mono border-r border-slate-300">{totals.totalPlannedKg.toLocaleString()}</td>
                         <td className="py-2 px-2 text-right font-mono font-black border-r border-slate-300">{totals.totalActualKg.toLocaleString()}</td>
-                        <td className="py-2 px-2 text-right font-mono border-r border-slate-300">{totals.totalGapKg.toLocaleString()}</td>
+                        <td className="py-2 px-2 text-right font-mono border-r border-slate-300">{formatSignedKg(totals.totalGapKg)}</td>
                         <td className="py-2 px-2 text-right font-mono text-rose-700 border-r border-slate-300">{totals.totalWasteKg.toLocaleString()}</td>
                         <td className="py-2 px-2 text-right font-mono border-r border-slate-300">{totals.avgWastePercent.toFixed(2)}%</td>
                         <td className="py-2 px-2 text-right font-mono text-emerald-800 border-r border-slate-300">{totals.totalNetKg.toLocaleString()}</td>
