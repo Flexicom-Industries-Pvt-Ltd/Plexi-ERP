@@ -1,6 +1,8 @@
 import { PostProductionPrintData, resolvePostProductionShiftBadge } from "./print-post-production-sheet";
 import {
+  computeProductionGapKg,
   computeTapePlantEfficiency,
+  computeTapePlantShiftEfficiencyBreakdown,
   resolveTapePlantCapacityKg,
 } from "./post-production-sync";
 
@@ -37,21 +39,26 @@ export async function exportTapePlantPostProductionExcel(data: PostProductionPri
 
   const totalPlanned = entries.reduce((s, e) => s + (Number(e.plannedProductionKg) || 0), 0);
   const totalDone = entries.reduce((s, e) => s + (Number(e.productionDoneKg) || 0), 0);
-  const totalGap = totalPlanned - totalDone;
+  const totalGap = computeProductionGapKg(totalDone, totalPlanned);
   const totalWaste = entries.reduce((s, e) => s + (Number(e.wasteKg) || 0), 0);
   const totalNet = totalDone - totalWaste;
   const totalWastePct = totalDone > 0 ? Number(((totalWaste / totalDone) * 100).toFixed(1)) : 0;
-  const shiftCapacityKg = resolveTapePlantCapacityKg({ shiftId, shiftName });
-  const totalEfficiency = computeTapePlantEfficiency(totalDone, shiftCapacityKg);
+  const effBreakdown = computeTapePlantShiftEfficiencyBreakdown(entries, { shiftId, shiftName });
+  const totalEfficiency = effBreakdown.overallEfficiency;
 
   const dataRows = entries.map((entry, index) => {
     const planned = Number(entry.plannedProductionKg) || 0;
     const done = Number(entry.productionDoneKg) || 0;
-    const gap = planned - done;
+    const gap = computeProductionGapKg(done, planned);
     const waste = Number(entry.wasteKg) || 0;
     const wastePct = done > 0 ? Number(((waste / done) * 100).toFixed(1)) : 0;
     const net = done - waste;
-    const eff = computeTapePlantEfficiency(done, shiftCapacityKg);
+    const entryCapKg = resolveTapePlantCapacityKg({
+      recipeQuality: entry.recipeQuality,
+      shiftId,
+      shiftName,
+    });
+    const eff = computeTapePlantEfficiency(done, entryCapKg);
 
     return [
       index + 1,

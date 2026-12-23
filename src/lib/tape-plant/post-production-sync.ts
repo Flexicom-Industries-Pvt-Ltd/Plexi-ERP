@@ -1,21 +1,25 @@
 export const TAPE_PLANT_HOURLY_CAPACITY_KG = 850;
 export const TAPE_PLANT_SHIFT_HOURS = 12;
-export const TAPE_PLANT_SHIFT_CAPACITY_KG =
-  TAPE_PLANT_HOURLY_CAPACITY_KG * TAPE_PLANT_SHIFT_HOURS; // 10,200 KG per 12h shift
+export const TAPE_PLANT_PP_SHIFT_CAPACITY_KG = 10302; // 12h capacity for PP qualities
+export const TAPE_PLANT_LPP_SHIFT_CAPACITY_KG = 8907; // 12h capacity for LPP qualities
+export const TAPE_PLANT_SHIFT_CAPACITY_KG = TAPE_PLANT_PP_SHIFT_CAPACITY_KG;
 
-/**
- * Resolves Tape Plant theoretical machine capacity in KG for efficiency calculations:
- * - Single 12h shift (Day or Night): 850 KG/hr * 12 hr = 10,200 KG
- * - Combined 24h view (ALL / Day + Night): 20,400 KG
- * - Multi-shift aggregate (`shiftCount`): 10,200 * shiftCount KG
- */
-export function resolveTapePlantCapacityKg(options?: {
+export type TapePlantQualityCategory = "LPP" | "PP";
+
+export function getTapePlantQualityCategory(
+  recipeQuality?: string | null
+): TapePlantQualityCategory {
+  const upper = (recipeQuality || "").toUpperCase();
+  return upper.includes("LPP") ? "LPP" : "PP";
+}
+
+export function resolveTapePlantShiftMultiplier(options?: {
   shiftId?: string | null;
   shiftName?: string | null;
   shiftCount?: number;
 }): number {
   if (typeof options?.shiftCount === "number" && options.shiftCount > 0) {
-    return TAPE_PLANT_SHIFT_CAPACITY_KG * options.shiftCount;
+    return options.shiftCount;
   }
   const idUpper = (options?.shiftId || "").trim().toUpperCase();
   const nameUpper = (options?.shiftName || "").trim().toUpperCase();
@@ -25,7 +29,25 @@ export function resolveTapePlantCapacityKg(options?: {
     nameUpper.includes("DAY + NIGHT") ||
     nameUpper.includes("24H") ||
     nameUpper.includes("ALL SHIFTS");
-  return isAllShifts ? TAPE_PLANT_SHIFT_CAPACITY_KG * 2 : TAPE_PLANT_SHIFT_CAPACITY_KG;
+  return isAllShifts ? 2 : 1;
+}
+
+/**
+ * Resolves Tape Plant 12h (or scaled multi-shift / 24h) machine capacity in KG:
+ * - PP qualities: 10,302 KG per 12h shift (20,604 KG in 24h ALL view)
+ * - LPP qualities: 8,907 KG per 12h shift (17,814 KG in 24h ALL view)
+ */
+export function resolveTapePlantCapacityKg(options?: {
+  recipeQuality?: string | null;
+  category?: TapePlantQualityCategory;
+  shiftId?: string | null;
+  shiftName?: string | null;
+  shiftCount?: number;
+}): number {
+  const cat = options?.category ?? getTapePlantQualityCategory(options?.recipeQuality);
+  const baseCapacity =
+    cat === "LPP" ? TAPE_PLANT_LPP_SHIFT_CAPACITY_KG : TAPE_PLANT_PP_SHIFT_CAPACITY_KG;
+  return baseCapacity * resolveTapePlantShiftMultiplier(options);
 }
 
 /**
@@ -33,12 +55,97 @@ export function resolveTapePlantCapacityKg(options?: {
  */
 export function computeTapePlantEfficiency(
   productionDoneKg: number,
-  capacityKg: number = TAPE_PLANT_SHIFT_CAPACITY_KG
+  capacityKg: number = TAPE_PLANT_PP_SHIFT_CAPACITY_KG
 ): number {
   if (!Number.isFinite(productionDoneKg) || productionDoneKg <= 0 || capacityKg <= 0) {
     return 0;
   }
   return Number(((productionDoneKg / capacityKg) * 100).toFixed(1));
+}
+
+export interface TapePlantEfficiencyBreakdown {
+  overallEfficiency: number;
+  ppDoneKg: number;
+  lppDoneKg: number;
+  ppCapacityKg: number;
+  lppCapacityKg: number;
+  ppEfficiency: number;
+  lppEfficiency: number;
+  hasPp: boolean;
+  hasLpp: boolean;
+}
+
+/**
+ * Calculates per-category (PP vs 10,302 KG, LPP vs 8,907 KG per 12h shift) and overall efficiency:
+ * - Only PP active -> ppEfficiency
+ * - Only LPP active -> lppEfficiency
+ * - Both PP & LPP active -> average of (ppEfficiency + lppEfficiency) / 2
+ */
+export function computeTapePlantShiftEfficiencyBreakdown(
+  entries: ReadonlyArray<{
+    recipeQuality?: string | null;
+    productionDoneKg?: number | string | null;
+  }>,
+  options?: {
+    shiftId?: string | null;
+    shiftName?: string | null;
+    shiftCount?: number;
+  }
+): TapePlantEfficiencyBreakdown {
+  const ppCapacityKg = resolveTapePlantCapacityKg({ ...options, category: "PP" });
+  const lppCapacityKg = resolveTapePlantCapacityKg({ ...options, category: "LPP" });
+
+  let ppDoneKg = 0;
+  let lppDoneKg = 0;
+
+  for (const entry of entries) {
+    const done = Number(entry?.productionDoneKg) || 0;
+    if (done <= 0) continue;
+    if (getTapePlantQualityCategory(entry?.recipeQuality) === "LPP") {
+      lppDoneKg += done;
+    } else {
+      ppDoneKg += done;
+    }
+  }
+
+  const hasPp = ppDoneKg > 0;
+  const hasLpp = lppDoneKg > 0;
+  const ppEfficiency = hasPp ? computeTapePlantEfficiency(ppDoneKg, ppCapacityKg) : 0;
+  const lppEfficiency = hasLpp ? computeTapePlantEfficiency(lppDoneKg, lppCapacityKg) : 0;
+
+  let overallEfficiency = 0;
+  if (hasPp && hasLpp) {
+    overallEfficiency = Number(((ppEfficiency + lppEfficiency) / 2).toFixed(1));
+  } else if (hasPp) {
+    overallEfficiency = ppEfficiency;
+  } else if (hasLpp) {
+    overallEfficiency = lppEfficiency;
+  }
+
+  return {
+    overallEfficiency,
+    ppDoneKg: round2(ppDoneKg),
+    lppDoneKg: round2(lppDoneKg),
+    ppCapacityKg,
+    lppCapacityKg,
+    ppEfficiency,
+    lppEfficiency,
+    hasPp,
+    hasLpp,
+  };
+}
+
+/**
+ * Computes production variance / gap as (Done - Planned):
+ * positive (+) means surplus over target; negative (-) means shortfall.
+ */
+export function computeProductionGapKg(doneKg: number, plannedKg: number): number {
+  return round2((Number(doneKg) || 0) - (Number(plannedKg) || 0));
+}
+
+export function formatSignedKg(value: number): string {
+  if (!Number.isFinite(value) || value === 0) return "0";
+  return value > 0 ? `+${value.toLocaleString()}` : value.toLocaleString();
 }
 
 export interface PostProductionShiftInfo {
@@ -223,7 +330,7 @@ export function buildSingleShiftPostProductionEntries(params: {
     const wasteKg = toNumberOrEmpty(matchingEntry?.wasteKg);
     const numDone = Number(doneKg) || 0;
     const numWaste = Number(wasteKg) || 0;
-    const gapKg = round2(plannedKg - numDone);
+    const gapKg = round2(numDone - plannedKg);
     const netKg = round2(numDone - numWaste);
     const wastePercent: number | "" =
       matchingEntry?.wastePercent !== undefined &&
@@ -328,7 +435,7 @@ export function buildAllShiftsPostProductionEntries(params: {
       const totalWaste = hasAnyWaste ? round2(dayWasteKg + nightWasteKg) : "";
       const numDone = Number(totalDone) || 0;
       const numWaste = Number(totalWaste) || 0;
-      const gapKg = round2(originalPlannedKg - numDone);
+      const gapKg = round2(numDone - originalPlannedKg);
       const netKg = round2(numDone - numWaste);
       const wastePercent: number | "" = numDone > 0 ? round2((numWaste / numDone) * 100) : "";
 
@@ -367,7 +474,7 @@ export function buildAllShiftsPostProductionEntries(params: {
     const wasteKg = toNumberOrEmpty(matchingEntry?.wasteKg);
     const numDone = Number(doneKg) || 0;
     const numWaste = Number(wasteKg) || 0;
-    const gapKg = round2(originalPlannedKg - numDone);
+    const gapKg = round2(numDone - originalPlannedKg);
     const netKg = round2(numDone - numWaste);
     const wastePercent: number | "" =
       matchingEntry?.wastePercent !== undefined &&

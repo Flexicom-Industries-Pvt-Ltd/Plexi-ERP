@@ -175,7 +175,7 @@ export async function POST(request: NextRequest) {
           const plannedKg = Number(e.plannedProductionKg) || 0;
           const doneKg = e.productionDoneKg !== "" && e.productionDoneKg !== null && e.productionDoneKg !== undefined ? Number(e.productionDoneKg) : 0;
           const waste = e.wasteKg !== "" && e.wasteKg !== null && e.wasteKg !== undefined ? Number(e.wasteKg) : 0;
-          const gap = plannedKg - doneKg;
+          const gap = doneKg - plannedKg;
           const net = doneKg - waste;
           const calculatedWastePct =
             e.wastePercent !== "" && e.wastePercent !== null && e.wastePercent !== undefined
@@ -203,7 +203,7 @@ export async function POST(request: NextRequest) {
           };
         });
 
-        const totalGap = totalPlanned - totalDone;
+        const totalGap = totalDone - totalPlanned;
         const totalNet = totalDone - totalWaste;
         const totalWastePct = totalDone > 0 ? Number(((totalWaste / totalDone) * 100).toFixed(2)) : null;
         const combinedRecipeQuality = Array.from(new Set(processed.map((e) => e.recipeQuality).filter(Boolean))).join(", ");

@@ -5,6 +5,7 @@
  */
 
 import { TapePlantReportDataset } from "./reports-export";
+import { formatSignedKg } from "./post-production-sync";
 
 export interface PrintReportOptions {
   data: TapePlantReportDataset;
@@ -56,7 +57,7 @@ export function generateTapePlantReportHtml(options: PrintReportOptions): string
       <td style="text-align: center; font-family: monospace;">${s.recordCount}</td>
       <td style="text-align: right; font-family: monospace;">${s.plannedKg.toLocaleString()}</td>
       <td style="text-align: right; font-weight: 800; font-family: monospace; background-color: #f8fafc;">${s.actualKg.toLocaleString()}</td>
-      <td style="text-align: right; font-family: monospace; color: ${s.gapKg > 0 ? '#b45309' : '#047857'};">${s.gapKg.toLocaleString()}</td>
+      <td style="text-align: right; font-family: monospace; color: ${s.gapKg < 0 ? '#b45309' : '#047857'};">${formatSignedKg(s.gapKg)}</td>
       <td style="text-align: right; font-family: monospace; color: #b91c1c; font-weight: 600;">${s.wasteKg.toLocaleString()}</td>
       <td style="text-align: right; font-family: monospace;">${s.wastePercent.toFixed(2)}%</td>
       <td style="text-align: right; font-weight: 700; font-family: monospace; color: #065f46;">${s.netKg.toLocaleString()}</td>
@@ -74,7 +75,7 @@ export function generateTapePlantReportHtml(options: PrintReportOptions): string
       <td style="text-align: center; font-family: monospace;">${op.shiftCount}</td>
       <td style="text-align: right; font-family: monospace;">${op.plannedKg.toLocaleString()}</td>
       <td style="text-align: right; font-weight: 800; font-family: monospace; background-color: #f8fafc;">${op.actualKg.toLocaleString()}</td>
-      <td style="text-align: right; font-family: monospace; color: ${op.gapKg > 0 ? '#b45309' : '#047857'};">${op.gapKg.toLocaleString()}</td>
+      <td style="text-align: right; font-family: monospace; color: ${op.gapKg < 0 ? '#b45309' : '#047857'};">${formatSignedKg(op.gapKg)}</td>
       <td style="text-align: right; font-family: monospace; color: #b91c1c; font-weight: 600;">${op.wasteKg.toLocaleString()}</td>
       <td style="text-align: right; font-family: monospace;">${op.wastePercent.toFixed(2)}%</td>
       <td style="text-align: right; font-weight: 700; font-family: monospace; color: #065f46;">${op.netKg.toLocaleString()}</td>
@@ -150,7 +151,7 @@ export function generateTapePlantReportHtml(options: PrintReportOptions): string
       <td style="font-family: monospace; font-weight: 700; font-size: 7.5pt;">${r.recipeQuality}</td>
       <td style="text-align: right; font-family: monospace;">${r.plannedKg.toLocaleString()}</td>
       <td style="text-align: right; font-weight: 800; font-family: monospace; background-color: #f8fafc;">${r.actualKg.toLocaleString()}</td>
-      <td style="text-align: right; font-family: monospace; color: ${r.gapKg > 0 ? '#b45309' : '#047857'};">${r.gapKg.toLocaleString()}</td>
+      <td style="text-align: right; font-family: monospace; color: ${r.gapKg < 0 ? '#b45309' : '#047857'};">${formatSignedKg(r.gapKg)}</td>
       <td style="text-align: right; font-family: monospace; color: #b91c1c;">${r.wasteKg.toLocaleString()}</td>
       <td style="text-align: right; font-family: monospace;">${r.wastePercent.toFixed(2)}%</td>
       <td style="text-align: right; font-weight: 700; font-family: monospace; color: #065f46;">${r.netKg.toLocaleString()}</td>
@@ -412,7 +413,7 @@ export function generateTapePlantReportHtml(options: PrintReportOptions): string
         </td>
         <td style="width: 16%;">
           <div class="kpi-label">Variance / Gap</div>
-          <div class="kpi-val" style="color: ${totals.totalGapKg > 0 ? '#b45309' : '#047857'};">${totals.totalGapKg.toLocaleString()} <span style="font-size: 6.5pt; font-weight: normal;">KG</span></div>
+          <div class="kpi-val" style="color: ${totals.totalGapKg < 0 ? '#b45309' : '#047857'};">${formatSignedKg(totals.totalGapKg)} <span style="font-size: 6.5pt; font-weight: normal;">KG</span></div>
         </td>
         <td style="width: 16%;">
           <div class="kpi-label">Total Factory Waste</div>
@@ -458,7 +459,7 @@ export function generateTapePlantReportHtml(options: PrintReportOptions): string
             <td style="text-align: center; font-family: monospace;">${totals.recordCount}</td>
             <td style="text-align: right; font-family: monospace;">${totals.totalPlannedKg.toLocaleString()}</td>
             <td style="text-align: right; font-family: monospace; font-weight: 800; background-color: #f1f5f9;">${totals.totalActualKg.toLocaleString()}</td>
-            <td style="text-align: right; font-family: monospace;">${totals.totalGapKg.toLocaleString()}</td>
+            <td style="text-align: right; font-family: monospace;">${formatSignedKg(totals.totalGapKg)}</td>
             <td style="text-align: right; font-family: monospace;">${totals.totalWasteKg.toLocaleString()}</td>
             <td style="text-align: right; font-family: monospace;">${totals.avgWastePercent.toFixed(2)}%</td>
             <td style="text-align: right; font-family: monospace; font-weight: 700;">${totals.totalNetKg.toLocaleString()}</td>
@@ -499,7 +500,7 @@ export function generateTapePlantReportHtml(options: PrintReportOptions): string
             <td style="text-align: center; font-family: monospace;">${totals.recordCount}</td>
             <td style="text-align: right; font-family: monospace;">${totals.totalPlannedKg.toLocaleString()}</td>
             <td style="text-align: right; font-family: monospace; font-weight: 800; background-color: #f1f5f9;">${totals.totalActualKg.toLocaleString()}</td>
-            <td style="text-align: right; font-family: monospace;">${totals.totalGapKg.toLocaleString()}</td>
+            <td style="text-align: right; font-family: monospace;">${formatSignedKg(totals.totalGapKg)}</td>
             <td style="text-align: right; font-family: monospace;">${totals.totalWasteKg.toLocaleString()}</td>
             <td style="text-align: right; font-family: monospace;">${totals.avgWastePercent.toFixed(2)}%</td>
             <td style="text-align: right; font-family: monospace; font-weight: 700;">${totals.totalNetKg.toLocaleString()}</td>

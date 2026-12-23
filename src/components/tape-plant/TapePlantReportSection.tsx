@@ -24,6 +24,7 @@ import {
   TapePlantReportDataset,
   exportTapePlantReportsExcel,
 } from "@/lib/tape-plant/reports-export";
+import { formatSignedKg } from "@/lib/tape-plant/post-production-sync";
 import { ReportPrintPreviewModal } from "./ReportPrintPreviewModal";
 
 export type ReportSubTab =
@@ -766,8 +767,12 @@ export function TapePlantReportSection({ shifts }: TapePlantReportSectionProps) 
                           <td className="px-3 py-2.5 text-right font-mono font-bold text-slate-900">
                             {row.actualKg.toLocaleString()}
                           </td>
-                          <td className="px-3 py-2.5 text-right font-mono text-amber-700 font-semibold">
-                            {row.gapKg.toLocaleString()}
+                          <td
+                            className={`px-3 py-2.5 text-right font-mono font-semibold ${
+                              row.gapKg >= 0 ? "text-emerald-700" : "text-amber-700"
+                            }`}
+                          >
+                            {formatSignedKg(row.gapKg)}
                           </td>
                           <td className="px-3 py-2.5 text-right font-mono text-red-600 font-semibold">
                             {row.wasteKg.toLocaleString()}
@@ -1146,11 +1151,19 @@ export function TapePlantReportSection({ shifts }: TapePlantReportSectionProps) 
                             </div>
 
                             <div className="bg-white rounded-lg border border-slate-200/80 p-2.5">
-                              <span className="text-[10px] font-medium text-amber-700 uppercase tracking-wider block">
+                              <span
+                                className={`text-[10px] font-medium uppercase tracking-wider block ${
+                                  row.gapKg >= 0 ? "text-emerald-700" : "text-amber-700"
+                                }`}
+                              >
                                 Gap (KG)
                               </span>
-                              <div className="mt-1 font-mono font-bold text-amber-800 text-xs">
-                                {row.gapKg.toLocaleString()} KG
+                              <div
+                                className={`mt-1 font-mono font-bold text-xs ${
+                                  row.gapKg >= 0 ? "text-emerald-800" : "text-amber-800"
+                                }`}
+                              >
+                                {formatSignedKg(row.gapKg)} KG
                               </div>
                             </div>
 
