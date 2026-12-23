@@ -7,7 +7,10 @@
 
 import { resolvePlanningShiftLabel } from "./print-planning-sheet";
 import {
+  computeProductionGapKg,
   computeTapePlantEfficiency,
+  computeTapePlantShiftEfficiencyBreakdown,
+  formatSignedKg,
   resolveTapePlantCapacityKg,
 } from "./post-production-sync";
 
@@ -61,21 +64,26 @@ export function generatePostProductionSheetHtml(data: PostProductionPrintData): 
   // KPI Computations
   const totalPlannedKg = entries.reduce((s, e) => s + (Number(e.plannedProductionKg) || 0), 0);
   const totalDoneKg = entries.reduce((s, e) => s + (Number(e.productionDoneKg) || 0), 0);
-  const totalGapKg = totalPlannedKg - totalDoneKg;
+  const totalGapKg = computeProductionGapKg(totalDoneKg, totalPlannedKg);
   const totalWasteKg = entries.reduce((s, e) => s + (Number(e.wasteKg) || 0), 0);
   const totalNetKg = totalDoneKg - totalWasteKg;
-  const shiftCapacityKg = resolveTapePlantCapacityKg({ shiftId, shiftName });
-  const overallEfficiency = computeTapePlantEfficiency(totalDoneKg, shiftCapacityKg);
+  const effBreakdown = computeTapePlantShiftEfficiencyBreakdown(entries, { shiftId, shiftName });
+  const overallEfficiency = effBreakdown.overallEfficiency;
   const totalWastePercent = totalDoneKg > 0 ? ((totalWasteKg / totalDoneKg) * 100).toFixed(1) : "0.0";
 
   const rowsHtml = entries.map((entry, index) => {
     const planned = Number(entry.plannedProductionKg) || 0;
     const done = Number(entry.productionDoneKg) || 0;
-    const gap = planned - done;
+    const gap = computeProductionGapKg(done, planned);
     const waste = Number(entry.wasteKg) || 0;
     const wastePct = done > 0 ? ((waste / done) * 100).toFixed(1) : (Number(entry.wastePercent) || 0).toFixed(1);
     const net = done - waste;
-    const eff = computeTapePlantEfficiency(done, shiftCapacityKg);
+    const entryCapKg = resolveTapePlantCapacityKg({
+      recipeQuality: entry.recipeQuality,
+      shiftId,
+      shiftName,
+    });
+    const eff = computeTapePlantEfficiency(done, entryCapKg);
 
     const isEven = index % 2 === 1;
     const rowBg = isEven ? "background-color: #f8fafc;" : "background-color: #ffffff;";
@@ -97,8 +105,8 @@ export function generatePostProductionSheetHtml(data: PostProductionPrintData): 
         <td style="text-align: right; font-family: monospace; font-weight: 800; font-size: 8.5pt; color: #0284c7; background: #f0f9ff;">
           ${done > 0 ? done.toLocaleString() : "0"}
         </td>
-        <td style="text-align: right; font-family: monospace; font-weight: 700; font-size: 8pt; color: ${gap <= 0 ? "#15803d" : "#b45309"};">
-          ${gap !== 0 ? (gap > 0 ? `+${gap.toLocaleString()}` : gap.toLocaleString()) : "0"}
+        <td style="text-align: right; font-family: monospace; font-weight: 700; font-size: 8pt; color: ${gap >= 0 ? "#15803d" : "#b45309"};">
+          ${formatSignedKg(gap)}
         </td>
         <td style="text-align: right; font-family: monospace; font-size: 8pt; color: #dc2626;">
           ${waste > 0 ? waste.toLocaleString() : "0"}
@@ -327,7 +335,7 @@ export function generatePostProductionSheetHtml(data: PostProductionPrintData): 
         </td>
         <td style="width: 16.6%;">
           <div class="kpi-label">Total Gap</div>
-          <div class="kpi-val" style="color: ${totalGapKg <= 0 ? "#15803d" : "#b45309"};">${totalGapKg.toLocaleString()} <span style="font-size: 6.5pt; font-weight: normal;">KG</span></div>
+          <div class="kpi-val" style="color: ${totalGapKg >= 0 ? "#15803d" : "#b45309"};">${formatSignedKg(totalGapKg)} <span style="font-size: 6.5pt; font-weight: normal;">KG</span></div>
         </td>
         <td style="width: 16.6%;">
           <div class="kpi-label">Total Waste</div>
@@ -369,7 +377,7 @@ export function generatePostProductionSheetHtml(data: PostProductionPrintData): 
           <td colspan="3" style="text-align: right; font-weight: 900; font-size: 8pt; padding: 4px 6px;">SHIFT TOTALS:</td>
           <td style="text-align: right;">${totalPlannedKg.toLocaleString()}</td>
           <td style="text-align: right; color: #0284c7;">${totalDoneKg.toLocaleString()}</td>
-          <td style="text-align: right; color: ${totalGapKg <= 0 ? "#15803d" : "#b45309"};">${totalGapKg.toLocaleString()}</td>
+          <td style="text-align: right; color: ${totalGapKg >= 0 ? "#15803d" : "#b45309"};">${formatSignedKg(totalGapKg)}</td>
           <td style="text-align: right; color: #dc2626;">${totalWasteKg.toLocaleString()}</td>
           <td style="text-align: right; color: #dc2626;">${totalWastePercent}%</td>
           <td style="text-align: right; color: #15803d;">${totalNetKg.toLocaleString()}</td>

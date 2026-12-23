@@ -19,7 +19,10 @@ import {
   resolvePostProductionShiftBadge,
 } from "@/lib/tape-plant/print-post-production-sheet";
 import {
+  computeProductionGapKg,
   computeTapePlantEfficiency,
+  computeTapePlantShiftEfficiencyBreakdown,
+  formatSignedKg,
   resolveTapePlantCapacityKg,
 } from "@/lib/tape-plant/post-production-sync";
 import { DownloadPdfButton } from "@/components/shared/DownloadPdfButton";
@@ -64,11 +67,11 @@ export function PostProductionPrintPreviewModal({
 
   const totalPlannedKg = entries.reduce((s, e) => s + (Number(e.plannedProductionKg) || 0), 0);
   const totalDoneKg = entries.reduce((s, e) => s + (Number(e.productionDoneKg) || 0), 0);
-  const totalGapKg = totalPlannedKg - totalDoneKg;
+  const totalGapKg = computeProductionGapKg(totalDoneKg, totalPlannedKg);
   const totalWasteKg = entries.reduce((s, e) => s + (Number(e.wasteKg) || 0), 0);
   const totalNetKg = totalDoneKg - totalWasteKg;
-  const shiftCapacityKg = resolveTapePlantCapacityKg({ shiftId, shiftName });
-  const overallEfficiency = computeTapePlantEfficiency(totalDoneKg, shiftCapacityKg);
+  const effBreakdown = computeTapePlantShiftEfficiencyBreakdown(entries, { shiftId, shiftName });
+  const overallEfficiency = effBreakdown.overallEfficiency;
   const totalWastePercent = totalDoneKg > 0 ? ((totalWasteKg / totalDoneKg) * 100).toFixed(1) : "0.0";
 
   const printData: PostProductionPrintData = {
@@ -319,11 +322,16 @@ export function PostProductionPrintPreviewModal({
                     entries.map((entry, index) => {
                       const planned = Number(entry.plannedProductionKg) || 0;
                       const done = Number(entry.productionDoneKg) || 0;
-                      const gap = planned - done;
+                      const gap = computeProductionGapKg(done, planned);
                       const waste = Number(entry.wasteKg) || 0;
                       const wastePct = done > 0 ? ((waste / done) * 100).toFixed(1) : (Number(entry.wastePercent) || 0).toFixed(1);
                       const net = done - waste;
-                      const eff = computeTapePlantEfficiency(done, shiftCapacityKg);
+                      const entryCapKg = resolveTapePlantCapacityKg({
+                        recipeQuality: entry.recipeQuality,
+                        shiftId,
+                        shiftName,
+                      });
+                      const eff = computeTapePlantEfficiency(done, entryCapKg);
 
                       return (
                         <tr
@@ -355,10 +363,10 @@ export function PostProductionPrintPreviewModal({
                           </td>
                           <td
                             className={`py-2.5 px-3 text-right font-mono font-bold border-r border-slate-200 ${
-                              gap <= 0 ? "text-emerald-700" : "text-amber-700"
+                              gap >= 0 ? "text-emerald-700" : "text-amber-700"
                             }`}
                           >
-                            {gap !== 0 ? (gap > 0 ? `+${gap.toLocaleString()}` : gap.toLocaleString()) : "0"}
+                            {formatSignedKg(gap)}
                           </td>
                           <td className="py-2.5 px-3 text-right font-mono font-bold text-red-600 border-r border-slate-200">
                             {waste > 0 ? waste.toLocaleString() : "0"}
@@ -397,10 +405,10 @@ export function PostProductionPrintPreviewModal({
                     </td>
                     <td
                       className={`py-2.5 px-3 text-right font-mono font-extrabold border-r border-slate-300 ${
-                        totalGapKg <= 0 ? "text-emerald-800" : "text-amber-800"
+                        totalGapKg >= 0 ? "text-emerald-800" : "text-amber-800"
                       }`}
                     >
-                      {totalGapKg.toLocaleString()}
+                      {formatSignedKg(totalGapKg)}
                     </td>
                     <td className="py-2.5 px-3 text-right font-mono font-extrabold text-red-700 border-r border-slate-300">
                       {totalWasteKg.toLocaleString()}
