@@ -1,7 +1,11 @@
 "use client";
 
 import React from "react";
-import { LaminationRawMaterialReportData } from "@/lib/lamination/lamination-raw-material-types";
+import {
+  getLaminationRawMaterialLabel,
+  LaminationRawMaterialReportData,
+  normalizeLaminationRawMaterialType,
+} from "@/lib/lamination/lamination-raw-material-types";
 import {
   generateRawMaterialReportHtml,
 } from "@/lib/lamination/print-raw-material-report";
@@ -24,8 +28,11 @@ export function RawMaterialPrintModal({
 }: RawMaterialPrintModalProps) {
   if (!isOpen || !reportData) return null;
 
+  const materialType = normalizeLaminationRawMaterialType(reportData.materialType);
+  const typeLabel = getLaminationRawMaterialLabel(materialType);
+  const isPatch = materialType === "PATCH";
   const docDate = (reportData.date || new Date().toISOString().slice(0, 10)).replace(/[^a-zA-Z0-9]/g, "");
-  const docRef = `LAM-RM-${docDate}-${(reportData.shiftName || "SHIFT").toUpperCase().replace(/\s+/g, "")}`;
+  const docRef = `${isPatch ? "LAM-PRM" : "LAM-BRM"}-${docDate}-${(reportData.shiftName || "SHIFT").toUpperCase().replace(/\s+/g, "")}`;
   const genTimestamp = new Date().toLocaleString("en-IN", {
     day: "2-digit",
     month: "short",
@@ -46,14 +53,17 @@ export function RawMaterialPrintModal({
     baseRef: docRef,
     sourceModule: "LAMINATION",
     docType: "RAW_MATERIAL_REPORT",
-    title: `Lamination Raw Material Report (${reportData.date})`,
+    title: `Lamination ${typeLabel} Raw Material Report (${reportData.date})`,
     businessDate: reportData.date || null,
     shiftName: reportData.shiftName || null,
     referenceTag: `${reportData.entries.length} Materials`,
-    sourceUrl: "/dashboard/production/lamination/raw-materials",
+    sourceUrl: isPatch
+      ? "/dashboard/production/lamination/patch-raw-materials"
+      : "/dashboard/production/lamination/raw-materials",
     summarySnapshot: {
       date: reportData.date,
       shiftName: reportData.shiftName,
+      materialType,
       status: reportData.status || "DRAFT",
       materialCount: reportData.entries.length,
       totalPercentage,
@@ -84,7 +94,7 @@ export function RawMaterialPrintModal({
             <div>
               <div className="flex items-center gap-2">
                 <h2 className="text-sm sm:text-base font-bold text-white tracking-tight">
-                  Lamination Raw Material Consumption Preview
+                  Lamination {typeLabel} Raw Material Consumption Preview
                 </h2>
                 <span
                   className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-sm border ${
@@ -106,7 +116,7 @@ export function RawMaterialPrintModal({
             <DownloadPdfButton
               getHtml={() => generateRawMaterialReportHtml(reportData)}
               fileName={docRef}
-              title={`Lamination Raw Material Report (${reportData.date})`}
+              title={`Lamination ${typeLabel} Raw Material Report (${reportData.date})`}
               documentMeta={documentMeta}
             />
             <button
@@ -160,7 +170,7 @@ export function RawMaterialPrintModal({
                     SIDCO INDUSTRIAL ESTATE, PHASE-II, KATHUA (J&K) 184143 • LAMINATION DIVISION
                   </div>
                   <div className="inline-block border border-slate-900 bg-slate-50 px-4 py-0.5 text-xs font-black tracking-wider text-slate-900 mt-1 uppercase">
-                    LAMINATION RAW MATERIAL CONSUMPTION REPORT
+                    LAMINATION {typeLabel.toUpperCase()} RAW MATERIAL CONSUMPTION REPORT
                   </div>
                 </div>
                 <div className="w-16 text-right">

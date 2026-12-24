@@ -42,19 +42,29 @@ export async function GET(request: NextRequest) {
         },
       });
 
-      // Also pull latest base sources from Raw Material and Production sheets
-      const [rawMaterialReport, productionReport] = await Promise.all([
+      // Also pull latest base sources from Body + Patch Raw Material and Production sheets
+      const [bodyRawMaterialReport, patchRawMaterialReport, productionReport] = await Promise.all([
         db.laminationRawMaterialReport.findUnique({
-          where: { date_shiftName: { date, shiftName } },
+          where: { date_shiftName_materialType: { date, shiftName, materialType: "BODY" } },
+        }),
+        db.laminationRawMaterialReport.findUnique({
+          where: { date_shiftName_materialType: { date, shiftName, materialType: "PATCH" } },
         }),
         db.laminationProductionReport.findUnique({
           where: { date_shiftName: { date, shiftName } },
         }),
       ]);
 
-      const sourceRawMaterialKg = rawMaterialReport?.manualTotalKg || 0;
+      const sourceBodyRawMaterialKg = Number(bodyRawMaterialReport?.manualTotalKg) || 0;
+      const sourcePatchRawMaterialKg = Number(patchRawMaterialReport?.manualTotalKg) || 0;
+      const sourceRawMaterialKg = Number((sourceBodyRawMaterialKg + sourcePatchRawMaterialKg).toFixed(2));
+      const hasRawMaterialReport = Boolean(bodyRawMaterialReport || patchRawMaterialReport);
       const sourceFabricNetWtKg = productionReport?.totalNetWtBefore || 0;
-      const defaultOperator = productionReport?.operatorName || rawMaterialReport?.operatorName || "";
+      const defaultOperator =
+        productionReport?.operatorName ||
+        bodyRawMaterialReport?.operatorName ||
+        patchRawMaterialReport?.operatorName ||
+        "";
       const defaultContractor = (productionReport as any)?.contractorName || "";
 
       if (!existingReport) {
@@ -75,9 +85,13 @@ export async function GET(request: NextRequest) {
             remarks: "",
           },
           sources: {
-            hasRawMaterialReport: Boolean(rawMaterialReport),
+            hasRawMaterialReport,
+            hasBodyRawMaterialReport: Boolean(bodyRawMaterialReport),
+            hasPatchRawMaterialReport: Boolean(patchRawMaterialReport),
             hasProductionReport: Boolean(productionReport),
             sourceRawMaterialKg,
+            sourceBodyRawMaterialKg,
+            sourcePatchRawMaterialKg,
             sourceFabricNetWtKg,
           },
         });
@@ -88,9 +102,13 @@ export async function GET(request: NextRequest) {
         exists: true,
         report: existingReport,
         sources: {
-          hasRawMaterialReport: Boolean(rawMaterialReport),
+          hasRawMaterialReport,
+          hasBodyRawMaterialReport: Boolean(bodyRawMaterialReport),
+          hasPatchRawMaterialReport: Boolean(patchRawMaterialReport),
           hasProductionReport: Boolean(productionReport),
           sourceRawMaterialKg,
+          sourceBodyRawMaterialKg,
+          sourcePatchRawMaterialKg,
           sourceFabricNetWtKg,
         },
       });

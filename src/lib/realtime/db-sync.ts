@@ -235,9 +235,11 @@ export async function getLatestDatabaseSheetUpdate(
               action: row.status || "UPDATE",
             };
           }
-        } else if (normSheet === "raw-materials") {
+        } else if (normSheet === "raw-materials" || normSheet === "patch-raw-materials") {
+          const materialType = normSheet === "patch-raw-materials" ? "PATCH" : "BODY";
           const row = await db.laminationRawMaterialReport.findFirst({
             where: {
+              materialType,
               ...(date ? { date } : {}),
               ...(shift ? { shiftName: shift } : {}),
             },

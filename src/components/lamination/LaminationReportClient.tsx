@@ -45,7 +45,7 @@ import {
   Users,
   CheckCircle2,
   Loader2,
-  Sparkles,
+  Clock,
   Film,
   Maximize2,
   Minimize2,
@@ -82,6 +82,8 @@ export function LaminationReportClient() {
     if (s) setShiftName(s);
   }, []);
   const [remarks, setRemarks] = useState<string>("");
+  const [breakdownMinutes, setBreakdownMinutes] = useState<string>("");
+  const [breakdownReason, setBreakdownReason] = useState<string>("");
   const [reportId, setReportId] = useState<string | undefined>(undefined);
 
   const [entries, setEntries] = useState<LaminationProductionEntryData[]>(() =>
@@ -105,6 +107,8 @@ export function LaminationReportClient() {
     supervisorName,
     status,
     remarks,
+    breakdownMinutes,
+    breakdownReason,
     entries,
   });
   latestDataRef.current = {
@@ -116,6 +120,8 @@ export function LaminationReportClient() {
     supervisorName,
     status,
     remarks,
+    breakdownMinutes,
+    breakdownReason,
     entries,
   };
 
@@ -208,6 +214,8 @@ export function LaminationReportClient() {
           setSupervisorName(r.supervisorName || "");
           setStatus(r.status || "DRAFT");
           setRemarks(r.remarks || "");
+          setBreakdownMinutes(r.breakdownMinutes ? String(r.breakdownMinutes) : "");
+          setBreakdownReason(r.breakdownReason || "");
         }
 
         const incomingEntries = (r.entries || []).map((e: Partial<LaminationProductionEntryData>, idx: number) =>
@@ -236,6 +244,8 @@ export function LaminationReportClient() {
         // Reset to clean starter rows without creating empty DB rows
         setReportId(undefined);
         setStatus("DRAFT");
+        setBreakdownMinutes("");
+        setBreakdownReason("");
         setEntries(ensureStarterLaminationRows([]));
         lastSavedPayloadRef.current = "";
       }
@@ -322,7 +332,11 @@ export function LaminationReportClient() {
       const current = latestDataRef.current;
       const cleanEntries = current.entries.filter(isLaminationEntryPopulated);
       const hasHeaderData = Boolean(
-        current.operatorName.trim() || current.supervisorName.trim() || current.remarks.trim()
+        current.operatorName.trim() ||
+          current.supervisorName.trim() ||
+          current.remarks.trim() ||
+          Number(current.breakdownMinutes) > 0 ||
+          current.breakdownReason.trim()
       );
       if (
         !current.date ||
@@ -342,6 +356,8 @@ export function LaminationReportClient() {
           supervisorName: current.supervisorName,
           status: current.status,
           remarks: current.remarks,
+          breakdownMinutes: Math.max(0, Math.round(Number(current.breakdownMinutes) || 0)),
+          breakdownReason: current.breakdownReason,
         },
         cleanEntries,
         Array.from(deletedEntryIdsRef.current)
@@ -551,11 +567,14 @@ export function LaminationReportClient() {
         supervisorName,
         status: newStatus,
         remarks,
+        breakdownMinutes: Math.max(0, Math.round(Number(breakdownMinutes) || 0)),
+        breakdownReason: breakdownReason.trim(),
         totalRollMtrs: totals.totalRollMtrs,
         totalNetWtBefore: totals.totalNetWtBefore,
         avgWtBefore: totals.avgWtBefore,
         totalProductionMtrs: totals.totalProductionMtrs,
         totalNetWtAfter: totals.totalNetWtAfter,
+        totalWeightDiffKg: totals.totalWeightDiffKg,
         avgWtAfter: totals.avgWtAfter,
         avgCoating: totals.avgCoating,
         entries: populatedEntries,
@@ -579,7 +598,17 @@ export function LaminationReportClient() {
       hasUnsavedLocalEditsRef.current = false;
       deletedEntryIdsRef.current.clear();
       lastSavedPayloadRef.current = serializeLaminationReportPayload(
-        { date, shiftName, operatorName, helperCount: Number(helperCount) || 0, supervisorName, status: newStatus, remarks },
+        {
+          date,
+          shiftName,
+          operatorName,
+          helperCount: Number(helperCount) || 0,
+          supervisorName,
+          status: newStatus,
+          remarks,
+          breakdownMinutes: Math.max(0, Math.round(Number(breakdownMinutes) || 0)),
+          breakdownReason,
+        },
         populatedEntries,
         []
       );
@@ -609,11 +638,14 @@ export function LaminationReportClient() {
       supervisorName,
       status,
       remarks,
+      breakdownMinutes: Math.max(0, Math.round(Number(breakdownMinutes) || 0)),
+      breakdownReason: breakdownReason.trim(),
       totalRollMtrs: totals.totalRollMtrs,
       totalNetWtBefore: totals.totalNetWtBefore,
       avgWtBefore: totals.avgWtBefore,
       totalProductionMtrs: totals.totalProductionMtrs,
       totalNetWtAfter: totals.totalNetWtAfter,
+      totalWeightDiffKg: totals.totalWeightDiffKg,
       avgWtAfter: totals.avgWtAfter,
       avgCoating: totals.avgCoating,
       entries: populatedEntries,
@@ -627,6 +659,8 @@ export function LaminationReportClient() {
       supervisorName,
       status,
       remarks,
+      breakdownMinutes,
+      breakdownReason,
       totals,
       populatedEntries,
     ]
@@ -820,7 +854,7 @@ export function LaminationReportClient() {
         </div>
 
         {/* KPI Cards Summary */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-2.5 min-w-0">
+        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2.5 min-w-0">
           <div className="bg-white p-3 rounded-lg border border-slate-200/80 shadow-2xs">
             <div className="text-[11px] font-medium text-slate-500 uppercase">Rolls</div>
             <div className="text-lg font-bold text-slate-800">{populatedEntries.length}</div>
@@ -858,6 +892,20 @@ export function LaminationReportClient() {
             <div className="text-[11px] font-medium text-sky-700 uppercase">Net Wt (Out)</div>
             <div className="text-lg font-bold text-sky-700">
               {totals.totalNetWtAfter.toFixed(1)} kg
+            </div>
+          </div>
+
+          <div className="bg-white p-3 rounded-lg border border-teal-200 bg-teal-50/30 shadow-2xs">
+            <div className="text-[11px] font-medium text-teal-700 uppercase">Weight Diff</div>
+            <div
+              className={`text-lg font-bold ${
+                totals.totalWeightDiffKg >= 0 ? "text-teal-700" : "text-amber-700"
+              }`}
+            >
+              {totals.totalWeightDiffKg > 0
+                ? `+${totals.totalWeightDiffKg.toFixed(1)}`
+                : totals.totalWeightDiffKg.toFixed(1)}{" "}
+              kg
             </div>
           </div>
 
@@ -929,28 +977,31 @@ export function LaminationReportClient() {
               <table className="w-full text-xs text-left border-collapse">
                 <thead>
                   <tr className="border-b bg-slate-100 text-slate-700 font-semibold">
-                    <th className="py-2.5 px-2 text-center w-10">S.No.</th>
-                    <th className="py-2.5 px-3 min-w-[210px]">Roll ID (Stock)</th>
-                    <th className="py-2.5 px-3 min-w-[180px]">Quality</th>
-                    <th className="py-2.5 px-2 text-center w-16">Width</th>
-                    <th className="py-2.5 px-2 text-center w-16">Loom #</th>
-                    <th className="py-2.5 px-2.5 text-right w-24">Roll Mtr. (In)</th>
-                    <th className="py-2.5 px-2.5 text-right w-24">Net Wt. (In)</th>
-                    <th className="py-2.5 px-2.5 text-right w-24 bg-slate-50">Avg Wt. (In)</th>
-                    <th className="py-2.5 px-2.5 text-right w-28 bg-sky-50 text-sky-800">
+                    <th className="py-3 px-2.5 text-center w-12">S.No.</th>
+                    <th className="py-3 px-3 min-w-[215px]">Roll ID (Stock)</th>
+                    <th className="py-3 px-3 min-w-[215px]">Quality</th>
+                    <th className="py-3 px-2.5 text-center min-w-[82px]">Width</th>
+                    <th className="py-3 px-2.5 text-center min-w-[78px]">Loom #</th>
+                    <th className="py-3 px-3 text-right min-w-[116px]">Roll Mtr. (In)</th>
+                    <th className="py-3 px-3 text-right min-w-[114px]">Net Wt. (In)</th>
+                    <th className="py-3 px-3 text-right min-w-[96px] bg-slate-50">Avg Wt. (In)</th>
+                    <th className="py-3 px-3 text-right min-w-[122px] bg-sky-50 text-sky-800">
                       Production (M) *
                     </th>
-                    <th className="py-2.5 px-2.5 text-right w-28 bg-sky-50 text-sky-800">
+                    <th className="py-3 px-3 text-right min-w-[118px] bg-sky-50 text-sky-800">
                       Net Wt. (Kg) *
                     </th>
-                    <th className="py-2.5 px-2.5 text-right w-24 bg-sky-100/60 text-sky-900 font-bold">
+                    <th className="py-3 px-3 text-right min-w-[94px] bg-sky-100/60 text-sky-900 font-bold">
                       Avg (Out)
                     </th>
-                    <th className="py-2.5 px-2.5 text-right w-24 bg-emerald-50 text-emerald-900 font-bold">
+                    <th className="py-3 px-3 text-right min-w-[112px] bg-teal-50 text-teal-900 font-bold">
+                      Weight Diff (Kg)
+                    </th>
+                    <th className="py-3 px-3 text-right min-w-[100px] bg-emerald-50 text-emerald-900 font-bold">
                       Coating (g/m)
                     </th>
-                    <th className="py-2.5 px-3 min-w-[120px]">Remarks</th>
-                    <th className="py-2.5 px-2 text-center w-10">Del</th>
+                    <th className="py-3 px-3 min-w-[140px]">Remarks</th>
+                    <th className="py-3 px-2 text-center w-12">Del</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -966,7 +1017,7 @@ export function LaminationReportClient() {
                         </td>
 
                         {/* Column 2: Roll ID Dropdown / Autocomplete */}
-                        <td className="py-2 px-2.5 min-w-[210px]">
+                        <td className="py-2.5 px-2.5 min-w-[215px]">
                           <UniversalRollSelector
                             value={entry.rollNumber}
                             availableRolls={availableRolls}
@@ -980,31 +1031,31 @@ export function LaminationReportClient() {
                         </td>
 
                         {/* Column 3: Quality (Auto-populated from Roll ID) */}
-                        <td className="py-2 px-2.5 min-w-[180px]">
+                        <td className="py-2.5 px-2.5 min-w-[215px]">
                           <UniversalQualityInput
                             value={entry.quality}
                             onChange={(val) => handleUpdateEntry(index, "quality", val)}
                             options={allQualities}
                             placeholder="— Quality —"
                             compact={true}
-                            inputClassName="h-8 font-semibold text-slate-900"
+                            inputClassName="h-9 text-[13px] font-semibold text-slate-900"
                           />
                         </td>
 
                         {/* Column 4: Width / Size (Auto-populated) */}
-                        <td className="py-2 px-2">
+                        <td className="py-2.5 px-2 min-w-[82px]">
                           <Input
                             value={entry.size || ""}
                             onChange={(e) => handleUpdateEntry(index, "size", e.target.value)}
                             onFocus={() => setFocusedCell(getLaminationRowKey(entry, index), "size")}
                             onBlur={clearFocusedCell}
-                            className="h-8 text-xs text-center text-slate-700 bg-transparent border-slate-200 focus:bg-white"
+                            className="h-9 px-2 text-[13px] text-center font-mono text-slate-700 bg-transparent border-slate-200 focus:bg-white"
                             placeholder=""
                           />
                         </td>
 
                         {/* Column 5: Loom Number (Auto-populated) */}
-                        <td className="py-2 px-2">
+                        <td className="py-2.5 px-2 min-w-[78px]">
                           <Input
                             type="number"
                             value={entry.loomNumber || ""}
@@ -1013,13 +1064,13 @@ export function LaminationReportClient() {
                             }
                             onFocus={() => setFocusedCell(getLaminationRowKey(entry, index), "loomNumber")}
                             onBlur={clearFocusedCell}
-                            className="h-8 text-xs text-center font-bold text-sky-700 bg-transparent border-slate-200 focus:bg-white"
+                            className="h-9 px-2 text-[13px] text-center font-mono font-bold text-sky-700 bg-transparent border-slate-200 focus:bg-white"
                             placeholder=""
                           />
                         </td>
 
                         {/* Column 6: Roll Meter (Before) (Auto-populated) */}
-                        <td className="py-2 px-2.5">
+                        <td className="py-2.5 px-2.5 min-w-[116px]">
                           <Input
                             type="number"
                             step="any"
@@ -1029,13 +1080,13 @@ export function LaminationReportClient() {
                             }
                             onFocus={() => setFocusedCell(getLaminationRowKey(entry, index), "rollMeter")}
                             onBlur={clearFocusedCell}
-                            className="h-8 text-xs text-right font-medium text-slate-800 bg-transparent border-slate-200 focus:bg-white"
+                            className="h-9 px-2.5 text-[13px] text-right font-mono font-medium text-slate-800 bg-transparent border-slate-200 focus:bg-white"
                             placeholder=""
                           />
                         </td>
 
                         {/* Column 7: Net Wt Before (Auto-populated) */}
-                        <td className="py-2 px-2.5">
+                        <td className="py-2.5 px-2.5 min-w-[114px]">
                           <Input
                             type="number"
                             step="any"
@@ -1045,18 +1096,18 @@ export function LaminationReportClient() {
                             }
                             onFocus={() => setFocusedCell(getLaminationRowKey(entry, index), "netWeightBefore")}
                             onBlur={clearFocusedCell}
-                            className="h-8 text-xs text-right font-medium text-slate-800 bg-transparent border-slate-200 focus:bg-white"
+                            className="h-9 px-2.5 text-[13px] text-right font-mono font-medium text-slate-800 bg-transparent border-slate-200 focus:bg-white"
                             placeholder=""
                           />
                         </td>
 
                         {/* Column 8: Avg Wt Before (Auto-calculated) */}
-                        <td className="py-2 px-2.5 text-right font-medium text-slate-600 bg-slate-50/70">
+                        <td className="py-2.5 px-3 text-right font-mono text-[13px] font-medium text-slate-600 bg-slate-50/70 min-w-[96px]">
                           {entry.avgWeightBefore > 0 ? entry.avgWeightBefore.toFixed(1) : "—"}
                         </td>
 
                         {/* Column 9: Production Meter (Laminated Output) */}
-                        <td className="py-2 px-2.5 bg-sky-50/40">
+                        <td className="py-2.5 px-2.5 bg-sky-50/40 min-w-[122px]">
                           <Input
                             type="number"
                             step="any"
@@ -1066,13 +1117,13 @@ export function LaminationReportClient() {
                             }
                             onFocus={() => setFocusedCell(getLaminationRowKey(entry, index), "productionMeter")}
                             onBlur={clearFocusedCell}
-                            className="h-8 text-xs text-right font-bold text-sky-800 bg-white border-sky-300 focus:ring-1 focus:ring-sky-500"
+                            className="h-9 px-2.5 text-[13px] text-right font-mono font-bold text-sky-800 bg-white border-sky-300 focus:ring-1 focus:ring-sky-500"
                             placeholder=""
                           />
                         </td>
 
                         {/* Column 10: Net Wt After (Laminated Output) */}
-                        <td className="py-2 px-2.5 bg-sky-50/40">
+                        <td className="py-2.5 px-2.5 bg-sky-50/40 min-w-[118px]">
                           <Input
                             type="number"
                             step="any"
@@ -1082,29 +1133,42 @@ export function LaminationReportClient() {
                             }
                             onFocus={() => setFocusedCell(getLaminationRowKey(entry, index), "netWeightAfter")}
                             onBlur={clearFocusedCell}
-                            className="h-8 text-xs text-right font-bold text-sky-800 bg-white border-sky-300 focus:ring-1 focus:ring-sky-500"
+                            className="h-9 px-2.5 text-[13px] text-right font-mono font-bold text-sky-800 bg-white border-sky-300 focus:ring-1 focus:ring-sky-500"
                             placeholder=""
                           />
                         </td>
 
                         {/* Column 11: Avg Wt After (Auto-Calculated in Light Blue) */}
-                        <td className="py-2 px-2.5 text-right font-bold text-sky-700 bg-sky-50/90 border-x border-sky-100">
+                        <td className="py-2.5 px-3 text-right font-mono text-[13px] font-bold text-sky-700 bg-sky-50/90 border-x border-sky-100 min-w-[94px]">
                           {entry.avgWeightAfter > 0 ? entry.avgWeightAfter.toFixed(1) : "—"}
                         </td>
 
-                        {/* Column 12: Coating g/m (Auto-Calculated in Light Green) */}
-                        <td className="py-2 px-2.5 text-right font-bold text-emerald-700 bg-emerald-50/70 border-r border-emerald-100">
+                        {/* Column 12: Weight Diff (Net Wt Out - Net Wt In) */}
+                        <td
+                          className={`py-2.5 px-3 text-right font-mono text-[13px] font-bold bg-teal-50/70 border-r border-teal-100 min-w-[112px] ${
+                            entry.weightDiffKg >= 0 ? "text-teal-700" : "text-amber-700"
+                          }`}
+                        >
+                          {entry.netWeightAfter > 0 || entry.netWeightBefore > 0
+                            ? entry.weightDiffKg > 0
+                              ? `+${entry.weightDiffKg.toFixed(1)}`
+                              : entry.weightDiffKg.toFixed(1)
+                            : "—"}
+                        </td>
+
+                        {/* Column 13: Coating g/m (Auto-Calculated in Light Green) */}
+                        <td className="py-2.5 px-3 text-right font-mono text-[13px] font-bold text-emerald-700 bg-emerald-50/70 border-r border-emerald-100 min-w-[100px]">
                           {entry.coating !== 0 ? entry.coating.toFixed(1) : "—"}
                         </td>
 
-                        {/* Column 13: Remarks */}
-                        <td className="py-2 px-3">
+                        {/* Column 14: Remarks */}
+                        <td className="py-2.5 px-3 min-w-[140px]">
                           <Input
                             value={entry.remarks || ""}
                             onChange={(e) => handleUpdateEntry(index, "remarks", e.target.value)}
                             onFocus={() => setFocusedCell(getLaminationRowKey(entry, index), "remarks")}
                             onBlur={clearFocusedCell}
-                            className="h-8 text-xs bg-transparent border-slate-200 focus:bg-white"
+                            className="h-9 px-2.5 text-[13px] bg-transparent border-slate-200 focus:bg-white"
                             placeholder="Notes"
                           />
                         </td>
@@ -1146,10 +1210,19 @@ export function LaminationReportClient() {
                     <td className="py-2.5 px-2.5 text-right text-sky-700 bg-sky-100/50">
                       {totals.totalNetWtAfter.toFixed(1)}
                     </td>
-                    <td className="py-2.5 px-2.5 text-right text-sky-900 bg-sky-100">
+                    <td className="py-3 px-3 text-right font-mono text-sky-900 bg-sky-100">
                       {totals.avgWtAfter.toFixed(1)}
                     </td>
-                    <td className="py-2.5 px-2.5 text-right text-emerald-900 bg-emerald-100">
+                    <td
+                      className={`py-3 px-3 text-right font-mono bg-teal-100/80 ${
+                        totals.totalWeightDiffKg >= 0 ? "text-teal-900" : "text-amber-800"
+                      }`}
+                    >
+                      {totals.totalWeightDiffKg > 0
+                        ? `+${totals.totalWeightDiffKg.toFixed(1)}`
+                        : totals.totalWeightDiffKg.toFixed(1)}
+                    </td>
+                    <td className="py-3 px-3 text-right font-mono text-emerald-900 bg-emerald-100">
                       {totals.avgCoating.toFixed(1)}
                     </td>
                     <td colSpan={2}></td>
@@ -1158,6 +1231,48 @@ export function LaminationReportClient() {
               </table>
               </fieldset>
             )}
+          </div>
+
+          {/* Breakdown Minutes & Reason Row */}
+          <div className="border-t border-slate-200 bg-slate-50/70 p-4">
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-3.5 items-center">
+              <div className="md:col-span-3">
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1 flex items-center gap-1.5">
+                  <Clock className="h-3.5 w-3.5 text-amber-600" />
+                  Breakdown (Minutes)
+                </label>
+                <Input
+                  type="number"
+                  min="0"
+                  step="1"
+                  disabled={isReadOnly}
+                  value={breakdownMinutes}
+                  onChange={(e) => {
+                    const clean = e.target.value.replace(/[^0-9]/g, "");
+                    setBreakdownMinutes(clean);
+                    triggerAutoSave();
+                  }}
+                  placeholder="0 mins"
+                  className="h-9 text-[13px] font-mono font-semibold bg-white border-slate-300"
+                />
+              </div>
+              <div className="md:col-span-9">
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1">
+                  Breakdown Reason / Remarks
+                </label>
+                <Input
+                  type="text"
+                  disabled={isReadOnly}
+                  value={breakdownReason}
+                  onChange={(e) => {
+                    setBreakdownReason(e.target.value);
+                    triggerAutoSave();
+                  }}
+                  placeholder="Enter breakdown reason or remarks (e.g. Die cleaning, power trip, screen change...)"
+                  className="h-9 text-[13px] bg-white border-slate-300"
+                />
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -1635,12 +1750,24 @@ export function LaminationReportClient() {
                         </div>
                       </div>
 
-                      {/* Coating Badge Banner */}
-                      <div className="flex items-center justify-between p-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900">
-                        <span className="text-xs font-bold">Coating Result:</span>
-                        <span className="text-xs font-mono font-black">
-                          {entry.coating !== 0 ? `${entry.coating.toFixed(1)} g/m` : "—"}
-                        </span>
+                      {/* Weight Diff & Coating Banner */}
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <div className="flex items-center justify-between p-2 rounded-xl bg-teal-50 border border-teal-200 text-teal-900">
+                          <span className="text-[11px] font-bold">Weight Diff:</span>
+                          <span className="text-xs font-mono font-black">
+                            {entry.netWeightAfter > 0 || entry.netWeightBefore > 0
+                              ? entry.weightDiffKg > 0
+                                ? `+${entry.weightDiffKg.toFixed(1)} kg`
+                                : `${entry.weightDiffKg.toFixed(1)} kg`
+                              : "—"}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between p-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900">
+                          <span className="text-[11px] font-bold">Coating:</span>
+                          <span className="text-xs font-mono font-black">
+                            {entry.coating !== 0 ? `${entry.coating.toFixed(1)} g/m` : "—"}
+                          </span>
+                        </div>
                       </div>
 
                       {/* Remarks & Delete */}
@@ -1671,6 +1798,51 @@ export function LaminationReportClient() {
               );
             })
           )}
+        </div>
+
+        {/* Mobile Breakdown Minutes & Reason Card */}
+        <div className="bg-white border border-slate-200/80 rounded-2xl p-3 shadow-2xs space-y-2">
+          <div className="text-[11px] font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
+            <Clock className="h-3.5 w-3.5 text-amber-600" />
+            <span>Breakdown &amp; Reason</span>
+          </div>
+          <div className="grid grid-cols-1 gap-2">
+            <div>
+              <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-0.5">
+                Breakdown (Minutes)
+              </label>
+              <Input
+                type="number"
+                min="0"
+                step="1"
+                disabled={isReadOnly}
+                value={breakdownMinutes}
+                onChange={(e) => {
+                  const clean = e.target.value.replace(/[^0-9]/g, "");
+                  setBreakdownMinutes(clean);
+                  triggerAutoSave();
+                }}
+                placeholder="0 mins"
+                className="h-9 text-xs font-mono font-semibold bg-slate-50 border-slate-200"
+              />
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-0.5">
+                Breakdown Reason / Remarks
+              </label>
+              <Input
+                type="text"
+                disabled={isReadOnly}
+                value={breakdownReason}
+                onChange={(e) => {
+                  setBreakdownReason(e.target.value);
+                  triggerAutoSave();
+                }}
+                placeholder="Reason / remarks..."
+                className="h-9 text-xs bg-slate-50 border-slate-200"
+              />
+            </div>
+          </div>
         </div>
 
         {/* Mobile Bottom Action Bar */}
