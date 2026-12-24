@@ -1,8 +1,21 @@
 export const TAPE_PLANT_HOURLY_CAPACITY_KG = 850;
 export const TAPE_PLANT_SHIFT_HOURS = 12;
+export const TAPE_PLANT_SHIFT_MINUTES = TAPE_PLANT_SHIFT_HOURS * 60; // 720 mins per 12h shift
 export const TAPE_PLANT_PP_SHIFT_CAPACITY_KG = 10302; // 12h capacity for PP qualities
 export const TAPE_PLANT_LPP_SHIFT_CAPACITY_KG = 8907; // 12h capacity for LPP qualities
 export const TAPE_PLANT_SHIFT_CAPACITY_KG = TAPE_PLANT_PP_SHIFT_CAPACITY_KG;
+
+export const TAPE_PLANT_BREAKDOWN_REASONS = [
+  "Power Cut",
+  "Die / Screen Changer",
+  "Heater / Temp Fault",
+  "Extruder Maintenance",
+  "Winder / Stretching Fault",
+  "Quality Changeover",
+  "Raw Material Shortage",
+  "Mechanical / Utility Hold",
+  "Scheduled Maintenance",
+] as const;
 
 export type TapePlantQualityCategory = "LPP" | "PP";
 
@@ -32,10 +45,26 @@ export function resolveTapePlantShiftMultiplier(options?: {
   return isAllShifts ? 2 : 1;
 }
 
+export function sanitizeBreakdownMinutes(
+  raw: number | string | null | undefined,
+  maxShiftMinutes: number = TAPE_PLANT_SHIFT_MINUTES
+): number {
+  const num = Number(raw);
+  if (!Number.isFinite(num) || num <= 0) return 0;
+  return Math.min(maxShiftMinutes, Math.max(0, Math.round(num)));
+}
+
+export function formatBreakdownHours(minutes: number): string {
+  const safeMins = Math.max(0, Number(minutes) || 0);
+  return `${(safeMins / 60).toFixed(2)} hrs`;
+}
+
 /**
- * Resolves Tape Plant 12h (or scaled multi-shift / 24h) machine capacity in KG:
- * - PP qualities: 10,302 KG per 12h shift (20,604 KG in 24h ALL view)
- * - LPP qualities: 8,907 KG per 12h shift (17,814 KG in 24h ALL view)
+ * Resolves Tape Plant 12h (or scaled multi-shift / 24h) machine capacity in KG,
+ * proportionally deducting any machine breakdown downtime:
+ * - PP qualities: 10,302 KG per 12h (720m) shift (20,604 KG per 24h / 1,440m)
+ * - LPP qualities: 8,907 KG per 12h (720m) shift (17,814 KG per 24h / 1,440m)
+ * - Adjusted capacity = baseCapacity * shiftMultiplier * ((totalMinutes - breakdownMinutes) / totalMinutes)
  */
 export function resolveTapePlantCapacityKg(options?: {
   recipeQuality?: string | null;
@@ -43,11 +72,19 @@ export function resolveTapePlantCapacityKg(options?: {
   shiftId?: string | null;
   shiftName?: string | null;
   shiftCount?: number;
+  breakdownMinutes?: number | string | null;
 }): number {
   const cat = options?.category ?? getTapePlantQualityCategory(options?.recipeQuality);
   const baseCapacity =
     cat === "LPP" ? TAPE_PLANT_LPP_SHIFT_CAPACITY_KG : TAPE_PLANT_PP_SHIFT_CAPACITY_KG;
-  return baseCapacity * resolveTapePlantShiftMultiplier(options);
+  const shiftMultiplier = resolveTapePlantShiftMultiplier(options);
+  const totalShiftMinutes = TAPE_PLANT_SHIFT_MINUTES * shiftMultiplier;
+  const bdMinutes = sanitizeBreakdownMinutes(options?.breakdownMinutes, totalShiftMinutes);
+  const runningRatio =
+    totalShiftMinutes > 0
+      ? Math.max(0, totalShiftMinutes - bdMinutes) / totalShiftMinutes
+      : 0;
+  return round2(baseCapacity * shiftMultiplier * runningRatio);
 }
 
 /**
@@ -67,22 +104,28 @@ export interface TapePlantEfficiencyBreakdown {
   overallEfficiency: number;
   ppDoneKg: number;
   lppDoneKg: number;
+  basePpCapacityKg: number;
+  baseLppCapacityKg: number;
   ppCapacityKg: number;
   lppCapacityKg: number;
   ppEfficiency: number;
   lppEfficiency: number;
   hasPp: boolean;
   hasLpp: boolean;
+  shiftMultiplier: number;
+  totalShiftMinutes: number;
+  breakdownMinutes: number;
+  breakdownHours: number;
+  runningMinutes: number;
+  runningHours: number;
 }
 
 /**
  * Calculates per-category and overall Tape Plant efficiency against the available
- * shift hours (12h per single shift, 24h for ALL Day+Night, N*12h for multi-shift reports):
- * - Single 12h shift: PP uses 10,302 KG base, LPP uses 8,907 KG base
- * - Combined 24h (ALL): 20,604 KG PP base, 17,814 KG LPP base
+ * net running minutes (deducting machine breakdownMinutes from 720m / 12h per shift):
+ * - Single 12h shift: PP uses 10,302 KG base, LPP uses 8,907 KG base (adjusted by runningRatio)
+ * - Combined 24h (ALL): 20,604 KG PP base, 17,814 KG LPP base (adjusted by combined 1,440m - bdMins)
  * - Combined utilization = (ppDone / ppCapacityKg + lppDone / lppCapacityKg) * 100
- *   (So 9,142 KG PP in Day [88.7%] + 7,776 KG LPP in Night [87.3%] = 88.0% in 24h ALL view,
- *   never double-divided into 44% across 48h.)
  */
 export function computeTapePlantShiftEfficiencyBreakdown(
   entries: ReadonlyArray<{
@@ -93,10 +136,31 @@ export function computeTapePlantShiftEfficiencyBreakdown(
     shiftId?: string | null;
     shiftName?: string | null;
     shiftCount?: number;
+    breakdownMinutes?: number | string | null;
   }
 ): TapePlantEfficiencyBreakdown {
-  const ppCapacityKg = resolveTapePlantCapacityKg({ ...options, category: "PP" });
-  const lppCapacityKg = resolveTapePlantCapacityKg({ ...options, category: "LPP" });
+  const shiftMultiplier = resolveTapePlantShiftMultiplier(options);
+  const totalShiftMinutes = TAPE_PLANT_SHIFT_MINUTES * shiftMultiplier;
+  const breakdownMinutes = sanitizeBreakdownMinutes(
+    options?.breakdownMinutes,
+    totalShiftMinutes
+  );
+  const runningMinutes = Math.max(0, totalShiftMinutes - breakdownMinutes);
+  const runningHours = Number((runningMinutes / 60).toFixed(2));
+  const breakdownHours = Number((breakdownMinutes / 60).toFixed(2));
+
+  const basePpCapacityKg = TAPE_PLANT_PP_SHIFT_CAPACITY_KG * shiftMultiplier;
+  const baseLppCapacityKg = TAPE_PLANT_LPP_SHIFT_CAPACITY_KG * shiftMultiplier;
+  const ppCapacityKg = resolveTapePlantCapacityKg({
+    ...options,
+    category: "PP",
+    breakdownMinutes,
+  });
+  const lppCapacityKg = resolveTapePlantCapacityKg({
+    ...options,
+    category: "LPP",
+    breakdownMinutes,
+  });
 
   let ppDoneKg = 0;
   let lppDoneKg = 0;
@@ -125,12 +189,20 @@ export function computeTapePlantShiftEfficiencyBreakdown(
     overallEfficiency,
     ppDoneKg: round2(ppDoneKg),
     lppDoneKg: round2(lppDoneKg),
+    basePpCapacityKg,
+    baseLppCapacityKg,
     ppCapacityKg,
     lppCapacityKg,
     ppEfficiency,
     lppEfficiency,
     hasPp,
     hasLpp,
+    shiftMultiplier,
+    totalShiftMinutes,
+    breakdownMinutes,
+    breakdownHours,
+    runningMinutes,
+    runningHours,
   };
 }
 

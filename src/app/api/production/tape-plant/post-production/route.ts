@@ -4,8 +4,10 @@ import { db } from "@/lib/db";
 import { requireTapePlantApiPermission } from "@/lib/tape-plant/permissions";
 import { emitProductionSync } from "@/lib/realtime/production-bus";
 import {
+  TAPE_PLANT_SHIFT_MINUTES,
   buildAllShiftsPostProductionEntries,
   buildSingleShiftPostProductionEntries,
+  sanitizeBreakdownMinutes,
 } from "@/lib/tape-plant/post-production-sync";
 
 export const dynamic = "force-dynamic";
@@ -53,10 +55,28 @@ export async function GET(request: NextRequest) {
           ? "SUBMITTED"
           : allPostProds[0]?.status || "SAVED";
 
+      const totalBreakdownMinutes = sanitizeBreakdownMinutes(
+        allPostProds.reduce((sum, p) => sum + (Number(p.breakdownMinutes) || 0), 0),
+        TAPE_PLANT_SHIFT_MINUTES * 2
+      );
+      const breakdownReasonParts = allPostProds
+        .filter((p) => (Number(p.breakdownMinutes) || 0) > 0 || Boolean(p.breakdownReason?.trim()))
+        .map((p) => {
+          const sLabel = p.shift?.name || p.shiftId;
+          const mins = Number(p.breakdownMinutes) || 0;
+          const reasonText = p.breakdownReason?.trim() || "Downtime";
+          return `${sLabel}: ${reasonText}${mins > 0 ? ` (${mins}m)` : ""}`;
+        });
+
       return NextResponse.json(
         {
           postProduction: allPostProds[0]
-            ? { ...allPostProds[0], status: aggregateStatus }
+            ? {
+                ...allPostProds[0],
+                status: aggregateStatus,
+                breakdownMinutes: totalBreakdownMinutes,
+                breakdownReason: breakdownReasonParts.join(" | ") || null,
+              }
             : null,
           plans: effectivePlans,
           entries,
@@ -109,7 +129,21 @@ export async function POST(request: NextRequest) {
 
   try {
     const body = await request.json();
-    const { date, shiftId, entries, status, recipeQuality, plannedProductionKg, productionDoneKg, wasteKg, wastePercent, operatorName, operatorId } = body;
+    const {
+      date,
+      shiftId,
+      entries,
+      status,
+      recipeQuality,
+      plannedProductionKg,
+      productionDoneKg,
+      wasteKg,
+      wastePercent,
+      operatorName,
+      operatorId,
+      breakdownMinutes,
+      breakdownReason,
+    } = body;
 
     if (!date || !shiftId) {
       return NextResponse.json({ error: "Date and Shift are required" }, { status: 400 });
@@ -323,9 +357,11 @@ export async function POST(request: NextRequest) {
       combinedRecipeQuality = recipeQuality ? String(recipeQuality).trim() : "";
     }
 
-    const totalGap = totalPlanned - totalDone;
+    const totalGap = totalDone - totalPlanned;
     const totalNet = totalDone - totalWaste;
     const totalWastePct = totalDone > 0 ? Number(((totalWaste / totalDone) * 100).toFixed(2)) : (wastePercent ? Number(wastePercent) : null);
+    const safeBreakdownMinutes = sanitizeBreakdownMinutes(breakdownMinutes, TAPE_PLANT_SHIFT_MINUTES);
+    const cleanBreakdownReason = breakdownReason ? String(breakdownReason).trim() || null : null;
 
     const record = await db.tapePlantPostProduction.upsert({
       where: {
@@ -345,6 +381,8 @@ export async function POST(request: NextRequest) {
         netProductionKg: totalNet,
         entries: processedEntries,
         qualityChecks: [],
+        breakdownMinutes: safeBreakdownMinutes,
+        breakdownReason: cleanBreakdownReason,
         status: status || "SAVED",
       },
       update: {
@@ -358,6 +396,8 @@ export async function POST(request: NextRequest) {
         wastePercent: totalWastePct,
         netProductionKg: totalNet,
         entries: processedEntries,
+        breakdownMinutes: safeBreakdownMinutes,
+        breakdownReason: cleanBreakdownReason,
         status: status || "SAVED",
       },
     });

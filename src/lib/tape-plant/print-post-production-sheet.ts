@@ -10,6 +10,7 @@ import {
   computeProductionGapKg,
   computeTapePlantEfficiency,
   computeTapePlantShiftEfficiencyBreakdown,
+  formatBreakdownHours,
   formatSignedKg,
   resolveTapePlantCapacityKg,
 } from "./post-production-sync";
@@ -43,10 +44,12 @@ export interface PostProductionPrintData {
   operatorName?: string;
   status: string;
   entries: PostProductionPrintEntry[];
+  breakdownMinutes?: number | string | null;
+  breakdownReason?: string | null;
 }
 
 export function generatePostProductionSheetHtml(data: PostProductionPrintData): string {
-  const { date, shiftId, shiftName, operatorName, status, entries } = data;
+  const { date, shiftId, shiftName, operatorName, status, entries, breakdownMinutes, breakdownReason } = data;
   const origin = typeof window !== "undefined" ? window.location.origin : "";
 
   const genTimestamp = new Date().toLocaleString("en-IN", {
@@ -67,9 +70,19 @@ export function generatePostProductionSheetHtml(data: PostProductionPrintData): 
   const totalGapKg = computeProductionGapKg(totalDoneKg, totalPlannedKg);
   const totalWasteKg = entries.reduce((s, e) => s + (Number(e.wasteKg) || 0), 0);
   const totalNetKg = totalDoneKg - totalWasteKg;
-  const effBreakdown = computeTapePlantShiftEfficiencyBreakdown(entries, { shiftId, shiftName });
+  const effBreakdown = computeTapePlantShiftEfficiencyBreakdown(entries, {
+    shiftId,
+    shiftName,
+    breakdownMinutes,
+  });
   const overallEfficiency = effBreakdown.overallEfficiency;
   const totalWastePercent = totalDoneKg > 0 ? ((totalWasteKg / totalDoneKg) * 100).toFixed(1) : "0.0";
+  const adjustedTargetLabel =
+    effBreakdown.hasPp && effBreakdown.hasLpp
+      ? `PP ${Math.round(effBreakdown.ppCapacityKg).toLocaleString()} / LPP ${Math.round(effBreakdown.lppCapacityKg).toLocaleString()} KG`
+      : effBreakdown.hasLpp
+      ? `LPP ${Math.round(effBreakdown.lppCapacityKg).toLocaleString()} KG`
+      : `PP ${Math.round(effBreakdown.ppCapacityKg).toLocaleString()} KG`;
 
   const rowsHtml = entries.map((entry, index) => {
     const planned = Number(entry.plannedProductionKg) || 0;
@@ -82,6 +95,7 @@ export function generatePostProductionSheetHtml(data: PostProductionPrintData): 
       recipeQuality: entry.recipeQuality,
       shiftId,
       shiftName,
+      breakdownMinutes: effBreakdown.breakdownMinutes,
     });
     const eff = computeTapePlantEfficiency(done, entryCapKg);
 
@@ -385,6 +399,24 @@ export function generatePostProductionSheetHtml(data: PostProductionPrintData): 
           <td style="font-size: 6.5pt; color: #64748b; font-weight: normal; font-family: sans-serif;">${entries.length} Recipe Run(s)</td>
         </tr>
       </tfoot>
+    </table>
+
+    <!-- Breakdown Hours & Reason / Remarks Table -->
+    <table class="kpi-table" style="margin-bottom: 6px;">
+      <tr>
+        <td style="width: 24%; text-align: left; background: #fffbeb; border-color: #fcd34d;">
+          <div class="kpi-label" style="color: #92400e;">Breakdown Hours</div>
+          <div class="kpi-val" style="font-size: 8.5pt; color: #78350f;">${formatBreakdownHours(effBreakdown.breakdownMinutes)} <span style="font-size: 6.5pt; font-weight: normal;">(${effBreakdown.breakdownMinutes} mins)</span></div>
+        </td>
+        <td style="width: 31%; text-align: left; background: #f8fafc;">
+          <div class="kpi-label">Running Time &amp; Adjusted Target</div>
+          <div class="kpi-val" style="font-size: 8pt; color: #1e293b;">${effBreakdown.runningHours}h / ${effBreakdown.shiftMultiplier * 12}h &bull; ${adjustedTargetLabel}</div>
+        </td>
+        <td style="width: 45%; text-align: left; background: #ffffff;">
+          <div class="kpi-label">Breakdown Reason / Remarks</div>
+          <div style="font-size: 7.5pt; font-weight: 600; color: #0f172a;">${(breakdownReason || "").trim() || "Nil / Normal Operations"}</div>
+        </td>
+      </tr>
     </table>
 
     <!-- 3-Column Formal Verification Signatures -->
