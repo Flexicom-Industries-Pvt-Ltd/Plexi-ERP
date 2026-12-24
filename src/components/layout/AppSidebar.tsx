@@ -81,7 +81,8 @@ const loomItems = [
 
 const laminationItems = [
   { title: "Production Report", url: "/dashboard/production/lamination" },
-  { title: "Raw Material Entry", url: "/dashboard/production/lamination/raw-materials" },
+  { title: "Body Raw Material Entry", url: "/dashboard/production/lamination/raw-materials" },
+  { title: "Patch Raw Material Entry", url: "/dashboard/production/lamination/patch-raw-materials" },
   { title: "Wastage Report", url: "/dashboard/production/lamination/wastage" },
   { title: "Production Summary", url: "/dashboard/production/lamination/summary" },
 ];

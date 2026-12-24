@@ -37,12 +37,18 @@ export async function exportLaminationReportExcel(data: LaminationProductionRepo
       "Production",
       "Net Wt.",
       "Avg",
+      "Weight Diff (Kg)",
       "Coating",
       "Remarks",
     ],
   ];
 
   data.entries.forEach((entry, idx) => {
+    const rowDiff =
+      entry.weightDiffKg ??
+      (entry.netWeightAfter > 0 || entry.netWeightBefore > 0
+        ? Math.round((entry.netWeightAfter - entry.netWeightBefore) * 100) / 100
+        : 0);
     wsData.push([
       entry.sequence || idx + 1,
       entry.quality || "",
@@ -55,6 +61,7 @@ export async function exportLaminationReportExcel(data: LaminationProductionRepo
       entry.productionMeter > 0 ? entry.productionMeter : "",
       entry.netWeightAfter > 0 ? entry.netWeightAfter : "",
       entry.avgWeightAfter > 0 ? entry.avgWeightAfter : "",
+      entry.netWeightAfter > 0 || entry.netWeightBefore > 0 ? rowDiff : "",
       entry.coating !== 0 ? entry.coating : "",
       entry.remarks || "",
     ]);
@@ -73,8 +80,19 @@ export async function exportLaminationReportExcel(data: LaminationProductionRepo
     totals.totalProductionMtrs,
     totals.totalNetWtAfter,
     totals.avgWtAfter,
+    totals.totalWeightDiffKg,
     totals.avgCoating,
     "",
+  ]);
+
+  // Breakdown row
+  wsData.push([
+    "",
+    "BREAKDOWN (MINS)",
+    Math.max(0, Math.round(Number(data.breakdownMinutes) || 0)),
+    "",
+    "BREAKDOWN REASON",
+    (data.breakdownReason || "").trim() || "Nil / Normal Operations",
   ]);
 
   const ws = XLSX.utils.aoa_to_sheet(wsData);
@@ -92,6 +110,7 @@ export async function exportLaminationReportExcel(data: LaminationProductionRepo
     { wch: 14 }, // Production
     { wch: 12 }, // Net Wt. (After)
     { wch: 10 }, // Avg (After)
+    { wch: 15 }, // Weight Diff (Kg)
     { wch: 12 }, // Coating (g/m)
     { wch: 22 }, // Remarks
   ];

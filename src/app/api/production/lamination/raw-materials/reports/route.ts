@@ -4,6 +4,8 @@ import { requireLaminationApiPermission } from "@/lib/lamination/permissions";
 import {
   calculateRawMaterialRow,
   computeRawMaterialTotals,
+  getLaminationRawMaterialLabel,
+  normalizeLaminationRawMaterialType,
   RawMaterialEntryItem,
   validateRawMaterialPercentages,
 } from "@/lib/lamination/lamination-raw-material-types";
@@ -24,6 +26,7 @@ export async function GET(request: NextRequest) {
   const id = searchParams.get("id");
   const date = searchParams.get("date");
   const shiftName = searchParams.get("shiftName");
+  const materialTypeParam = searchParams.get("materialType");
   const dateFrom = searchParams.get("dateFrom");
   const dateTo = searchParams.get("dateTo");
 
@@ -44,11 +47,12 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ success: true, report });
     }
 
-    // Single report fetch by Date & Shift
+    // Single report fetch by Date & Shift & Material Type (BODY | PATCH)
     if (date && shiftName) {
+      const materialType = normalizeLaminationRawMaterialType(materialTypeParam);
       const report = await db.laminationRawMaterialReport.findUnique({
         where: {
-          date_shiftName: { date, shiftName },
+          date_shiftName_materialType: { date, shiftName, materialType },
         },
         include: {
           entries: {
@@ -95,6 +99,9 @@ export async function GET(request: NextRequest) {
 
     // List of reports
     const where: any = {};
+    if (materialTypeParam && materialTypeParam.toUpperCase() !== "ALL") {
+      where.materialType = normalizeLaminationRawMaterialType(materialTypeParam);
+    }
     if (dateFrom && dateTo) {
       where.date = { gte: dateFrom, lte: dateTo };
     } else if (dateFrom) {
@@ -131,6 +138,7 @@ export async function POST(request: NextRequest) {
     const {
       date,
       shiftName,
+      materialType: rawMaterialType,
       operatorName,
       operatorId,
       supervisorName,
@@ -148,12 +156,15 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const materialType = normalizeLaminationRawMaterialType(rawMaterialType);
+    const typeLabel = getLaminationRawMaterialLabel(materialType);
+
     const existingReport = await db.laminationRawMaterialReport.findUnique({
-      where: { date_shiftName: { date, shiftName } },
+      where: { date_shiftName_materialType: { date, shiftName, materialType } },
       select: { status: true, approvedBy: true },
     });
     if (existingReport && isSheetApproved(existingReport.status)) {
-      return approvedSheetLockedResponse("Lamination Raw Material Report", existingReport.approvedBy);
+      return approvedSheetLockedResponse(`Lamination ${typeLabel} Raw Material Report`, existingReport.approvedBy);
     }
 
     const numManualTotal = Number(manualTotalKg) || 0;
@@ -201,11 +212,12 @@ export async function POST(request: NextRequest) {
     const report = await db.$transaction(async (tx) => {
       const header = await tx.laminationRawMaterialReport.upsert({
         where: {
-          date_shiftName: { date, shiftName },
+          date_shiftName_materialType: { date, shiftName, materialType },
         },
         create: {
           date,
           shiftName,
+          materialType,
           operatorName: operatorName?.trim() || null,
           operatorId: operatorId || null,
           supervisorName: supervisorName?.trim() || null,
@@ -313,12 +325,13 @@ export async function POST(request: NextRequest) {
 
     await logEvent({
       module: "LAMINATION",
-      action: `Saved Lamination Raw Material Report for ${report.date} (${report.shiftName})`,
+      action: `Saved Lamination ${typeLabel} Raw Material Report for ${report.date} (${report.shiftName})`,
       severity: "INFO",
       payload: {
         reportId: report.id,
         date: report.date,
         shift: report.shiftName,
+        materialType,
         manualTotalKg: report.manualTotalKg,
         machineTotalKg: report.machineTotalKg,
         diffTotalKg: report.diffTotalKg,
@@ -331,7 +344,7 @@ export async function POST(request: NextRequest) {
 
     emitProductionSync({
       module: "lamination",
-      sheet: "raw-materials",
+      sheet: materialType === "PATCH" ? "patch-raw-materials" : "raw-materials",
       action: status === "SUBMITTED" ? "SUBMIT" : "SAVE",
       date: report.date,
       shift: report.shiftName,
@@ -346,7 +359,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({
       success: true,
       report,
-      message: "Lamination Raw Material report saved successfully",
+      message: `Lamination ${typeLabel} Raw Material report saved successfully`,
     });
   } catch (error: any) {
     console.error("Error saving lamination raw material report:", error);
@@ -367,6 +380,7 @@ export async function DELETE(request: NextRequest) {
   const id = searchParams.get("id");
   const date = searchParams.get("date");
   const shiftName = searchParams.get("shiftName");
+  const materialTypeParam = searchParams.get("materialType");
 
   try {
     if (id) {
@@ -377,10 +391,11 @@ export async function DELETE(request: NextRequest) {
     }
 
     if (date && shiftName) {
+      const materialType = normalizeLaminationRawMaterialType(materialTypeParam);
       await db.laminationRawMaterialReport.delete({
-        where: { date_shiftName: { date, shiftName } },
+        where: { date_shiftName_materialType: { date, shiftName, materialType } },
       });
-      return NextResponse.json({ success: true, date, shiftName });
+      return NextResponse.json({ success: true, date, shiftName, materialType });
     }
 
     return NextResponse.json({ error: "Missing id or date/shiftName parameter" }, { status: 400 });

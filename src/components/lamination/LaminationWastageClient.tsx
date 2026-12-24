@@ -100,13 +100,21 @@ export function LaminationWastageClient() {
   // Sources status
   const [sources, setSources] = useState<{
     hasRawMaterialReport: boolean;
+    hasBodyRawMaterialReport?: boolean;
+    hasPatchRawMaterialReport?: boolean;
     hasProductionReport: boolean;
     sourceRawMaterialKg: number;
+    sourceBodyRawMaterialKg?: number;
+    sourcePatchRawMaterialKg?: number;
     sourceFabricNetWtKg: number;
   }>({
     hasRawMaterialReport: false,
+    hasBodyRawMaterialReport: false,
+    hasPatchRawMaterialReport: false,
     hasProductionReport: false,
     sourceRawMaterialKg: 0,
+    sourceBodyRawMaterialKg: 0,
+    sourcePatchRawMaterialKg: 0,
     sourceFabricNetWtKg: 0,
   });
 
@@ -154,8 +162,12 @@ export function LaminationWastageClient() {
         setSources(
           data.sources || {
             hasRawMaterialReport: false,
+            hasBodyRawMaterialReport: false,
+            hasPatchRawMaterialReport: false,
             hasProductionReport: false,
             sourceRawMaterialKg: 0,
+            sourceBodyRawMaterialKg: 0,
+            sourcePatchRawMaterialKg: 0,
             sourceFabricNetWtKg: 0,
           }
         );
@@ -594,10 +606,10 @@ export function LaminationWastageClient() {
 
           <div className="flex items-center gap-3">
             <div className="flex items-center gap-1.5 text-[11px]">
-              <span className="text-slate-400">Raw Material Report:</span>
+              <span className="text-slate-400">Body + Patch RM:</span>
               {sources.hasRawMaterialReport ? (
                 <Badge variant="outline" className="bg-emerald-50 text-emerald-700 border-emerald-200 text-[10px] py-0">
-                  <CheckCircle2 className="h-2.5 w-2.5 mr-1" /> Synced ({sources.sourceRawMaterialKg} kg)
+                  <CheckCircle2 className="h-2.5 w-2.5 mr-1" /> Synced ({sources.sourceRawMaterialKg} kg: B {(sources.sourceBodyRawMaterialKg ?? 0).toFixed(1)} + P {(sources.sourcePatchRawMaterialKg ?? 0).toFixed(1)})
                 </Badge>
               ) : (
                 <Badge variant="outline" className="bg-amber-50 text-amber-700 border-amber-200 text-[10px] py-0">
@@ -761,10 +773,10 @@ export function LaminationWastageClient() {
                   </td>
                   <td className="py-3.5 px-4 text-slate-600">
                     <div className="font-medium text-slate-900">
-                      Raw Material Used (Manual Total)
+                      Raw Material Used (Body + Patch Total)
                     </div>
                     <span className="text-[10px] text-slate-400">
-                      Sourced from Raw Material Entry Shift Total
+                      Sourced from Body + Patch Raw Material Entry Shift Totals
                     </span>
                   </td>
                   <td className="py-3.5 px-4 text-right">
@@ -950,7 +962,7 @@ export function LaminationWastageClient() {
             <div>
               <div className="flex items-center justify-between mb-1">
                 <label className="text-[11px] font-semibold text-slate-600">
-                  Raw Material Used (Base Input)
+                  Raw Material Used (Body + Patch)
                 </label>
                 {sources.hasRawMaterialReport ? (
                   <span className="text-[10px] text-emerald-600 font-bold flex items-center gap-1">

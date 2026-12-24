@@ -1,3 +1,19 @@
+export type LaminationRawMaterialType = "BODY" | "PATCH";
+
+export function normalizeLaminationRawMaterialType(
+  value?: string | null
+): LaminationRawMaterialType {
+  return typeof value === "string" && value.trim().toUpperCase() === "PATCH"
+    ? "PATCH"
+    : "BODY";
+}
+
+export function getLaminationRawMaterialLabel(
+  materialType?: LaminationRawMaterialType | string | null
+): "Body" | "Patch" {
+  return normalizeLaminationRawMaterialType(materialType) === "PATCH" ? "Patch" : "Body";
+}
+
 export interface LaminationRawMaterialItem {
   id: string;
   name: string;
@@ -27,6 +43,7 @@ export interface LaminationRawMaterialReportData {
   id?: string;
   date: string;
   shiftName: string;
+  materialType?: LaminationRawMaterialType;
   operatorName?: string | null;
   supervisorName?: string | null;
   manualTotalKg: number;
