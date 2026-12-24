@@ -9,6 +9,7 @@ import {
   computeProductionGapKg,
   computeTapePlantEfficiency,
   computeTapePlantShiftEfficiencyBreakdown,
+  formatBreakdownHours,
   formatSignedKg,
   resolveTapePlantCapacityKg,
 } from "../post-production-sync";
@@ -125,6 +126,39 @@ describe("Tape Plant Post Production Print Engine", () => {
     expect(formatSignedKg(758)).toBe("+758");
     expect(computeProductionGapKg(16918, 18000)).toBe(-1082);
     expect(formatSignedKg(-1082)).toBe("-1,082");
+  });
+
+  it("deducts breakdown minutes from shift duration & capacity and prints Breakdown Hours & Reason", () => {
+    expect(formatBreakdownHours(90)).toBe("1.50 hrs");
+
+    // Screenshot scenario: 6,653 KG LPP in 12h shift -> 74.7% with 0m breakdown
+    const noBd = computeTapePlantShiftEfficiencyBreakdown([
+      { recipeQuality: "STYM / LPP / YL / 500 / 64 / HC", productionDoneKg: 6653 },
+    ]);
+    expect(noBd.overallEfficiency).toBe(74.7);
+    expect(noBd.lppCapacityKg).toBe(8907);
+
+    // 120 mins (2.00 hrs) breakdown -> running 10h / 12h -> target deducted to 7,422.5 KG -> 89.6% efficiency
+    const withBd = computeTapePlantShiftEfficiencyBreakdown(
+      [{ recipeQuality: "STYM / LPP / YL / 500 / 64 / HC", productionDoneKg: 6653 }],
+      { breakdownMinutes: 120 }
+    );
+    expect(withBd.breakdownMinutes).toBe(120);
+    expect(withBd.breakdownHours).toBe(2);
+    expect(withBd.runningMinutes).toBe(600);
+    expect(withBd.runningHours).toBe(10);
+    expect(withBd.lppCapacityKg).toBe(7422.5);
+    expect(withBd.overallEfficiency).toBe(89.6);
+
+    const html = generatePostProductionSheetHtml({
+      ...mockData,
+      breakdownMinutes: 90,
+      breakdownReason: "Power Cut",
+    });
+    expect(html).toContain("Breakdown Hours");
+    expect(html).toContain("1.50 hrs");
+    expect(html).toContain("90 mins");
+    expect(html).toContain("Power Cut");
   });
 
   it("should render per-recipe entries and official sign-offs", () => {
