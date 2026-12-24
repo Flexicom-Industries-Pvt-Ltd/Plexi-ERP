@@ -63,6 +63,7 @@ export async function GET(request: NextRequest) {
 
     // 1. Granular Production Summary records
     const allEffEntries: Array<{ recipeQuality: string; productionDoneKg: number }> = [];
+    let allBreakdownMinutes = 0;
     const effEntriesBySummaryId = new Map<
       string,
       Array<{ recipeQuality: string; productionDoneKg: number }>
@@ -71,6 +72,7 @@ export async function GET(request: NextRequest) {
       string,
       Array<{ recipeQuality: string; productionDoneKg: number }>
     >();
+    const breakdownBySummaryId = new Map<string, number>();
 
     const summary = postProductions.map((p: any) => {
       const shiftPlans = plans.filter((pl: any) => pl.date === p.date && (pl.shiftId === p.shiftId || pl.isDayNight));
@@ -79,6 +81,7 @@ export async function GET(request: NextRequest) {
       const gapKg = computeProductionGapKg(doneKg, plannedKg);
       const wasteKg = p.wasteKg || 0;
       const netKg = doneKg - wasteKg;
+      const bdMins = Number(p.breakdownMinutes) || 0;
       const wasteRate = doneKg > 0 ? Number(((wasteKg / doneKg) * 100).toFixed(2)) : 0;
       const opName = (p.operatorName && p.operatorName.trim()) ? p.operatorName.trim() : "Unassigned / General";
 
@@ -115,10 +118,13 @@ export async function GET(request: NextRequest) {
 
       effEntriesBySummaryId.set(p.id, recordEffEntries);
       netEffEntriesBySummaryId.set(p.id, recordNetEffEntries);
+      breakdownBySummaryId.set(p.id, bdMins);
       allEffEntries.push(...recordEffEntries);
+      allBreakdownMinutes += bdMins;
 
       const efficiency = computeTapePlantShiftEfficiencyBreakdown(recordEffEntries, {
         shiftCount: 1,
+        breakdownMinutes: bdMins,
       }).overallEfficiency;
 
       return {
@@ -135,6 +141,8 @@ export async function GET(request: NextRequest) {
         wasteKg,
         wastePercent: p.wastePercent !== null && p.wastePercent !== undefined ? p.wastePercent : wasteRate,
         netKg,
+        breakdownMinutes: bdMins,
+        breakdownReason: p.breakdownReason || null,
         efficiencyPercent: efficiency,
         status: p.status || "SAVED",
       };
@@ -151,6 +159,7 @@ export async function GET(request: NextRequest) {
       summary.length > 0
         ? computeTapePlantShiftEfficiencyBreakdown(allEffEntries, {
             shiftCount: summary.length,
+            breakdownMinutes: allBreakdownMinutes,
           }).overallEfficiency
         : 0;
 
@@ -162,6 +171,7 @@ export async function GET(request: NextRequest) {
       plannedKg: number;
       actualKg: number;
       wasteKg: number;
+      breakdownMinutes: number;
       operators: Set<string>;
       effEntries: Array<{ recipeQuality: string; productionDoneKg: number }>;
       netEffEntries: Array<{ recipeQuality: string; productionDoneKg: number }>;
@@ -177,6 +187,7 @@ export async function GET(request: NextRequest) {
           plannedKg: 0,
           actualKg: 0,
           wasteKg: 0,
+          breakdownMinutes: 0,
           operators: new Set<string>(),
           effEntries: [],
           netEffEntries: [],
@@ -187,6 +198,7 @@ export async function GET(request: NextRequest) {
       item.plannedKg += r.plannedKg;
       item.actualKg += r.actualKg;
       item.wasteKg += r.wasteKg;
+      item.breakdownMinutes += breakdownBySummaryId.get(r.id) || 0;
       if (r.operatorName) item.operators.add(r.operatorName);
       item.effEntries.push(...(effEntriesBySummaryId.get(r.id) || []));
       item.netEffEntries.push(...(netEffEntriesBySummaryId.get(r.id) || []));
@@ -198,9 +210,11 @@ export async function GET(request: NextRequest) {
       const wastePercent = s.actualKg > 0 ? Number(((s.wasteKg / s.actualKg) * 100).toFixed(2)) : 0;
       const efficiencyPercent = computeTapePlantShiftEfficiencyBreakdown(s.effEntries, {
         shiftCount: s.recordCount,
+        breakdownMinutes: s.breakdownMinutes,
       }).overallEfficiency;
       const netEfficiencyPercent = computeTapePlantShiftEfficiencyBreakdown(s.netEffEntries, {
         shiftCount: s.recordCount,
+        breakdownMinutes: s.breakdownMinutes,
       }).overallEfficiency;
       const productionShare = totalActualKg > 0 ? Number(((s.actualKg / totalActualKg) * 100).toFixed(1)) : 0;
 
@@ -228,6 +242,7 @@ export async function GET(request: NextRequest) {
       plannedKg: number;
       actualKg: number;
       wasteKg: number;
+      breakdownMinutes: number;
       shifts: Set<string>;
       effEntries: Array<{ recipeQuality: string; productionDoneKg: number }>;
     }>();
@@ -241,6 +256,7 @@ export async function GET(request: NextRequest) {
           plannedKg: 0,
           actualKg: 0,
           wasteKg: 0,
+          breakdownMinutes: 0,
           shifts: new Set<string>(),
           effEntries: [],
         });
@@ -250,6 +266,7 @@ export async function GET(request: NextRequest) {
       item.plannedKg += r.plannedKg;
       item.actualKg += r.actualKg;
       item.wasteKg += r.wasteKg;
+      item.breakdownMinutes += breakdownBySummaryId.get(r.id) || 0;
       if (r.shiftName) item.shifts.add(r.shiftName);
       item.effEntries.push(...(effEntriesBySummaryId.get(r.id) || []));
     });
@@ -260,6 +277,7 @@ export async function GET(request: NextRequest) {
       const wastePercent = op.actualKg > 0 ? Number(((op.wasteKg / op.actualKg) * 100).toFixed(2)) : 0;
       const efficiencyPercent = computeTapePlantShiftEfficiencyBreakdown(op.effEntries, {
         shiftCount: op.shiftCount,
+        breakdownMinutes: op.breakdownMinutes,
       }).overallEfficiency;
       const productionShare = totalActualKg > 0 ? Number(((op.actualKg / totalActualKg) * 100).toFixed(1)) : 0;
       const qualityScore = Number(Math.max(0, efficiencyPercent - (wastePercent * 2)).toFixed(1));

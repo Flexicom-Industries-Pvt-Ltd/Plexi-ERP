@@ -18,6 +18,7 @@ import {
   ChevronUp,
   Maximize2,
   Minimize2,
+  Clock,
 } from "lucide-react";
 import { RecipeQualityBadge } from "./RecipeQualityBadge";
 import { OperatorSelect } from "./OperatorSelect";
@@ -28,8 +29,10 @@ import { AutoSaveStatusPill } from "@/components/production/AutoSaveStatusPill";
 import { useDebouncedAutoSave } from "@/hooks/useDebouncedAutoSave";
 import { useModulePermissions } from "@/components/providers/PermissionsProvider";
 import {
+  TAPE_PLANT_BREAKDOWN_REASONS,
   computeProductionGapKg,
   computeTapePlantShiftEfficiencyBreakdown,
+  formatBreakdownHours,
   formatSignedKg,
 } from "@/lib/tape-plant/post-production-sync";
 
@@ -86,16 +89,29 @@ export function PostProductionSection({ date, shiftId, shiftName }: PostProducti
   const lastUserEditTimeRef = useRef<number>(0);
   const [operatorName, setOperatorName] = useState("");
   const [operatorId, setOperatorId] = useState("");
+  const [breakdownMinutes, setBreakdownMinutes] = useState<string>("0");
+  const [breakdownReason, setBreakdownReason] = useState<string>("");
   const [entries, setEntries] = useState<RecipePostProductionEntry[]>([]);
   const latestStateRef = useRef({
     date,
     shiftId,
     operatorName,
     operatorId,
+    breakdownMinutes,
+    breakdownReason,
     entries,
     status,
   });
-  latestStateRef.current = { date, shiftId, operatorName, operatorId, entries, status };
+  latestStateRef.current = {
+    date,
+    shiftId,
+    operatorName,
+    operatorId,
+    breakdownMinutes,
+    breakdownReason,
+    entries,
+    status,
+  };
   const [showPrintModal, setShowPrintModal] = useState(false);
   const [expandedRuns, setExpandedRuns] = useState<Set<number>>(new Set());
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -153,8 +169,12 @@ export function PostProductionSection({ date, shiftId, shiftName }: PostProducti
         setStatus(currentStatus);
         const opName = postProd?.operatorName || "";
         const opId = postProd?.operatorId || "";
+        const bdMins = Number(postProd?.breakdownMinutes) || 0;
+        const bdReason = postProd?.breakdownReason || "";
         setOperatorName(opName);
         setOperatorId(opId);
+        setBreakdownMinutes(bdMins > 0 ? String(bdMins) : "0");
+        setBreakdownReason(bdReason);
 
         const loadedEntries = Array.isArray(data.entries) ? data.entries : [];
         setEntries(loadedEntries);
@@ -164,6 +184,8 @@ export function PostProductionSection({ date, shiftId, shiftName }: PostProducti
           shiftId,
           operatorName: opName,
           operatorId: opId,
+          breakdownMinutes: bdMins,
+          breakdownReason: bdReason,
           entries: loadedEntries,
           status: currentStatus,
         });
@@ -235,11 +257,14 @@ export function PostProductionSection({ date, shiftId, shiftName }: PostProducti
       }
 
       const targetStatus = current.status === "SUBMITTED" ? "SUBMITTED" : "SAVED";
+      const parsedBdMins = Number(current.breakdownMinutes) || 0;
       const snapshotKey = JSON.stringify({
         date: current.date,
         shiftId: current.shiftId,
         operatorName: current.operatorName,
         operatorId: current.operatorId,
+        breakdownMinutes: parsedBdMins,
+        breakdownReason: current.breakdownReason,
         entries: current.entries,
         status: targetStatus,
       });
@@ -250,6 +275,8 @@ export function PostProductionSection({ date, shiftId, shiftName }: PostProducti
         shiftId: current.shiftId,
         operatorName: current.operatorName,
         operatorId: current.operatorId,
+        breakdownMinutes: parsedBdMins,
+        breakdownReason: current.breakdownReason,
         entries: current.entries,
         status: targetStatus,
         clientId: realtimeClientIdRef.current,
@@ -366,21 +393,30 @@ export function PostProductionSection({ date, shiftId, shiftName }: PostProducti
   const totalWasteKg = entries.reduce((acc, e) => acc + (Number(e.wasteKg) || 0), 0);
   const totalGapKg = computeProductionGapKg(totalDoneKg, totalPlannedKg);
   const totalNetKg = totalDoneKg - totalWasteKg;
+  const parsedBdMinutes = Number(breakdownMinutes) || 0;
   const effBreakdown = computeTapePlantShiftEfficiencyBreakdown(entries, {
     shiftId,
     shiftName,
+    breakdownMinutes: parsedBdMinutes,
   });
   const overallEfficiency = effBreakdown.overallEfficiency;
+  const bdTag =
+    effBreakdown.breakdownMinutes > 0
+      ? ` (-${effBreakdown.breakdownHours}h)`
+      : "";
   const effTooltipParts = [
     effBreakdown.hasPp ? `PP: ${effBreakdown.ppEfficiency}% (vs ${effBreakdown.ppCapacityKg.toLocaleString()} KG)` : null,
     effBreakdown.hasLpp ? `LPP: ${effBreakdown.lppEfficiency}% (vs ${effBreakdown.lppCapacityKg.toLocaleString()} KG)` : null,
+    effBreakdown.breakdownMinutes > 0
+      ? `Breakdown: ${effBreakdown.breakdownMinutes}m (${effBreakdown.breakdownHours}h) • Running: ${effBreakdown.runningHours}/${effBreakdown.shiftMultiplier * 12}h`
+      : null,
   ].filter(Boolean);
   const effSubLabel =
     effBreakdown.hasPp && effBreakdown.hasLpp
-      ? `PP ${effBreakdown.ppEfficiency}% + LPP ${effBreakdown.lppEfficiency}%`
+      ? `PP ${effBreakdown.ppEfficiency}% + LPP ${effBreakdown.lppEfficiency}%${bdTag}`
       : effBreakdown.hasLpp
-      ? `LPP / ${(effBreakdown.lppCapacityKg / 1000).toFixed(1)}t`
-      : `PP / ${(effBreakdown.ppCapacityKg / 1000).toFixed(1)}t`;
+      ? `LPP / ${(effBreakdown.lppCapacityKg / 1000).toFixed(1)}t${bdTag}`
+      : `PP / ${(effBreakdown.ppCapacityKg / 1000).toFixed(1)}t${bdTag}`;
 
   const handleSave = async (submitStatus: "SAVED" | "SUBMITTED") => {
     if (isReadOnly) return;
@@ -396,6 +432,8 @@ export function PostProductionSection({ date, shiftId, shiftName }: PostProducti
         shiftId,
         operatorName,
         operatorId,
+        breakdownMinutes: parsedBdMinutes,
+        breakdownReason,
         entries,
         status: submitStatus,
         clientId: realtime.clientId,
@@ -417,6 +455,8 @@ export function PostProductionSection({ date, shiftId, shiftName }: PostProducti
         shiftId,
         operatorName,
         operatorId,
+        breakdownMinutes: parsedBdMinutes,
+        breakdownReason,
         entries,
         status: submitStatus,
       });
@@ -1189,6 +1229,126 @@ export function PostProductionSection({ date, shiftId, shiftName }: PostProducti
               );
             })}
           </fieldset>
+
+          {/* ── Machine Breakdown & Downtime Adjustment Card (Desktop + Mobile Unified) ── */}
+          <div className="bg-white rounded-xl border border-amber-200/90 shadow-sm overflow-hidden">
+            <div className="px-4 sm:px-5 py-2.5 bg-amber-50/60 border-b border-amber-200/70 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Clock className="h-4 w-4 text-amber-600 shrink-0" />
+                <span className="text-xs font-extrabold text-amber-950 uppercase tracking-wider">
+                  Breakdown &amp; Downtime Adjustment
+                </span>
+              </div>
+              <div className="flex items-center gap-2 flex-wrap text-[11px]">
+                <span
+                  className={`inline-flex items-center px-2 py-0.5 rounded-full font-mono font-bold border ${
+                    effBreakdown.breakdownMinutes > 0
+                      ? "bg-amber-100 text-amber-900 border-amber-300"
+                      : "bg-white text-slate-600 border-slate-200"
+                  }`}
+                >
+                  {effBreakdown.breakdownMinutes > 0
+                    ? `${formatBreakdownHours(effBreakdown.breakdownMinutes)} deducted • Running ${effBreakdown.runningHours} / ${effBreakdown.shiftMultiplier * 12}h`
+                    : `Full ${effBreakdown.shiftMultiplier * 12}.00 hrs Run • 0m Breakdown`}
+                </span>
+              </div>
+            </div>
+
+            <fieldset disabled={isReadOnly || isAllShiftView} className="border-0 p-0 m-0 min-w-0 block">
+              <div className="grid grid-cols-2 md:grid-cols-12 divide-x divide-y md:divide-y-0 divide-slate-200 text-xs">
+                {/* Breakdown in Minutes */}
+                <div className="col-span-1 md:col-span-2 p-3 bg-amber-50/20">
+                  <label className="block text-[10px] sm:text-[11px] font-extrabold text-amber-900 uppercase mb-1">
+                    Breakdown (Mins)
+                  </label>
+                  <div className="relative flex items-center">
+                    <input
+                      type="number"
+                      inputMode="numeric"
+                      min={0}
+                      max={effBreakdown.totalShiftMinutes}
+                      value={breakdownMinutes}
+                      placeholder="0"
+                      title={
+                        isAllShiftView
+                          ? "Edit Breakdown inside individual Day or Night shift"
+                          : `Enter breakdown downtime in minutes (0 - ${effBreakdown.totalShiftMinutes})`
+                      }
+                      onChange={(e) => {
+                        setBreakdownMinutes(e.target.value);
+                        scheduleAutoSave();
+                      }}
+                      className="w-full h-8 pl-2.5 pr-9 text-xs font-extrabold font-mono text-amber-950 bg-white border border-amber-300 rounded focus:ring-2 focus:ring-amber-500 outline-none text-right shadow-2xs disabled:bg-slate-100 disabled:text-slate-600"
+                    />
+                    <span className="absolute right-2.5 text-[10px] font-bold text-amber-700 pointer-events-none">
+                      min
+                    </span>
+                  </div>
+                </div>
+
+                {/* Breakdown Hours (Auto-converted) */}
+                <div className="col-span-1 md:col-span-2 p-3 bg-slate-50/60">
+                  <label className="block text-[10px] sm:text-[11px] font-extrabold text-slate-700 uppercase mb-1">
+                    Breakdown Hours
+                  </label>
+                  <div className="h-8 px-2.5 flex items-center justify-between font-mono font-bold text-xs text-slate-800 bg-slate-100 border border-slate-200 rounded">
+                    <span className="text-[10px] text-slate-500">{effBreakdown.runningHours}h run</span>
+                    <span>{formatBreakdownHours(effBreakdown.breakdownMinutes)}</span>
+                  </div>
+                </div>
+
+                {/* Adjusted Target Capacity */}
+                <div className="col-span-2 md:col-span-3 p-3 bg-indigo-50/20">
+                  <label className="block text-[10px] sm:text-[11px] font-extrabold text-indigo-900 uppercase mb-1">
+                    Adj. Target Production
+                  </label>
+                  <div className="h-8 px-2.5 flex items-center justify-between font-mono text-xs bg-white border border-indigo-200 rounded">
+                    <span className="font-bold text-indigo-950 truncate">
+                      {effBreakdown.hasPp && effBreakdown.hasLpp
+                        ? `PP ${Math.round(effBreakdown.ppCapacityKg).toLocaleString()} / LPP ${Math.round(effBreakdown.lppCapacityKg).toLocaleString()} KG`
+                        : effBreakdown.hasLpp
+                        ? `${Math.round(effBreakdown.lppCapacityKg).toLocaleString()} KG (LPP)`
+                        : `${Math.round(effBreakdown.ppCapacityKg).toLocaleString()} KG (PP)`}
+                    </span>
+                    {effBreakdown.breakdownMinutes > 0 && (
+                      <span className="text-[10px] text-slate-400 line-through ml-1 shrink-0">
+                        {effBreakdown.hasLpp && !effBreakdown.hasPp
+                          ? effBreakdown.baseLppCapacityKg.toLocaleString()
+                          : effBreakdown.basePpCapacityKg.toLocaleString()}
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                {/* Breakdown Reason / Remarks */}
+                <div className="col-span-2 md:col-span-5 p-3 bg-white">
+                  <label className="block text-[10px] sm:text-[11px] font-extrabold text-slate-700 uppercase mb-1">
+                    Breakdown Reason / Remarks
+                  </label>
+                  <input
+                    type="text"
+                    list="tape-plant-breakdown-reasons"
+                    value={breakdownReason}
+                    placeholder={
+                      isAllShiftView
+                        ? "Combined Day + Night breakdown notes (edit inside Day / Night)"
+                        : "Select or enter breakdown reason / remarks..."
+                    }
+                    onChange={(e) => {
+                      setBreakdownReason(e.target.value);
+                      scheduleAutoSave();
+                    }}
+                    className="w-full h-8 px-2.5 text-xs font-medium text-slate-800 bg-slate-50 border border-slate-200 rounded focus:bg-white focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20 outline-none disabled:bg-slate-100 disabled:text-slate-600"
+                  />
+                  <datalist id="tape-plant-breakdown-reasons">
+                    {TAPE_PLANT_BREAKDOWN_REASONS.map((reason) => (
+                      <option key={reason} value={reason} />
+                    ))}
+                  </datalist>
+                </div>
+              </div>
+            </fieldset>
+          </div>
             </div>
           </div>
         </>
@@ -1204,6 +1364,8 @@ export function PostProductionSection({ date, shiftId, shiftName }: PostProducti
         operatorName={operatorName}
         status={status}
         entries={entries}
+        breakdownMinutes={effBreakdown.breakdownMinutes}
+        breakdownReason={breakdownReason}
       />
     </div>
   );
