@@ -179,7 +179,7 @@ describe("ProductionApprovalsService", () => {
     expect(logEvent).toHaveBeenCalled();
   });
 
-  it("exposes all 19 sheet types and approves grouped tape-plant-temperature slots atomically", async () => {
+  it("exposes all 20 sheet types and approves grouped tape-plant-temperature slots atomically", async () => {
     vi.mocked(db.tapePlantTemperatureReading.findMany).mockResolvedValue([
       {
         id: "t-1",
@@ -199,7 +199,9 @@ describe("ProductionApprovalsService", () => {
       isSuperAdmin: true,
       permissions: [],
     });
-    expect(queue.sheetTypes).toHaveLength(19);
+    expect(queue.sheetTypes).toHaveLength(20);
+    expect(queue.sheetTypes.some((s) => s.sheetType === "lamination-raw" && s.sheetLabel === "Body Raw Material Entry")).toBe(true);
+    expect(queue.sheetTypes.some((s) => s.sheetType === "lamination-patch-raw" && s.sheetLabel === "Patch Raw Material Entry")).toBe(true);
     expect(isSheetApproved("APPROVED")).toBe(true);
     expect(isSheetApproved("SUBMITTED")).toBe(false);
 

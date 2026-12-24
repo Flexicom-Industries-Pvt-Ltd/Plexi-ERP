@@ -23,7 +23,10 @@ import { toast } from "sonner";
 import {
   calculateRawMaterialRow,
   computeRawMaterialTotals,
+  getLaminationRawMaterialLabel,
   LaminationRawMaterialReportData,
+  LaminationRawMaterialType,
+  normalizeLaminationRawMaterialType,
   RawMaterialEntryItem,
   recalculateEntryWithPercentage,
   validateRawMaterialPercentages,
@@ -49,7 +52,16 @@ const RawMaterialPrintModal = dynamic(
   { ssr: false }
 );
 
-export function LaminationRawMaterialEntryClient() {
+interface LaminationRawMaterialEntryClientProps {
+  materialType?: LaminationRawMaterialType;
+}
+
+export function LaminationRawMaterialEntryClient({
+  materialType: initialMaterialType = "BODY",
+}: LaminationRawMaterialEntryClientProps) {
+  const materialType = normalizeLaminationRawMaterialType(initialMaterialType);
+  const isPatch = materialType === "PATCH";
+  const typeLabel = getLaminationRawMaterialLabel(materialType);
   const { canWrite } = useModulePermissions(["LAMINATION", "PRODUCTION"]);
   const [date, setDate] = useState<string>(format(new Date(), "yyyy-MM-dd"));
   const [shiftName, setShiftName] = useState<string>("Day Shift");
@@ -86,6 +98,7 @@ export function LaminationRawMaterialEntryClient() {
   const latestDataRef = useRef({
     date,
     shiftName,
+    materialType,
     operatorName,
     status,
     remarks,
@@ -95,6 +108,7 @@ export function LaminationRawMaterialEntryClient() {
   latestDataRef.current = {
     date,
     shiftName,
+    materialType,
     operatorName,
     status,
     remarks,
@@ -137,7 +151,7 @@ export function LaminationRawMaterialEntryClient() {
       const res = await fetch(
         `/api/production/lamination/raw-materials/reports?date=${encodeURIComponent(
           date
-        )}&shiftName=${encodeURIComponent(shiftName)}&_t=${Date.now()}`,
+        )}&shiftName=${encodeURIComponent(shiftName)}&materialType=${materialType}&_t=${Date.now()}`,
         { cache: "no-store" }
       );
       const data = await res.json();
@@ -218,7 +232,7 @@ export function LaminationRawMaterialEntryClient() {
     } finally {
       if (!silent) setIsLoading(false);
     }
-  }, [date, shiftName]);
+  }, [date, shiftName, materialType]);
 
   useEffect(() => {
     fetchReport(false);
@@ -226,7 +240,7 @@ export function LaminationRawMaterialEntryClient() {
 
   const realtime = useProductionRealtime({
     module: "lamination",
-    sheet: "raw-materials",
+    sheet: isPatch ? "patch-raw-materials" : "raw-materials",
     date,
     shift: shiftName,
     onSync: (event) => {
@@ -279,6 +293,7 @@ export function LaminationRawMaterialEntryClient() {
         {
           date: current.date,
           shiftName: current.shiftName,
+          materialType: current.materialType,
           operatorName: current.operatorName,
           supervisorName: null,
           status: current.status,
@@ -567,6 +582,7 @@ export function LaminationRawMaterialEntryClient() {
         const payload = {
           date,
           shiftName,
+          materialType,
           operatorName: operatorName.trim() || null,
           manualTotalKg: totals.manualTotalKg,
           machineTotalKg: totals.machineTotalKg,
@@ -588,7 +604,7 @@ export function LaminationRawMaterialEntryClient() {
           setStatus(finalStatus);
           hasUnsavedLocalEditsRef.current = false;
           lastSavedPayloadRef.current = serializeRawMaterialPayload(
-            { date, shiftName, operatorName, supervisorName: null, status: finalStatus, remarks, manualTotalKg: totals.manualTotalKg },
+            { date, shiftName, materialType, operatorName, supervisorName: null, status: finalStatus, remarks, manualTotalKg: totals.manualTotalKg },
             entries
           );
           autoSave.reset(new Date());
@@ -597,7 +613,7 @@ export function LaminationRawMaterialEntryClient() {
             date,
             shift: shiftName,
           });
-          toast.success("Lamination Raw Material report submitted successfully");
+          toast.success(`Lamination ${typeLabel} Raw Material report submitted successfully`);
           fetchReport(true);
         } else {
           toast.error(data.error || "Failed to save report");
@@ -613,6 +629,7 @@ export function LaminationRawMaterialEntryClient() {
   const currentReportData: LaminationRawMaterialReportData = {
     date,
     shiftName,
+    materialType,
     operatorName,
     manualTotalKg: totals.manualTotalKg,
     machineTotalKg: totals.machineTotalKg,
@@ -645,7 +662,7 @@ export function LaminationRawMaterialEntryClient() {
             </div>
             <div>
               <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 flex items-center gap-3">
-                Raw Material Entry & Reconciliation
+                {typeLabel} Raw Material Entry &amp; Reconciliation
                 <Badge
                   variant="outline"
                   className={
@@ -840,7 +857,7 @@ export function LaminationRawMaterialEntryClient() {
             </Button>
             <span className="h-2 w-2 rounded-full bg-purple-600"></span>
             <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider">
-              Raw Material Reconciliation Matrix (Recipe Target vs Machine Actuals)
+              {typeLabel} Raw Material Reconciliation Matrix (Recipe Target vs Machine Actuals)
             </h3>
           </div>
 
@@ -1187,7 +1204,7 @@ export function LaminationRawMaterialEntryClient() {
         {/* Mobile Header Bar with Live Realtime Status */}
         <div className="flex items-center justify-between gap-2 p-2 bg-white rounded-xl border border-slate-200">
           <div className="flex items-center gap-1.5 min-w-0">
-            <span className="text-xs font-bold text-slate-800 truncate">Raw Materials</span>
+            <span className="text-xs font-bold text-slate-800 truncate">{typeLabel} Raw Materials</span>
             {isAutoSaving ? (
               <span className="text-[10px] text-purple-600 font-semibold animate-pulse flex items-center gap-0.5">
                 <Loader2 className="h-2.5 w-2.5 animate-spin" /> Saving...

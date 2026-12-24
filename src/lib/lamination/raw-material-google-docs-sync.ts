@@ -11,6 +11,7 @@ import {
   RawMaterialEntryItem,
   LaminationRawMaterialReportData,
   calculateRawMaterialRow,
+  normalizeLaminationRawMaterialType,
 } from "./lamination-raw-material-types";
 
 export interface FocusedRawMaterialCell {
@@ -35,6 +36,7 @@ export function serializeRawMaterialPayload(
   return JSON.stringify({
     date: header.date || "",
     shiftName: header.shiftName || "",
+    materialType: normalizeLaminationRawMaterialType(header.materialType),
     operatorName: (header.operatorName || "").trim(),
     supervisorName: (header.supervisorName || "").trim(),
     status: header.status || "DRAFT",

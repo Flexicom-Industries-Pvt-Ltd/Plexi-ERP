@@ -14,12 +14,21 @@ export function generateLaminationReportHtml(data: LaminationProductionReportDat
 
   const docDate = (data.date || new Date().toISOString().slice(0, 10)).replace(/[^a-zA-Z0-9]/g, "");
   const docRef = `LAM-PR-${docDate}-${(data.shiftName || "SHIFT").toUpperCase().replace(/\s+/g, "")}`;
+  const breakdownMins = Math.max(0, Math.round(Number(data.breakdownMinutes) || 0));
+  const breakdownReasonText = (data.breakdownReason || "").trim();
+  const formatWeightDiff = (val: number) => (val > 0 ? `+${val.toFixed(1)}` : val.toFixed(1));
 
   const rowsHtml = data.entries.length > 0
     ? data.entries
         .map((entry, index) => {
           const prevEntry = index > 0 ? data.entries[index - 1] : null;
           const isNewQuality = !prevEntry || prevEntry.quality !== entry.quality;
+          const rowWeightDiff =
+            entry.weightDiffKg ??
+            (entry.netWeightAfter > 0 || entry.netWeightBefore > 0
+              ? Math.round((entry.netWeightAfter - entry.netWeightBefore) * 100) / 100
+              : 0);
+          const hasWeightDiff = entry.netWeightAfter > 0 || entry.netWeightBefore > 0;
 
           return `
             <tr style="${index % 2 === 1 ? "background-color: #f8fafc;" : "background-color: #ffffff;"}">
@@ -54,6 +63,9 @@ export function generateLaminationReportHtml(data: LaminationProductionReportDat
               <td style="text-align: right; font-family: monospace; font-size: 7.5pt; font-weight: 700; color: #0369a1; background-color: #f0f9ff;">
                 ${entry.avgWeightAfter > 0 ? entry.avgWeightAfter.toFixed(1) : "—"}
               </td>
+              <td style="text-align: right; font-family: monospace; font-size: 8pt; font-weight: 800; color: ${rowWeightDiff >= 0 ? "#0f766e" : "#b45309"}; background-color: #f0fdfa;">
+                ${hasWeightDiff ? formatWeightDiff(rowWeightDiff) : "—"}
+              </td>
               <td style="text-align: right; font-family: monospace; font-size: 8pt; font-weight: 800; color: #15803d; background-color: #f0fdf4;">
                 ${entry.coating !== 0 ? entry.coating.toFixed(1) : "—"}
               </td>
@@ -64,7 +76,7 @@ export function generateLaminationReportHtml(data: LaminationProductionReportDat
           `;
         })
         .join("")
-    : `<tr><td colspan="13" style="text-align: center; padding: 24px; color: #64748b; font-style: italic;">No production entries logged for this shift.</td></tr>`;
+    : `<tr><td colspan="14" style="text-align: center; padding: 24px; color: #64748b; font-style: italic;">No production entries logged for this shift.</td></tr>`;
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -300,21 +312,22 @@ export function generateLaminationReportHtml(data: LaminationProductionReportDat
     <thead>
       <tr>
         <th rowspan="2" style="width: 3%;">Seq</th>
-        <th rowspan="2" style="width: 14%;">Quality Name</th>
-        <th rowspan="2" style="width: 6%;">Size</th>
-        <th rowspan="2" style="width: 6%;">Loom#</th>
+        <th rowspan="2" style="width: 13%;">Quality Name</th>
+        <th rowspan="2" style="width: 5%;">Size</th>
+        <th rowspan="2" style="width: 5%;">Loom#</th>
         <th rowspan="2" style="width: 9%;">Roll Number</th>
-        <th colspan="3" class="subhead-unlam" style="width: 23%;">Raw Fabric (Before Lamination)</th>
-        <th colspan="3" class="subhead-lam" style="width: 23%;">Laminated Fabric (After Lamination)</th>
-        <th rowspan="2" style="width: 8%; background-color: #ecfdf5 !important; color: #15803d !important;">Coating<br>(g/m)</th>
+        <th colspan="3" class="subhead-unlam" style="width: 21%;">Raw Fabric (Before Lamination)</th>
+        <th colspan="3" class="subhead-lam" style="width: 21%;">Laminated Fabric (After Lamination)</th>
+        <th rowspan="2" style="width: 8%; background-color: #f0fdfa !important; color: #0f766e !important;">Weight Diff<br>(kg)</th>
+        <th rowspan="2" style="width: 7%; background-color: #ecfdf5 !important; color: #15803d !important;">Coating<br>(g/m)</th>
         <th rowspan="2" style="width: 8%;">Remarks</th>
       </tr>
       <tr>
-        <th class="subhead-unlam" style="width: 8%;">Mtr</th>
-        <th class="subhead-unlam" style="width: 8%;">Net Wt (kg)</th>
+        <th class="subhead-unlam" style="width: 7%;">Mtr</th>
+        <th class="subhead-unlam" style="width: 7%;">Net Wt (kg)</th>
         <th class="subhead-unlam" style="width: 7%;">Avg (g/m)</th>
-        <th class="subhead-lam" style="width: 8%;">Prod Mtr</th>
-        <th class="subhead-lam" style="width: 8%;">Net Wt (kg)</th>
+        <th class="subhead-lam" style="width: 7%;">Prod Mtr</th>
+        <th class="subhead-lam" style="width: 7%;">Net Wt (kg)</th>
         <th class="subhead-lam" style="width: 7%;">Avg (g/m)</th>
       </tr>
     </thead>
@@ -328,10 +341,25 @@ export function generateLaminationReportHtml(data: LaminationProductionReportDat
         <td style="text-align: right; font-family: monospace; color: #0284c7; background: #f0f9ff;">${totals.totalProductionMtrs.toLocaleString()}</td>
         <td style="text-align: right; font-family: monospace;">${totals.totalNetWtAfter.toFixed(1)}</td>
         <td style="text-align: right; font-family: monospace; background-color: #e0f2fe; color: #0369a1;">${totals.avgWtAfter.toFixed(1)}</td>
+        <td style="text-align: right; font-family: monospace; background-color: #ccfbf1; color: #0f766e;">${formatWeightDiff(totals.totalWeightDiffKg)}</td>
         <td style="text-align: right; font-family: monospace; background-color: #dcfce7; color: #15803d;">${totals.avgCoating.toFixed(1)}</td>
         <td></td>
       </tr>
     </tbody>
+  </table>
+
+  <!-- Breakdown Minutes & Reason Row -->
+  <table class="kpi-table" style="margin-bottom: 6px;">
+    <tr>
+      <td style="width: 24%; text-align: left; background: #fffbeb;">
+        <div class="kpi-label" style="color: #92400e;">Breakdown Minutes</div>
+        <div class="kpi-val" style="color: #78350f;">${breakdownMins} mins</div>
+      </td>
+      <td style="width: 76%; text-align: left; background: #ffffff;">
+        <div class="kpi-label">Breakdown Reason / Remarks</div>
+        <div style="font-size: 8pt; font-weight: 600; color: #0f172a; margin-top: 1px;">${breakdownReasonText || "Nil / Normal Operations"}</div>
+      </td>
+    </tr>
   </table>
 
   <!-- Official Signatures -->

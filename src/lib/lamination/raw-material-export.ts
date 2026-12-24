@@ -1,8 +1,13 @@
-import { LaminationRawMaterialReportData } from "./lamination-raw-material-types";
+import {
+  getLaminationRawMaterialLabel,
+  LaminationRawMaterialReportData,
+  normalizeLaminationRawMaterialType,
+} from "./lamination-raw-material-types";
 
 export async function exportRawMaterialReportExcel(data: LaminationRawMaterialReportData): Promise<void> {
   const XLSX = await import("xlsx");
   const wb = XLSX.utils.book_new();
+  const typeLabel = getLaminationRawMaterialLabel(normalizeLaminationRawMaterialType(data.materialType));
 
   const totalPercentage = Number(
     data.entries.reduce((sum, e) => sum + (Number(e.percentage) || 0), 0).toFixed(1)
@@ -14,7 +19,7 @@ export async function exportRawMaterialReportExcel(data: LaminationRawMaterialRe
   const wsData: any[][] = [
     ["FLEXICOM INDUSTRIES PVT. LIMITED"],
     ["Sidco Industrial Estate, Ghatti Kathua, Phase-II, (J & K) 184143"],
-    ["LAMINATION RAW MATERIAL CONSUMPTION & VARIANCE REPORT"],
+    [`LAMINATION ${typeLabel.toUpperCase()} RAW MATERIAL CONSUMPTION & VARIANCE REPORT`],
     [
       "DATE:",
       data.date,
@@ -76,6 +81,6 @@ export async function exportRawMaterialReportExcel(data: LaminationRawMaterialRe
     { wch: 22 }, // Remarks
   ];
 
-  XLSX.utils.book_append_sheet(wb, ws, "Raw Materials");
-  XLSX.writeFile(wb, `Lamination_Raw_Material_${data.date}_${data.shiftName.replace(/\s+/g, "_")}.xlsx`);
+  XLSX.utils.book_append_sheet(wb, ws, `${typeLabel} Raw Materials`);
+  XLSX.writeFile(wb, `Lamination_${typeLabel}_Raw_Material_${data.date}_${data.shiftName.replace(/\s+/g, "_")}.xlsx`);
 }

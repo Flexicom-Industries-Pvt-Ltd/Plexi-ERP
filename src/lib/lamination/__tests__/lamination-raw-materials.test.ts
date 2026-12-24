@@ -110,7 +110,7 @@ describe("Lamination Raw Material Printable Report HTML", () => {
     const html = generateRawMaterialReportHtml(mockReport);
 
     expect(html).toContain("FLEXICOM INDUSTRIES PVT. LIMITED");
-    expect(html).toContain("LAMINATION RAW MATERIAL CONSUMPTION & VARIANCE REPORT");
+    expect(html).toContain("LAMINATION BODY RAW MATERIAL CONSUMPTION & VARIANCE REPORT");
     expect(html).toContain("2026-09-29");
     expect(html).toContain("Day Shift");
     expect(html).toContain("Ramesh Kumar");
@@ -119,6 +119,10 @@ describe("Lamination Raw Material Printable Report HTML", () => {
     expect(html).toContain("600.00");
     expect(html).toContain("590.00");
     expect(html).toContain("+10");
+
+    const patchHtml = generateRawMaterialReportHtml({ ...mockReport, materialType: "PATCH" });
+    expect(patchHtml).toContain("LAMINATION PATCH RAW MATERIAL CONSUMPTION & VARIANCE REPORT");
+    expect(patchHtml).toContain("LAM-PRM-20260929-DAYSHIFT");
   });
 
   describe("Editable Percentage Validation & Sync", () => {
