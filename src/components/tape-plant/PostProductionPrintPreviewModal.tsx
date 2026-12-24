@@ -22,6 +22,7 @@ import {
   computeProductionGapKg,
   computeTapePlantEfficiency,
   computeTapePlantShiftEfficiencyBreakdown,
+  formatBreakdownHours,
   formatSignedKg,
   resolveTapePlantCapacityKg,
 } from "@/lib/tape-plant/post-production-sync";
@@ -40,6 +41,8 @@ interface PostProductionPrintPreviewModalProps {
   operatorName?: string;
   status: string;
   entries: RecipePostProductionEntry[];
+  breakdownMinutes?: number;
+  breakdownReason?: string;
 }
 
 export function PostProductionPrintPreviewModal({
@@ -51,6 +54,8 @@ export function PostProductionPrintPreviewModal({
   operatorName,
   status,
   entries,
+  breakdownMinutes = 0,
+  breakdownReason = "",
 }: PostProductionPrintPreviewModalProps) {
   if (!open) return null;
 
@@ -70,9 +75,20 @@ export function PostProductionPrintPreviewModal({
   const totalGapKg = computeProductionGapKg(totalDoneKg, totalPlannedKg);
   const totalWasteKg = entries.reduce((s, e) => s + (Number(e.wasteKg) || 0), 0);
   const totalNetKg = totalDoneKg - totalWasteKg;
-  const effBreakdown = computeTapePlantShiftEfficiencyBreakdown(entries, { shiftId, shiftName });
+  const effBreakdown = computeTapePlantShiftEfficiencyBreakdown(entries, {
+    shiftId,
+    shiftName,
+    breakdownMinutes,
+  });
   const overallEfficiency = effBreakdown.overallEfficiency;
   const totalWastePercent = totalDoneKg > 0 ? ((totalWasteKg / totalDoneKg) * 100).toFixed(1) : "0.0";
+  const breakdownHoursDisplay = formatBreakdownHours(effBreakdown.breakdownMinutes);
+  const adjustedTargetLabel =
+    effBreakdown.hasPp && effBreakdown.hasLpp
+      ? `PP ${Math.round(effBreakdown.ppCapacityKg).toLocaleString()} / LPP ${Math.round(effBreakdown.lppCapacityKg).toLocaleString()} KG`
+      : effBreakdown.hasLpp
+        ? `LPP ${Math.round(effBreakdown.lppCapacityKg).toLocaleString()} KG`
+        : `PP ${Math.round(effBreakdown.ppCapacityKg).toLocaleString()} KG`;
 
   const printData: PostProductionPrintData = {
     date,
@@ -81,6 +97,8 @@ export function PostProductionPrintPreviewModal({
     operatorName,
     status,
     entries,
+    breakdownMinutes: effBreakdown.breakdownMinutes,
+    breakdownReason,
   };
 
   const documentMeta: IssueDocumentDescriptor = {
@@ -102,6 +120,8 @@ export function PostProductionPrintPreviewModal({
       totalWasteKg,
       totalNetKg,
       overallEfficiency,
+      breakdownMinutes: effBreakdown.breakdownMinutes,
+      breakdownReason: breakdownReason || null,
     },
   };
 
@@ -330,6 +350,7 @@ export function PostProductionPrintPreviewModal({
                         recipeQuality: entry.recipeQuality,
                         shiftId,
                         shiftName,
+                        breakdownMinutes: effBreakdown.breakdownMinutes,
                       });
                       const eff = computeTapePlantEfficiency(done, entryCapKg);
 
@@ -427,6 +448,52 @@ export function PostProductionPrintPreviewModal({
                     </td>
                   </tr>
                 </tfoot>
+              </table>
+            </div>
+
+            {/* Breakdown Hours & Reason / Remarks */}
+            <div className="mb-8 border border-slate-300 rounded overflow-hidden">
+              <table className="w-full text-[11px] border-collapse">
+                <thead>
+                  <tr className="bg-slate-800 text-white uppercase tracking-wider text-[10px]">
+                    <th className="py-2 px-3 text-left font-bold border-r border-slate-700 w-44">
+                      Breakdown Hours
+                    </th>
+                    <th className="py-2 px-3 text-left font-bold border-r border-slate-700 w-56">
+                      Running Time &amp; Adjusted Target
+                    </th>
+                    <th className="py-2 px-3 text-left font-bold">
+                      Breakdown Reason / Remarks
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr className="bg-slate-50/70">
+                    <td className="py-2.5 px-3 border-r border-slate-200 align-top">
+                      <div className="font-mono font-bold text-slate-900">
+                        {breakdownHoursDisplay}
+                      </div>
+                      <div className="text-[10px] font-mono text-slate-500 mt-0.5">
+                        ({effBreakdown.breakdownMinutes} mins)
+                      </div>
+                    </td>
+                    <td className="py-2.5 px-3 border-r border-slate-200 align-top font-mono text-slate-700">
+                      <div className="font-bold text-slate-900">
+                        {effBreakdown.runningHours}h / {effBreakdown.shiftMultiplier * 12}h
+                      </div>
+                      <div className="text-[10px] text-slate-500 mt-0.5">
+                        Adj. Target: {adjustedTargetLabel}
+                      </div>
+                    </td>
+                    <td className="py-2.5 px-3 text-slate-800 align-top">
+                      {breakdownReason.trim()
+                        ? breakdownReason.trim()
+                        : effBreakdown.breakdownMinutes > 0
+                          ? "Downtime recorded (no reason entered)"
+                          : "No breakdown recorded"}
+                    </td>
+                  </tr>
+                </tbody>
               </table>
             </div>
 

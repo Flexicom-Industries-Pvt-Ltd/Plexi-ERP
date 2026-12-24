@@ -1869,6 +1869,8 @@ model TapePlantPostProduction {
   netProductionKg    Float    @default(0)
   entries            Json     @default("[]") // Array of per-recipe outputs: { id, planId, recipeQuality, plannedProductionKg, productionDoneKg, gapKg, wasteKg, wastePercent, netProductionKg, remarks }
   qualityChecks      Json      @default("[]") // Array of { time, colour, denier, width, strength, eloPercent, spacerWidth, remarks }
+  breakdownMinutes   Int       @default(0) // Machine breakdown/downtime in minutes (deducted from 12h/720m shift)
+  breakdownReason    String?   // Breakdown reason / downtime remarks
   status             String    @default("DRAFT") // DRAFT | SUBMITTED | APPROVED
   remarks            String?
   approvedBy         String?
