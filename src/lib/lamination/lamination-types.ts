@@ -14,6 +14,7 @@ export interface LaminationProductionEntryData {
   avgWeightBefore: number; // (netWeightBefore / rollMeter) * 1000 in g/m
   productionMeter: number;
   netWeightAfter: number;
+  weightDiffKg: number; // netWeightAfter - netWeightBefore in kg
   avgWeightAfter: number; // (netWeightAfter / productionMeter) * 1000 in g/m
   coating: number; // ((netWeightAfter - netWeightBefore) / productionMeter) * 1000 in g/m
   remarks?: string;
@@ -30,11 +31,14 @@ export interface LaminationProductionReportData {
   supervisorName?: string;
   status: "DRAFT" | "SUBMITTED" | "APPROVED";
   remarks?: string;
+  breakdownMinutes?: number;
+  breakdownReason?: string;
   totalRollMtrs: number;
   totalNetWtBefore: number;
   avgWtBefore: number;
   totalProductionMtrs: number;
   totalNetWtAfter: number;
+  totalWeightDiffKg?: number;
   avgWtAfter: number;
   avgCoating: number;
   entries: LaminationProductionEntryData[];
@@ -77,6 +81,11 @@ export function calculateLaminationEntry(
   const productionMeter = Number(entry.productionMeter) || 0;
   const netWeightAfter = Number(entry.netWeightAfter) || 0;
 
+  const weightDiffKg =
+    netWeightAfter > 0 || netWeightBefore > 0
+      ? Math.round((netWeightAfter - netWeightBefore) * 100) / 100
+      : 0;
+
   const avgWeightBefore =
     rollMeter > 0 && netWeightBefore > 0
       ? Math.round(((netWeightBefore / rollMeter) * 1000) * 10) / 10
@@ -104,6 +113,7 @@ export function calculateLaminationEntry(
     avgWeightBefore,
     productionMeter,
     netWeightAfter,
+    weightDiffKg,
     avgWeightAfter,
     coating,
     remarks: entry.remarks || "",
@@ -119,6 +129,7 @@ export function computeLaminationReportTotals(entries: LaminationProductionEntry
   const totalNetWtBefore = Math.round(entries.reduce((sum, r) => sum + (Number(r.netWeightBefore) || 0), 0) * 100) / 100;
   const totalProductionMtrs = Math.round(entries.reduce((sum, r) => sum + (Number(r.productionMeter) || 0), 0) * 100) / 100;
   const totalNetWtAfter = Math.round(entries.reduce((sum, r) => sum + (Number(r.netWeightAfter) || 0), 0) * 100) / 100;
+  const totalWeightDiffKg = Math.round((totalNetWtAfter - totalNetWtBefore) * 100) / 100;
 
   const avgWtBefore =
     totalRollMtrs > 0 && totalNetWtBefore > 0
@@ -141,6 +152,7 @@ export function computeLaminationReportTotals(entries: LaminationProductionEntry
     avgWtBefore,
     totalProductionMtrs,
     totalNetWtAfter,
+    totalWeightDiffKg,
     avgWtAfter,
     avgCoating,
   };
@@ -163,6 +175,7 @@ export function createBlankLaminationRow(sequence: number): LaminationProduction
     avgWeightBefore: 0,
     productionMeter: 0,
     netWeightAfter: 0,
+    weightDiffKg: 0,
     avgWeightAfter: 0,
     coating: 0,
     remarks: "",

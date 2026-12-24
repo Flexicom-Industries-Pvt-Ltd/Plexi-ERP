@@ -19,6 +19,7 @@ export type ApprovalSheetType =
   | "loom-roll-cutting"
   | "lamination-daily"
   | "lamination-raw"
+  | "lamination-patch-raw"
   | "lamination-wastage"
   | "printing-daily"
   | "printing-raw"
@@ -190,8 +191,10 @@ function makeSimpleDelegateDesc(config: {
   href: string;
   getModel: () => any;
   include?: any;
+  whereFilter?: Record<string, any>;
   mapRow: (row: any, canApprove: boolean) => ApprovalQueueItem;
 }): SheetDescriptor {
+  const extraWhere = config.whereFilter || {};
   return {
     sheetType: config.sheetType,
     sectionModule: config.sectionModule,
@@ -203,12 +206,12 @@ function makeSimpleDelegateDesc(config: {
     href: config.href,
     fetchRows: (where, take) =>
       config.getModel().findMany({
-        where,
+        where: { ...where, ...extraWhere },
         ...(config.include ? { include: config.include } : {}),
         orderBy: [{ date: "desc" }, { updatedAt: "desc" }],
         take,
       }),
-    countByStatus: (status) => config.getModel().count({ where: { status } }),
+    countByStatus: (status) => config.getModel().count({ where: { status, ...extraWhere } }),
     findById: async (id) => {
       const row = await config.getModel().findUnique({
         where: { id },
@@ -571,19 +574,50 @@ const APPROVAL_SHEET_REGISTRY: readonly SheetDescriptor[] = [
     sectionModule: Module.LAMINATION,
     allowedModules: [Module.LAMINATION, Module.PRODUCTION],
     sectionLabel: "Lamination",
-    sheetLabel: "Raw Material Entry",
+    sheetLabel: "Body Raw Material Entry",
     realtimeModule: "lamination",
     realtimeSheet: "raw-materials",
     href: "/dashboard/production/lamination/raw-materials",
     getModel: () => db.laminationRawMaterialReport,
+    whereFilter: { materialType: "BODY" },
     mapRow: (row, canApprove) =>
       buildStandardRow(
         {
           sheetType: "lamination-raw",
           sectionModule: Module.LAMINATION,
           sectionLabel: "Lamination",
-          sheetLabel: "Raw Material Entry",
+          sheetLabel: "Body Raw Material Entry",
           href: `/dashboard/production/lamination/raw-materials?date=${encodeURIComponent(row.date)}&shift=${encodeURIComponent(row.shiftName)}`,
+        },
+        row,
+        {
+          shiftName: row.shiftName,
+          preparedBy: row.operatorName || row.supervisorName,
+          primaryMetric: `${fmtNum(row.manualTotalKg)} kg manual`,
+          secondaryMetric: `Machine: ${fmtNum(row.machineTotalKg)} kg`,
+          canApprove,
+        }
+      ),
+  }),
+  makeSimpleDelegateDesc({
+    sheetType: "lamination-patch-raw",
+    sectionModule: Module.LAMINATION,
+    allowedModules: [Module.LAMINATION, Module.PRODUCTION],
+    sectionLabel: "Lamination",
+    sheetLabel: "Patch Raw Material Entry",
+    realtimeModule: "lamination",
+    realtimeSheet: "patch-raw-materials",
+    href: "/dashboard/production/lamination/patch-raw-materials",
+    getModel: () => db.laminationRawMaterialReport,
+    whereFilter: { materialType: "PATCH" },
+    mapRow: (row, canApprove) =>
+      buildStandardRow(
+        {
+          sheetType: "lamination-patch-raw",
+          sectionModule: Module.LAMINATION,
+          sectionLabel: "Lamination",
+          sheetLabel: "Patch Raw Material Entry",
+          href: `/dashboard/production/lamination/patch-raw-materials?date=${encodeURIComponent(row.date)}&shift=${encodeURIComponent(row.shiftName)}`,
         },
         row,
         {

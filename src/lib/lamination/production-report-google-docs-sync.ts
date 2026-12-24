@@ -41,6 +41,8 @@ export function serializeLaminationReportPayload(
     supervisorName: (header.supervisorName || "").trim(),
     status: header.status || "DRAFT",
     remarks: (header.remarks || "").trim(),
+    breakdownMinutes: Math.max(0, Math.round(Number(header.breakdownMinutes) || 0)),
+    breakdownReason: (header.breakdownReason || "").trim(),
     deletedEntryIds: Array.from(new Set(deletedEntryIds)).sort(),
     entries: entries.map((e, idx) => ({
       id: e.id || undefined,
@@ -54,6 +56,7 @@ export function serializeLaminationReportPayload(
       avgWeightBefore: Number(e.avgWeightBefore) || 0,
       productionMeter: Number(e.productionMeter) || 0,
       netWeightAfter: Number(e.netWeightAfter) || 0,
+      weightDiffKg: Number(e.weightDiffKg) || 0,
       avgWeightAfter: Number(e.avgWeightAfter) || 0,
       coating: Number(e.coating) || 0,
       remarks: (e.remarks || "").trim(),

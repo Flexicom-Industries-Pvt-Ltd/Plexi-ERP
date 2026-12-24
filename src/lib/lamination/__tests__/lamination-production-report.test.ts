@@ -28,6 +28,8 @@ describe("Lamination Production Calculations & Formats", () => {
     expect(entry.rollNumber).toBe("DI13614");
     // (407.4 / 6367) * 1000 = 63.98 -> 64.0
     expect(entry.avgWeightBefore).toBeCloseTo(64.0, 1);
+    // 524 - 407.4 = +116.6 kg
+    expect(entry.weightDiffKg).toBe(116.6);
     // (524 / 6251) * 1000 = 83.82 -> 83.8
     expect(entry.avgWeightAfter).toBe(83.8);
     // ((524 - 407.4) / 6251) * 1000 = (116.6 / 6251) * 1000 = 18.65 -> 18.7
@@ -81,6 +83,7 @@ describe("Lamination Production Calculations & Formats", () => {
     expect(totals.totalNetWtBefore).toBe(407.4 + 418.1);
     expect(totals.totalProductionMtrs).toBe(6251 + 6472);
     expect(totals.totalNetWtAfter).toBe(524 + 537);
+    expect(totals.totalWeightDiffKg).toBe(235.5);
 
     // Overall avg wt before: ((407.4 + 418.1) / (6367 + 6516)) * 1000 = 64.07 -> 64.1
     expect(totals.avgWtBefore).toBeCloseTo(64.1, 1);
@@ -105,6 +108,8 @@ describe("Lamination Production Calculations & Formats", () => {
       totalNetWtAfter: 1061,
       avgWtAfter: 83.4,
       avgCoating: 18.5,
+      breakdownMinutes: 45,
+      breakdownReason: "Die Bolt Tightening & Screen Change",
       entries: [
         calculateLaminationEntry({
           sequence: 1,
@@ -135,8 +140,11 @@ describe("Lamination Production Calculations & Formats", () => {
     expect(html).toContain("407.4");
     expect(html).toContain("6,251");
     expect(html).toContain("524.0");
+    expect(html).toContain("+116.6");
     expect(html).toContain("83.8");
     expect(html).toContain("18.7");
+    expect(html).toContain("45 mins");
+    expect(html).toContain("Die Bolt Tightening & Screen Change");
     expect(html).toContain("Operator Signature");
     expect(html).toContain("Floor Supervisor");
     expect(html).toContain("Plant Head / QA Approved");

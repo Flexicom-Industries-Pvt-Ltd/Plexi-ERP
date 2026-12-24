@@ -21,6 +21,7 @@ const SHEET_TYPES: [ApprovalSheetType, ...ApprovalSheetType[]] = [
   "loom-roll-cutting",
   "lamination-daily",
   "lamination-raw",
+  "lamination-patch-raw",
   "lamination-wastage",
   "printing-daily",
   "printing-raw",

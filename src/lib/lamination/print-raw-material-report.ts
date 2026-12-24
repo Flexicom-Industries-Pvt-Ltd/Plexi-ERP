@@ -1,6 +1,12 @@
-import { LaminationRawMaterialReportData } from "./lamination-raw-material-types";
+import {
+  getLaminationRawMaterialLabel,
+  LaminationRawMaterialReportData,
+  normalizeLaminationRawMaterialType,
+} from "./lamination-raw-material-types";
 
 export function generateRawMaterialReportHtml(data: LaminationRawMaterialReportData): string {
+  const materialType = normalizeLaminationRawMaterialType(data.materialType);
+  const typeLabel = getLaminationRawMaterialLabel(materialType);
   const manualTotal = Number(data.manualTotalKg.toFixed(2));
   const machineTotal = Number(data.machineTotalKg.toFixed(2));
   const diffTotal = Number(data.diffTotalKg.toFixed(2));
@@ -18,7 +24,7 @@ export function generateRawMaterialReportHtml(data: LaminationRawMaterialReportD
   });
 
   const docDate = (data.date || new Date().toISOString().slice(0, 10)).replace(/[^a-zA-Z0-9]/g, "");
-  const docRef = `LAM-RM-${docDate}-${(data.shiftName || "SHIFT").toUpperCase().replace(/\s+/g, "")}`;
+  const docRef = `${materialType === "PATCH" ? "LAM-PRM" : "LAM-BRM"}-${docDate}-${(data.shiftName || "SHIFT").toUpperCase().replace(/\s+/g, "")}`;
 
   const rowsHtml = (data.entries || []).length > 0
     ? data.entries
@@ -49,7 +55,7 @@ export function generateRawMaterialReportHtml(data: LaminationRawMaterialReportD
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <title>Lamination Raw Material Consumption - ${data.date} (${data.shiftName})</title>
+  <title>Lamination ${typeLabel} Raw Material Consumption - ${data.date} (${data.shiftName})</title>
   <style>
     @page {
       size: A4 portrait;
@@ -210,7 +216,7 @@ export function generateRawMaterialReportHtml(data: LaminationRawMaterialReportD
     <div style="flex: 1; text-align: center;">
       <div class="company-title">FLEXICOM INDUSTRIES PVT. LIMITED</div>
       <div class="company-sub">SIDCO INDUSTRIAL ESTATE, PHASE-II, KATHUA (J&K) 184143 • LAMINATION DIVISION</div>
-      <div class="doc-main-heading">LAMINATION RAW MATERIAL CONSUMPTION & VARIANCE REPORT</div>
+      <div class="doc-main-heading">LAMINATION ${typeLabel.toUpperCase()} RAW MATERIAL CONSUMPTION & VARIANCE REPORT</div>
       <div class="doc-meta-strip">
         <span>Doc Ref: <strong>${docRef}</strong></span>
         <span>Date: <strong>${data.date}</strong></span>

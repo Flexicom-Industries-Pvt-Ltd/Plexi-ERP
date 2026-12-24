@@ -28,6 +28,9 @@ export function LaminationReportPrintModal({
 
   const docDate = (data.date || new Date().toISOString().slice(0, 10)).replace(/[^a-zA-Z0-9]/g, "");
   const docRef = `LAM-PR-${docDate}-${(data.shiftName || "SHIFT").toUpperCase().replace(/\s+/g, "")}`;
+  const breakdownMins = Math.max(0, Math.round(Number(data.breakdownMinutes) || 0));
+  const breakdownReasonText = (data.breakdownReason || "").trim();
+  const formatWeightDiff = (val: number) => (val > 0 ? `+${val.toFixed(1)}` : val.toFixed(1));
   const genTimestamp = new Date().toLocaleString("en-IN", {
     day: "2-digit",
     month: "short",
@@ -54,7 +57,10 @@ export function LaminationReportPrintModal({
       status: data.status || "DRAFT",
       rollCount: data.entries.length,
       totalProductionMtrs: totals.totalProductionMtrs,
+      totalWeightDiffKg: totals.totalWeightDiffKg,
       avgCoatingKg: totals.avgCoating,
+      breakdownMinutes: breakdownMins,
+      breakdownReason: breakdownReasonText || null,
     },
   };
 
@@ -227,6 +233,9 @@ export function LaminationReportPrintModal({
                     <th colSpan={3} className="p-1.5 text-center border-r border-slate-300 bg-sky-100/70 text-sky-800">
                       Laminated Fabric (After)
                     </th>
+                    <th rowSpan={2} className="p-2 text-right border-r border-slate-300 bg-teal-50 text-teal-800 w-24">
+                      Weight Diff (kg)
+                    </th>
                     <th rowSpan={2} className="p-2 text-right border-r border-slate-300 bg-emerald-50 text-emerald-800 w-20">
                       Coating (g/m)
                     </th>
@@ -244,28 +253,38 @@ export function LaminationReportPrintModal({
                 <tbody className="divide-y divide-slate-200">
                   {data.entries.length === 0 ? (
                     <tr>
-                      <td colSpan={13} className="p-8 text-center text-slate-400 italic">
+                      <td colSpan={14} className="p-8 text-center text-slate-400 italic">
                         No production rolls logged.
                       </td>
                     </tr>
                   ) : (
-                    data.entries.map((e, idx) => (
-                      <tr key={idx} className={idx % 2 === 1 ? "bg-slate-50/60" : "bg-white"}>
-                        <td className="p-1.5 text-center font-bold text-slate-500 border-r border-slate-200">{e.sequence || idx + 1}</td>
-                        <td className="p-1.5 font-bold text-slate-900 border-r border-slate-200">{e.quality || "—"}</td>
-                        <td className="p-1.5 text-center font-mono text-slate-700 border-r border-slate-200">{e.size || "—"}</td>
-                        <td className="p-1.5 text-center font-mono font-bold text-sky-700 border-r border-slate-200">#{e.loomNumber || "—"}</td>
-                        <td className="p-1.5 text-center font-mono font-bold text-slate-900 bg-slate-50 border-r border-slate-200">{e.rollNumber || "—"}</td>
-                        <td className="p-1.5 text-right font-mono text-slate-700 border-r border-slate-200">{e.rollMeter > 0 ? e.rollMeter.toLocaleString() : "—"}</td>
-                        <td className="p-1.5 text-right font-mono text-slate-700 border-r border-slate-200">{e.netWeightBefore > 0 ? e.netWeightBefore.toFixed(1) : "—"}</td>
-                        <td className="p-1.5 text-right font-mono text-slate-500 bg-slate-50 border-r border-slate-200">{e.avgWeightBefore > 0 ? e.avgWeightBefore.toFixed(1) : "—"}</td>
-                        <td className="p-1.5 text-right font-mono font-bold text-sky-700 bg-sky-50/30 border-r border-slate-200">{e.productionMeter > 0 ? e.productionMeter.toLocaleString() : "—"}</td>
-                        <td className="p-1.5 text-right font-mono font-bold text-slate-900 bg-sky-50/30 border-r border-slate-200">{e.netWeightAfter > 0 ? e.netWeightAfter.toFixed(1) : "—"}</td>
-                        <td className="p-1.5 text-right font-mono font-bold text-sky-800 bg-sky-50/50 border-r border-slate-200">{e.avgWeightAfter > 0 ? e.avgWeightAfter.toFixed(1) : "—"}</td>
-                        <td className="p-1.5 text-right font-mono font-black text-emerald-700 bg-emerald-50/50 border-r border-slate-200">{e.coating !== 0 ? e.coating.toFixed(1) : "—"}</td>
-                        <td className="p-1.5 text-slate-500 truncate max-w-[120px]">{e.remarks || ""}</td>
-                      </tr>
-                    ))
+                    data.entries.map((e, idx) => {
+                      const rowDiff =
+                        e.weightDiffKg ??
+                        (e.netWeightAfter > 0 || e.netWeightBefore > 0
+                          ? Math.round((e.netWeightAfter - e.netWeightBefore) * 100) / 100
+                          : 0);
+                      return (
+                        <tr key={idx} className={idx % 2 === 1 ? "bg-slate-50/60" : "bg-white"}>
+                          <td className="p-1.5 text-center font-bold text-slate-500 border-r border-slate-200">{e.sequence || idx + 1}</td>
+                          <td className="p-1.5 font-bold text-slate-900 border-r border-slate-200">{e.quality || "—"}</td>
+                          <td className="p-1.5 text-center font-mono text-slate-700 border-r border-slate-200">{e.size || "—"}</td>
+                          <td className="p-1.5 text-center font-mono font-bold text-sky-700 border-r border-slate-200">#{e.loomNumber || "—"}</td>
+                          <td className="p-1.5 text-center font-mono font-bold text-slate-900 bg-slate-50 border-r border-slate-200">{e.rollNumber || "—"}</td>
+                          <td className="p-1.5 text-right font-mono text-slate-700 border-r border-slate-200">{e.rollMeter > 0 ? e.rollMeter.toLocaleString() : "—"}</td>
+                          <td className="p-1.5 text-right font-mono text-slate-700 border-r border-slate-200">{e.netWeightBefore > 0 ? e.netWeightBefore.toFixed(1) : "—"}</td>
+                          <td className="p-1.5 text-right font-mono text-slate-500 bg-slate-50 border-r border-slate-200">{e.avgWeightBefore > 0 ? e.avgWeightBefore.toFixed(1) : "—"}</td>
+                          <td className="p-1.5 text-right font-mono font-bold text-sky-700 bg-sky-50/30 border-r border-slate-200">{e.productionMeter > 0 ? e.productionMeter.toLocaleString() : "—"}</td>
+                          <td className="p-1.5 text-right font-mono font-bold text-slate-900 bg-sky-50/30 border-r border-slate-200">{e.netWeightAfter > 0 ? e.netWeightAfter.toFixed(1) : "—"}</td>
+                          <td className="p-1.5 text-right font-mono font-bold text-sky-800 bg-sky-50/50 border-r border-slate-200">{e.avgWeightAfter > 0 ? e.avgWeightAfter.toFixed(1) : "—"}</td>
+                          <td className={`p-1.5 text-right font-mono font-bold bg-teal-50/50 border-r border-slate-200 ${rowDiff >= 0 ? "text-teal-700" : "text-amber-700"}`}>
+                            {e.netWeightAfter > 0 || e.netWeightBefore > 0 ? formatWeightDiff(rowDiff) : "—"}
+                          </td>
+                          <td className="p-1.5 text-right font-mono font-black text-emerald-700 bg-emerald-50/50 border-r border-slate-200">{e.coating !== 0 ? e.coating.toFixed(1) : "—"}</td>
+                          <td className="p-1.5 text-slate-500 truncate max-w-[120px]">{e.remarks || ""}</td>
+                        </tr>
+                      );
+                    })
                   )}
                   {/* Totals Row */}
                   <tr className="bg-slate-100 font-extrabold text-slate-900 border-t-2 border-slate-800">
@@ -278,8 +297,37 @@ export function LaminationReportPrintModal({
                     <td className="p-2 text-right font-mono border-r border-slate-300 text-sky-700">{totals.totalProductionMtrs.toLocaleString()}</td>
                     <td className="p-2 text-right font-mono border-r border-slate-300">{totals.totalNetWtAfter.toFixed(1)}</td>
                     <td className="p-2 text-right font-mono border-r border-slate-300 text-sky-800">{totals.avgWtAfter.toFixed(1)}</td>
+                    <td className={`p-2 text-right font-mono border-r border-slate-300 ${totals.totalWeightDiffKg >= 0 ? "text-teal-700" : "text-amber-700"}`}>
+                      {formatWeightDiff(totals.totalWeightDiffKg)}
+                    </td>
                     <td className="p-2 text-right font-mono border-r border-slate-300 text-emerald-700">{totals.avgCoating.toFixed(1)}</td>
                     <td></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            {/* Breakdown Minutes & Reason Strip */}
+            <div className="mt-4 border border-slate-300 rounded-lg overflow-hidden">
+              <table className="w-full text-xs border-collapse">
+                <tbody>
+                  <tr className="bg-slate-50/70">
+                    <td className="p-2.5 w-52 border-r border-slate-200 bg-amber-50/70">
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-amber-800">
+                        Breakdown Minutes
+                      </div>
+                      <div className="text-sm font-black font-mono text-amber-950 mt-0.5">
+                        {breakdownMins} mins
+                      </div>
+                    </td>
+                    <td className="p-2.5 bg-white">
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                        Breakdown Reason / Remarks
+                      </div>
+                      <div className="text-xs font-semibold text-slate-900 mt-0.5">
+                        {breakdownReasonText || "Nil / Normal Operations"}
+                      </div>
+                    </td>
                   </tr>
                 </tbody>
               </table>
