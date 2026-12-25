@@ -4,7 +4,9 @@ import { requirePrintingApiPermission } from "@/lib/printing/permissions";
 import { AvailablePrintingRoll } from "@/lib/printing/printing-types";
 import {
   getLoomRollsConsumedByLamination,
+  getRollsConsumedByPrinting,
   isLoomRollConsumed,
+  isRollConsumedByPrinting,
 } from "@/lib/lamination/roll-stock-sync";
 import {
   loadQualityPartyCatalog,
@@ -33,7 +35,7 @@ export async function GET(request: NextRequest) {
   const limit = Math.min(Number(searchParams.get("limit")) || 400, 600);
 
   try {
-    const [lamEntries, cuttingEntries, consumedByLamination, catalog] = await Promise.all([
+    const [lamEntries, cuttingEntries, consumedByLamination, consumedByPrinting, catalog] = await Promise.all([
       stateFilter === "UNLAM"
         ? Promise.resolve([])
         : db.laminationProductionEntry.findMany({
@@ -55,14 +57,16 @@ export async function GET(request: NextRequest) {
             take: limit,
           }),
       getLoomRollsConsumedByLamination(),
+      getRollsConsumedByPrinting(),
       loadQualityPartyCatalog(),
     ]);
 
     const seenRollKeys = new Set<string>();
     const combinedRolls: AvailablePrintingRoll[] = [];
 
-    // 1. Laminated Rolls from Lam Roll Stock (authoritative LAM stock)
+    // 1. Laminated Rolls from Lam Roll Stock (excluding rolls already used in Printing)
     for (const e of lamEntries) {
+      if (isRollConsumedByPrinting(e.rollNumber, consumedByPrinting)) continue;
       const rn = (e.rollNumber || "").trim();
       if (!rn) continue;
       const normKey = rn.toUpperCase();
@@ -98,9 +102,12 @@ export async function GET(request: NextRequest) {
       });
     }
 
-    // 2. Unlaminated Rolls from Loom Roll Stock (excluding already laminated rolls)
+    // 2. Unlaminated Rolls from Loom Roll Stock (excluding already laminated or already printed rolls)
     for (const e of cuttingEntries) {
-      if (isLoomRollConsumed({ id: e.id, rollNumber: e.rollNumber }, consumedByLamination)) {
+      if (
+        isLoomRollConsumed({ id: e.id, rollNumber: e.rollNumber }, consumedByLamination) ||
+        isRollConsumedByPrinting(e.rollNumber, consumedByPrinting)
+      ) {
         continue;
       }
       const rn = (e.rollNumber || "").trim();

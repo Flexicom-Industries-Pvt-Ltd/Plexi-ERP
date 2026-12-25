@@ -7,7 +7,9 @@ import {
 } from "@/lib/loom/loom-roll-stock-types";
 import {
   getLoomRollsConsumedByLamination,
+  getRollsConsumedByPrinting,
   isLoomRollConsumed,
+  isRollConsumedByPrinting,
 } from "@/lib/lamination/roll-stock-sync";
 
 export const dynamic = "force-dynamic";
@@ -86,7 +88,7 @@ export async function GET(request: NextRequest) {
     }
 
     // Concurrent DB fetching
-    const [entries, consumedByLamination, shifts, tapeRecipes, loomMappings] = await Promise.all([
+    const [entries, consumedByLamination, consumedByPrinting, shifts, tapeRecipes, loomMappings] = await Promise.all([
       db.loomRollCuttingEntry.findMany({
         where: whereCondition,
         include: {
@@ -107,6 +109,7 @@ export async function GET(request: NextRequest) {
         take: 1000,
       }),
       getLoomRollsConsumedByLamination(),
+      getRollsConsumedByPrinting(),
       db.shift.findMany({
         where: { isActive: true },
         select: { id: true, name: true },
@@ -143,9 +146,11 @@ export async function GET(request: NextRequest) {
       }
     });
 
-    // Exclude rolls already laminated (moved to Lam Roll Stock) and map remaining stock
+    // Exclude rolls already laminated (moved to Lam Roll Stock) or printed (moved to Printed Roll Stock)
     const activeLoomEntries = entries.filter(
-      (e) => !isLoomRollConsumed({ id: e.id, rollNumber: e.rollNumber }, consumedByLamination)
+      (e) =>
+        !isLoomRollConsumed({ id: e.id, rollNumber: e.rollNumber }, consumedByLamination) &&
+        !isRollConsumedByPrinting(e.rollNumber, consumedByPrinting)
     );
 
     const rolls: LoomRollStockItem[] = activeLoomEntries.map((e) => {

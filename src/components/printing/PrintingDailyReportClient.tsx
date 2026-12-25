@@ -549,6 +549,7 @@ export function PrintingDailyReportClient() {
         deletedEntryIdsRef.current.clear();
         setStatus(targetStatus);
         autoSave.reset(new Date());
+        fetchAvailableRolls();
         broadcastSyncRef.current?.({
           action: targetStatus === "SUBMITTED" ? "SUBMIT" : "SAVE",
           date,
@@ -568,7 +569,7 @@ export function PrintingDailyReportClient() {
         setIsSubmitting(false);
       }
     },
-    [date, shiftName, machineNo, operatorName, supervisorName, remarks, entries, realtime.clientId, isReadOnly, autoSave]
+    [date, shiftName, machineNo, operatorName, supervisorName, remarks, entries, realtime.clientId, isReadOnly, autoSave, fetchAvailableRolls]
   );
 
   // Handle auto-saving new company details to Data Centre Party Printing master
