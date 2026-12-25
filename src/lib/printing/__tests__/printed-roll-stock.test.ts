@@ -6,6 +6,8 @@ import {
 import {
   buildConsumedPrintingRollSet,
   isRollConsumedByPrinting,
+  parseLoomNumberFromSearch,
+  parseSafeLoomNumberFilter,
 } from "@/lib/lamination/roll-stock-sync";
 
 describe("Printed Roll Stock & Printing Roll Consumption Sync", () => {
@@ -93,5 +95,15 @@ describe("Printed Roll Stock & Printing Roll Consumption Sync", () => {
     expect(summary.uniqueCompaniesCount).toBe(2);
     expect(summary.qualityBreakdown[0].lamRollsCount).toBe(1);
     expect(summary.qualityBreakdown[1].unlamRollsCount).toBe(1);
+  });
+
+  it("safely ignores oversized roll-number digits instead of overflowing PostgreSQL INT4 loomNumber queries", () => {
+    expect(parseLoomNumberFromSearch("ROL-202612-00110")).toBeNull();
+    expect(parseLoomNumberFromSearch("20261200110")).toBeNull();
+    expect(parseLoomNumberFromSearch("88")).toBe(88);
+    expect(parseLoomNumberFromSearch("#42")).toBe(42);
+    expect(parseLoomNumberFromSearch("Loom 12")).toBe(12);
+    expect(parseSafeLoomNumberFilter("20261200110")).toBeNull();
+    expect(parseSafeLoomNumberFilter("88")).toBe(88);
   });
 });

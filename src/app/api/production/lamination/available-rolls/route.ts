@@ -10,6 +10,8 @@ import {
   getRollsConsumedByPrinting,
   isLoomRollConsumed,
   isRollConsumedByPrinting,
+  parseLoomNumberFromSearch,
+  parseSafeLoomNumberFilter,
 } from "@/lib/lamination/roll-stock-sync";
 import {
   loadQualityPartyCatalog,
@@ -41,19 +43,19 @@ export async function GET(request: NextRequest) {
     }
 
     if (loomNumberParam && loomNumberParam !== "ALL") {
-      const parsedLoom = Number(loomNumberParam);
-      if (!isNaN(parsedLoom) && parsedLoom > 0) {
+      const parsedLoom = parseSafeLoomNumberFilter(loomNumberParam);
+      if (parsedLoom !== null) {
         where.loomNumber = parsedLoom;
       }
     }
 
     if (search) {
-      const searchNum = Number(search.replace(/[^0-9]/g, ""));
+      const searchNum = parseLoomNumberFromSearch(search);
       where.OR = [
         { rollNumber: { contains: search, mode: "insensitive" } },
         { qualityType: { contains: search, mode: "insensitive" } },
         { size: { contains: search, mode: "insensitive" } },
-        ...(!isNaN(searchNum) && searchNum > 0 ? [{ loomNumber: searchNum }] : []),
+        ...(searchNum !== null ? [{ loomNumber: searchNum }] : []),
       ];
     }
 
