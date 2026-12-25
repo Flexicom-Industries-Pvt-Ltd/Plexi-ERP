@@ -15,7 +15,6 @@ import {
   CheckCircle2,
   Loader2,
   Scissors,
-  Search,
   Calendar,
   Clock,
   User,
@@ -39,6 +38,11 @@ import { exportConvertexReportExcel } from "@/lib/convertex/convertex-export";
 import { UniversalQualityInput } from "@/components/ui/UniversalQualityInput";
 import { UniversalPersonnelInput } from "@/components/ui/UniversalPersonnelInput";
 import { UniversalShiftSelector } from "@/components/production/UniversalShiftSelector";
+import { ConversionRollSelector } from "@/components/production/ConversionRollSelector";
+import {
+  AvailableConversionRoll,
+  resolveConversionRollSelection,
+} from "@/lib/production/conversion-available-rolls";
 import { useProductionRealtime } from "@/hooks/useProductionRealtime";
 import { useDebouncedAutoSave } from "@/hooks/useDebouncedAutoSave";
 import { RealtimeSyncBadge } from "@/components/production/RealtimeSyncBadge";
@@ -113,10 +117,8 @@ export function ConvertexDailyReportClient() {
   const [isPrintModalOpen, setIsPrintModalOpen] = useState<boolean>(false);
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
 
-  // Available roll autocomplete picker state
-  const [availableRolls, setAvailableRolls] = useState<any[]>([]);
-  const [activeRollSearchRow, setActiveRollSearchRow] = useState<number | null>(null);
-  const [rollSearchQuery, setRollSearchQuery] = useState<string>("");
+  // Available roll portal picker state
+  const [availableRolls, setAvailableRolls] = useState<AvailableConversionRoll[]>([]);
 
   const tableContainerRef = useRef<HTMLDivElement>(null);
   const lastUserEditTimeRef = useRef<number>(0);
@@ -188,7 +190,7 @@ export function ConvertexDailyReportClient() {
   const fetchAvailableRolls = useCallback(async (query: string = "") => {
     try {
       const res = await fetch(
-        `/api/production/convertex/available-rolls?search=${encodeURIComponent(query)}`
+        `/api/production/convertex/available-rolls?limit=400&search=${encodeURIComponent(query)}`
       );
       if (res.ok) {
         const json = await res.json();
@@ -673,30 +675,34 @@ export function ConvertexDailyReportClient() {
     [markDirtyAndTriggerAutoSave]
   );
 
-  // Select an available roll to populate row
+  // Select an available roll from portal selector and auto-fetch Quality + Party specs (Printing-style)
   const handleSelectRoll = useCallback(
-    (rowIndex: number, roll: any) => {
+    (rowIndex: number, rollNumber: string, selectedRoll?: AvailableConversionRoll) => {
       setEntries((prev) => {
         const next = [...prev];
         const target = next[rowIndex];
-        next[rowIndex] = calculateConvertexRow({
-          ...target,
-          rollNumber: roll.rollNumber || target.rollNumber,
-          companyName: roll.companyName || target.companyName,
-          unitName: roll.unitName || target.unitName,
-          grade: roll.grade || target.grade,
-          targetProductionPcs: roll.targetProductionPcs || target.targetProductionPcs,
-          quality: roll.quality || roll.partyName || target.quality,
-          partyName: roll.quality || roll.partyName || target.partyName,
-          loomNumber: roll.loomNumber || target.loomNumber,
-          rollMtr: roll.rollMtr || target.rollMtr,
-          netWeight: roll.netWeight || target.netWeight,
-          avgWeight: roll.avgWeight || target.avgWeight,
-        });
+        next[rowIndex] = calculateConvertexRow(
+          resolveConversionRollSelection(target, rollNumber, selectedRoll)
+        );
         return next;
       });
-      setActiveRollSearchRow(null);
       markDirtyAndTriggerAutoSave();
+
+      if (selectedRoll) {
+        const tag = `${selectedRoll.laminationState}${selectedRoll.loomNumber ? ` • Loom #${selectedRoll.loomNumber}` : ""}`;
+        const partyDisplay = selectedRoll.companyName
+          ? selectedRoll.unitName
+            ? `${selectedRoll.companyName} - ${selectedRoll.unitName}`
+            : selectedRoll.companyName
+          : selectedRoll.linkedParties?.length === 1
+            ? selectedRoll.linkedParties[0].displayName
+            : "";
+        if (partyDisplay) {
+          toast.success(`Bound ${selectedRoll.rollNumber} (${tag}) → ${partyDisplay}`);
+        } else {
+          toast.success(`Bound ${selectedRoll.rollNumber} (${tag}, ${selectedRoll.quality})`);
+        }
+      }
     },
     [markDirtyAndTriggerAutoSave]
   );
@@ -1027,12 +1033,12 @@ export function ConvertexDailyReportClient() {
               {/* Row 1 Header with Grouping */}
               <tr>
                 <th rowSpan={2} className="py-2 px-2 text-center w-12 border-r border-slate-800">Sl. No.</th>
+                <th rowSpan={2} className="py-2 px-2 text-center w-48 border-r border-slate-800">Roll No.</th>
+                <th rowSpan={2} className="py-2 px-2 text-left w-48 border-r border-slate-800 bg-slate-800 text-amber-300">Quality</th>
                 <th rowSpan={2} className="py-2 px-2 text-left w-36 border-r border-slate-800">Company Name</th>
                 <th rowSpan={2} className="py-2 px-2 text-left w-24 border-r border-slate-800">Unit Name</th>
                 <th rowSpan={2} className="py-2 px-2 text-center w-20 border-r border-slate-800">Grade</th>
                 <th rowSpan={2} className="py-2 px-2 text-right w-28 border-r border-slate-800">Target (Pcs)</th>
-                <th rowSpan={2} className="py-2 px-2 text-left w-36 border-r border-slate-800 bg-slate-800 text-amber-300">Quality</th>
-                <th rowSpan={2} className="py-2 px-2 text-center w-32 border-r border-slate-800">Roll No.</th>
                 <th rowSpan={2} className="py-2 px-2 text-center w-20 border-r border-slate-800">Loom No.</th>
                 <th rowSpan={2} className="py-2 px-2 text-right w-24 border-r border-slate-800">Roll Mtr</th>
                 <th rowSpan={2} className="py-2 px-2 text-right w-24 border-r border-slate-800">Net Wt (Kg)</th>
@@ -1066,6 +1072,37 @@ export function ConvertexDailyReportClient() {
                     {/* Sequence */}
                     <td className="py-1.5 px-2 text-center font-bold text-slate-500 border-r border-slate-200">
                       {entry.sequence}
+                    </td>
+
+                    {/* Roll No. (Portal LAM / UNLAM Selector) */}
+                    <td className="py-1 px-1.5 border-r border-slate-200 min-w-[190px]">
+                      <ConversionRollSelector
+                        value={entry.rollNumber || ""}
+                        availableRolls={availableRolls}
+                        alreadySelectedRollNumbers={entries
+                          .map((e) => (e.rollNumber || "").trim())
+                          .filter(Boolean)}
+                        onChange={(rn, selectedRoll) =>
+                          handleSelectRoll(index, rn, selectedRoll)
+                        }
+                        disabled={isReadOnly}
+                      />
+                    </td>
+
+                    {/* Quality (Auto-fetched or manual) */}
+                    <td className="py-1 px-1 border-r border-slate-200 bg-amber-50/20 min-w-[200px]">
+                      <UniversalQualityInput
+                        value={entry.quality || entry.partyName || ""}
+                        onChange={(newVal) => {
+                          handleCellChange(index, "quality", newVal);
+                          handleCellChange(index, "partyName", newVal);
+                        }}
+                        onFocus={() => setFocusedCell(rowKey, "quality")}
+                        onBlur={() => clearFocusedCell(rowKey, "quality")}
+                        placeholder="— Quality —"
+                        compact={true}
+                        inputClassName="h-7 text-xs font-semibold text-slate-800"
+                      />
                     </td>
 
                     {/* Company Name */}
@@ -1118,103 +1155,6 @@ export function ConvertexDailyReportClient() {
                         placeholder="0"
                         className="w-full px-2 py-1 text-xs text-right font-mono text-blue-700 border border-transparent hover:border-slate-300 focus:border-primary focus:bg-white rounded transition-colors"
                       />
-                    </td>
-
-                    {/* Quality (Replaced Party Name!) */}
-                    <td className="py-1 px-1 border-r border-slate-200 bg-amber-50/20 min-w-[200px]">
-                      <UniversalQualityInput
-                        value={entry.quality || entry.partyName || ""}
-                        onChange={(newVal) => {
-                          handleCellChange(index, "quality", newVal);
-                          handleCellChange(index, "partyName", newVal);
-                        }}
-                        onFocus={() => setFocusedCell(rowKey, "quality")}
-                        onBlur={() => clearFocusedCell(rowKey, "quality")}
-                        placeholder="— Quality —"
-                        compact={true}
-                        inputClassName="h-7 text-xs font-semibold text-slate-800"
-                      />
-                    </td>
-
-                    {/* Roll No. (with quick autocomplete popup) */}
-                    <td className="py-1 px-1 border-r border-slate-200 relative">
-                      <div className="flex items-center gap-1">
-                        <input
-                          type="text"
-                          value={entry.rollNumber}
-                          onChange={(e) => {
-                            handleCellChange(index, "rollNumber", e.target.value);
-                            setRollSearchQuery(e.target.value);
-                          }}
-                          onFocus={() => {
-                            setFocusedCell(rowKey, "rollNumber");
-                            setActiveRollSearchRow(index);
-                            setRollSearchQuery(entry.rollNumber || "");
-                          }}
-                          onBlur={() => clearFocusedCell(rowKey, "rollNumber")}
-                          placeholder=""
-                          className="w-full px-2 py-1 text-xs font-mono font-bold text-slate-900 border border-transparent hover:border-slate-300 focus:border-primary focus:bg-white rounded transition-colors"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setActiveRollSearchRow(activeRollSearchRow === index ? null : index);
-                            setRollSearchQuery(entry.rollNumber || "");
-                          }}
-                          className="p-1 text-slate-400 hover:text-primary transition-colors"
-                          title="Pick from available printed rolls"
-                        >
-                          <Search className="w-3 h-3" />
-                        </button>
-                      </div>
-
-                      {/* Autocomplete Dropdown Popup */}
-                      {activeRollSearchRow === index && availableRolls.length > 0 && (
-                        <div className="absolute left-0 top-full z-30 mt-1 w-80 bg-white border border-slate-300 rounded-lg shadow-xl p-2 max-h-60 overflow-y-auto">
-                          <div className="flex items-center justify-between pb-1.5 mb-1.5 border-b border-slate-100 text-[10px] font-bold text-slate-500 uppercase">
-                            <span>Available Rolls ({availableRolls.length})</span>
-                            <button
-                              type="button"
-                              onClick={() => setActiveRollSearchRow(null)}
-                              className="text-slate-400 hover:text-slate-700"
-                            >
-                              ✕
-                            </button>
-                          </div>
-                          <div className="space-y-1">
-                            {availableRolls
-                              .filter(
-                                (r) =>
-                                  !rollSearchQuery ||
-                                  r.rollNumber.toLowerCase().includes(rollSearchQuery.toLowerCase()) ||
-                                  (r.companyName && r.companyName.toLowerCase().includes(rollSearchQuery.toLowerCase()))
-                              )
-                              .slice(0, 15)
-                              .map((roll) => (
-                                <button
-                                  key={roll.id}
-                                  type="button"
-                                  onClick={() => handleSelectRoll(index, roll)}
-                                  className="w-full text-left p-1.5 rounded hover:bg-sky-50 transition-colors flex items-center justify-between text-xs"
-                                >
-                                  <div>
-                                    <span className="font-mono font-bold text-slate-900">
-                                      {roll.rollNumber}
-                                    </span>
-                                    {roll.companyName && (
-                                      <span className="text-slate-500 text-[10px] ml-1.5">
-                                        ({roll.companyName})
-                                      </span>
-                                    )}
-                                  </div>
-                                  <div className="text-right text-[10px] font-mono text-slate-600">
-                                    <span>{roll.rollMtr}m</span> / <span>{roll.netWeight}kg</span>
-                                  </div>
-                                </button>
-                              ))}
-                          </div>
-                        </div>
-                      )}
                     </td>
 
                     {/* Loom No. */}
@@ -1394,13 +1334,13 @@ export function ConvertexDailyReportClient() {
             {/* Totals Summary Footer Row */}
             <tfoot className="bg-slate-100 font-bold border-t-2 border-slate-900 text-slate-900 sticky bottom-0 z-10 text-xs">
               <tr>
-                <td colSpan={4} className="py-2.5 px-3 text-right uppercase text-[11px] tracking-wider">
+                <td colSpan={6} className="py-2.5 px-3 text-right uppercase text-[11px] tracking-wider">
                   SHIFT TOTALS:
                 </td>
                 <td className="py-2.5 px-2 text-right font-mono text-blue-700">
                   {totals.totalTargetPcs > 0 ? totals.totalTargetPcs.toLocaleString() : "—"}
                 </td>
-                <td colSpan={3} className="py-2.5 px-2 text-center text-slate-600">
+                <td className="py-2.5 px-2 text-center text-slate-600">
                   {totals.totalRolls} ROLLS
                 </td>
                 <td className="py-2.5 px-2 text-right font-mono text-slate-900">
@@ -1530,84 +1470,41 @@ export function ConvertexDailyReportClient() {
                   </div>
 
                   <div className="p-3.5 space-y-3 text-xs">
-                    {/* Quality & Company */}
-                    <div className="space-y-2">
+                    {/* 1. Roll & Quality Selection */}
+                    <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-100 space-y-2">
                       <div>
-                        <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                          Quality
+                        <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
+                          Roll Number (Printed / LAM / UNLAM)
                         </label>
-                        <UniversalQualityInput
-                          value={entry.quality || entry.partyName || ""}
-                          onChange={(newVal) => {
-                            handleCellChange(index, "quality", newVal);
-                            handleCellChange(index, "partyName", newVal);
-                          }}
-                          onFocus={() => setFocusedCell(rowKey, "quality")}
-                          onBlur={() => clearFocusedCell(rowKey, "quality")}
-                          placeholder="Select quality..."
-                          compact={false}
-                          inputClassName="h-9 text-xs font-semibold"
+                        <ConversionRollSelector
+                          value={entry.rollNumber || ""}
+                          availableRolls={availableRolls}
+                          alreadySelectedRollNumbers={entries
+                            .map((e) => (e.rollNumber || "").trim())
+                            .filter(Boolean)}
+                          onChange={(rn, selectedRoll) =>
+                            handleSelectRoll(index, rn, selectedRoll)
+                          }
+                          disabled={isReadOnly}
                         />
                       </div>
 
                       <div className="grid grid-cols-2 gap-2">
                         <div>
-                          <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
-                            Company Name
+                          <label className="block text-[10px] font-bold text-slate-700 mb-0.5">
+                            Quality
                           </label>
-                          <input
-                            type="text"
-                            value={entry.companyName || ""}
-                            onChange={(e) => handleCellChange(index, "companyName", e.target.value)}
-                            onFocus={() => setFocusedCell(rowKey, "companyName")}
-                            onBlur={() => clearFocusedCell(rowKey, "companyName")}
-                            placeholder=""
-                            className="w-full h-8 px-2.5 text-xs border border-slate-200 rounded-md focus:ring-1 focus:ring-primary"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
-                            Unit / Grade
-                          </label>
-                          <div className="grid grid-cols-2 gap-1">
-                            <input
-                              type="text"
-                              value={entry.unitName || ""}
-                              onChange={(e) => handleCellChange(index, "unitName", e.target.value)}
-                              onFocus={() => setFocusedCell(rowKey, "unitName")}
-                              onBlur={() => clearFocusedCell(rowKey, "unitName")}
-                              placeholder="Unit"
-                              className="w-full h-8 px-2 text-xs border border-slate-200 rounded-md focus:ring-1 focus:ring-primary"
-                            />
-                            <input
-                              type="text"
-                              value={entry.grade || ""}
-                              onChange={(e) => handleCellChange(index, "grade", e.target.value)}
-                              onFocus={() => setFocusedCell(rowKey, "grade")}
-                              onBlur={() => clearFocusedCell(rowKey, "grade")}
-                              placeholder="Grade"
-                              className="w-full h-8 px-2 text-xs border border-slate-200 rounded-md focus:ring-1 focus:ring-primary"
-                            />
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Roll No & Loom Details */}
-                    <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-100 space-y-2">
-                      <div className="grid grid-cols-2 gap-2">
-                        <div>
-                          <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
-                            Roll Number
-                          </label>
-                          <input
-                            type="text"
-                            value={entry.rollNumber}
-                            onChange={(e) => handleCellChange(index, "rollNumber", e.target.value)}
-                            onFocus={() => setFocusedCell(rowKey, "rollNumber")}
-                            onBlur={() => clearFocusedCell(rowKey, "rollNumber")}
-                            placeholder=""
-                            className="w-full h-8 px-2.5 text-xs font-mono font-bold border border-slate-200 rounded-md bg-white focus:ring-1 focus:ring-primary"
+                          <UniversalQualityInput
+                            value={entry.quality || entry.partyName || ""}
+                            onChange={(newVal) => {
+                              handleCellChange(index, "quality", newVal);
+                              handleCellChange(index, "partyName", newVal);
+                            }}
+                            onFocus={() => setFocusedCell(rowKey, "quality")}
+                            onBlur={() => clearFocusedCell(rowKey, "quality")}
+                            placeholder="Select quality..."
+                            compact={true}
+                            inputClassName="h-8 text-xs font-semibold"
                           />
                         </div>
                         <div>
@@ -1659,6 +1556,65 @@ export function ConvertexDailyReportClient() {
                             {entry.avgWeight ? entry.avgWeight.toFixed(1) : "—"}
                           </div>
                         </div>
+                      </div>
+                    </div>
+
+                    {/* 2. Company & Order Details */}
+                    <div className="space-y-2">
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
+                            Company Name
+                          </label>
+                          <input
+                            type="text"
+                            value={entry.companyName || ""}
+                            onChange={(e) => handleCellChange(index, "companyName", e.target.value)}
+                            onFocus={() => setFocusedCell(rowKey, "companyName")}
+                            onBlur={() => clearFocusedCell(rowKey, "companyName")}
+                            placeholder=""
+                            className="w-full h-8 px-2.5 text-xs border border-slate-200 rounded-md focus:ring-1 focus:ring-primary"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
+                            Unit / Grade
+                          </label>
+                          <div className="grid grid-cols-2 gap-1">
+                            <input
+                              type="text"
+                              value={entry.unitName || ""}
+                              onChange={(e) => handleCellChange(index, "unitName", e.target.value)}
+                              onFocus={() => setFocusedCell(rowKey, "unitName")}
+                              onBlur={() => clearFocusedCell(rowKey, "unitName")}
+                              placeholder="Unit"
+                              className="w-full h-8 px-2 text-xs border border-slate-200 rounded-md focus:ring-1 focus:ring-primary"
+                            />
+                            <input
+                              type="text"
+                              value={entry.grade || ""}
+                              onChange={(e) => handleCellChange(index, "grade", e.target.value)}
+                              onFocus={() => setFocusedCell(rowKey, "grade")}
+                              onBlur={() => clearFocusedCell(rowKey, "grade")}
+                              placeholder="Grade"
+                              className="w-full h-8 px-2 text-xs border border-slate-200 rounded-md focus:ring-1 focus:ring-primary"
+                            />
+                          </div>
+                        </div>
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-semibold text-blue-700 mb-0.5">
+                          Target Production (Pcs)
+                        </label>
+                        <input
+                          type="number"
+                          value={entry.targetProductionPcs || ""}
+                          onChange={(e) => handleCellChange(index, "targetProductionPcs", e.target.value)}
+                          onFocus={() => setFocusedCell(rowKey, "targetProductionPcs")}
+                          onBlur={() => clearFocusedCell(rowKey, "targetProductionPcs")}
+                          placeholder="0"
+                          className="w-full h-8 px-2.5 text-xs font-mono font-bold text-blue-700 border border-slate-200 rounded-md focus:ring-1 focus:ring-primary"
+                        />
                       </div>
                     </div>
 
