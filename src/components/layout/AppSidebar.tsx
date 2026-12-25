@@ -136,15 +136,12 @@ const dataCentreItems = [
   { title: "Units", url: "/dashboard/data-centre/units" },
   { title: "Item Categories", url: "/dashboard/data-centre/categories" },
   { title: "Sub Categories", url: "/dashboard/data-centre/sub-categories" },
-  { title: "Production Characteristics", url: "/dashboard/data-centre/production-characteristics" },
-  { title: "Manpower Rules", url: "/dashboard/data-centre/manpower-rules" },
   { title: "Circular Looms", url: "/dashboard/data-centre/looms" },
   { title: "Quality Master", url: "/dashboard/data-centre/quality-master" },
   { title: "Party Master", url: "/dashboard/data-centre/parties" },
   { title: "Tape Plant Recipe", url: "/dashboard/data-centre/tape-plant-recipe" },
   { title: "Lamination Raw Material", url: "/dashboard/data-centre/lamination-raw-materials" },
   { title: "Printing Raw Material", url: "/dashboard/data-centre/printing-raw-materials" },
-  { title: "Party Printing Details", url: "/dashboard/data-centre/party-printing" },
 ];
 
 type AppSidebarProps = {
