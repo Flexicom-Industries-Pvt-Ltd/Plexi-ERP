@@ -16,6 +16,7 @@ import {
   ArrowUpRight,
 } from "lucide-react";
 import { toast } from "sonner";
+import { DataCentreExportActions } from "@/components/data-centre/DataCentreExportActions";
 
 interface QualityOption {
   id: string;
@@ -225,7 +226,7 @@ export function PartiesClient() {
         </div>
 
         <div className="bg-white rounded-xl border border-slate-200 p-4 flex items-center gap-3">
-          <div className="h-9 w-9 rounded-lg bg-blue-50 text-blue-700 flex items-center justify-center shrink-0">
+          <div className="h-9 w-9 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
             <MapPin className="h-4 w-4" />
           </div>
           <div>
@@ -240,7 +241,7 @@ export function PartiesClient() {
         </div>
 
         <div className="bg-white rounded-xl border border-slate-200 p-4 flex items-center gap-3">
-          <div className="h-9 w-9 rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
+          <div className="h-9 w-9 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
             <Layers className="h-4 w-4" />
           </div>
           <div>
@@ -250,7 +251,7 @@ export function PartiesClient() {
         </div>
 
         <div className="bg-white rounded-xl border border-slate-200 p-4 flex items-center gap-3">
-          <div className="h-9 w-9 rounded-lg bg-amber-50 text-amber-700 flex items-center justify-center shrink-0">
+          <div className="h-9 w-9 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
             <Layers className="h-4 w-4" />
           </div>
           <div>
@@ -284,7 +285,48 @@ export function PartiesClient() {
           </label>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <DataCentreExportActions
+            disabled={loading}
+            getConfig={() => ({
+              moduleKey: "PARTY-MASTER",
+              title: "Party & Destination Master Directory",
+              subtitle: "Unique Party-Destination Entities & Linked Quality Specifications",
+              filtersSummary: search.trim() ? `Search: ${search.trim()}` : undefined,
+              summaryStats: [
+                { label: "Party-Destinations", value: parties.length },
+                { label: "Companies", value: summary.uniqueCompanies },
+                { label: "Quality Links", value: summary.totalQualityMappings },
+                { label: "Multi-Quality", value: summary.multiQualityParties },
+              ],
+              columns: [
+                { key: "partyCode", label: "Code", getValue: (p) => p.partyCode },
+                { key: "partyName", label: "Party Name", getValue: (p) => p.partyName },
+                { key: "destination", label: "Destination", getValue: (p) => p.destination },
+                { key: "displayName", label: "Entity Name", getValue: (p) => p.displayName },
+                {
+                  key: "qualities",
+                  label: "Assigned Qualities",
+                  getValue: (p) =>
+                    p.qualityLinks
+                      .map(
+                        (ql) =>
+                          `${ql.qualityMaster.qualityId} ${ql.qualityMaster.code}${
+                            ql.grade ? ` (${ql.grade})` : ""
+                          }`
+                      )
+                      .join("; ") || "—",
+                },
+                {
+                  key: "status",
+                  label: "Status",
+                  align: "center",
+                  getValue: (p) => (p.isActive ? "Active" : "Inactive"),
+                },
+              ],
+              rows: parties,
+            })}
+          />
           <Link
             href="/dashboard/data-centre/quality-master"
             className="px-3 py-2 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-1.5"
