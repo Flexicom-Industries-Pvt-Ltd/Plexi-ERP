@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Check, ChevronDown, Package, Plus, Search, X } from "lucide-react";
-import { AvailableConversionRoll } from "@/lib/production/conversion-available-rolls";
+import { AvailableConversionRoll } from "@/lib/production/conversion-roll-selection";
 import { formatPrintingMachineLabel } from "@/lib/printing/printing-types";
 
 export interface ConversionRollSelectorProps {
