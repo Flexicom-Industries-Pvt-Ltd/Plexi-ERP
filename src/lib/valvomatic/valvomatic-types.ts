@@ -178,8 +178,9 @@ export function computeValvomaticTotals(
 export interface ValvomaticWastageEntryItem {
   id?: string;
   sequence: number;
-  quality: string; // Quality Name
   rollNumber: string; // Roll Number
+  quality: string; // Quality Name
+  companyName?: string; // Company / Party Name
   productionKg: number; // Production in Kg
   loomWasteKg: number; // Loom Wastage (Kg)
   loomWastePct: number; // Loom Wastage (%)
@@ -231,8 +232,9 @@ export function calculateValvomaticWastageRow(
   item: Partial<ValvomaticWastageEntryItem>
 ): ValvomaticWastageEntryItem {
   const sequence = Number(item.sequence) || 1;
-  const quality = String(item.quality || "").trim();
   const rollNumber = String(item.rollNumber || "").trim();
+  const quality = String(item.quality || "").trim();
+  const companyName = String(item.companyName || "").trim();
   const productionKg = Math.max(0, Number(item.productionKg) || 0);
 
   const loomWasteKg = Math.max(0, Number(item.loomWasteKg) || 0);
@@ -257,8 +259,9 @@ export function calculateValvomaticWastageRow(
   return {
     id: item.id,
     sequence,
-    quality,
     rollNumber,
+    quality,
+    companyName,
     productionKg: Math.round(productionKg * 100) / 100,
     loomWasteKg: Math.round(loomWasteKg * 100) / 100,
     loomWastePct: Math.round(loomWastePct * 100) / 100,
