@@ -10,6 +10,8 @@ import {
   getRollsConsumedByPrinting,
   isLoomRollConsumed,
   isRollConsumedByPrinting,
+  parseLoomNumberFromSearch,
+  parseSafeLoomNumberFilter,
 } from "@/lib/lamination/roll-stock-sync";
 
 export const dynamic = "force-dynamic";
@@ -67,15 +69,15 @@ export async function GET(request: NextRequest) {
 
     // Loom Number filtering
     if (loomNumberParam && loomNumberParam !== "ALL") {
-      const parsedLoom = Number(loomNumberParam);
-      if (!isNaN(parsedLoom)) {
+      const parsedLoom = parseSafeLoomNumberFilter(loomNumberParam);
+      if (parsedLoom !== null) {
         whereCondition.loomNumber = parsedLoom;
       }
     }
 
     // Text Search
     if (search) {
-      const searchNum = Number(search.replace(/[^0-9]/g, ""));
+      const searchNum = parseLoomNumberFromSearch(search);
       whereCondition.OR = [
         { rollNumber: { contains: search, mode: "insensitive" } },
         { qualityType: { contains: search, mode: "insensitive" } },
@@ -83,7 +85,7 @@ export async function GET(request: NextRequest) {
         { size: { contains: search, mode: "insensitive" } },
         { supervisorSign: { contains: search, mode: "insensitive" } },
         { remarks: { contains: search, mode: "insensitive" } },
-        ...(!isNaN(searchNum) && searchNum > 0 ? [{ loomNumber: searchNum }] : []),
+        ...(searchNum !== null ? [{ loomNumber: searchNum }] : []),
       ];
     }
 
