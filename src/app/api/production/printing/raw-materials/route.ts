@@ -22,6 +22,7 @@ export async function GET(request: NextRequest) {
   const id = searchParams.get("id");
   const date = searchParams.get("date");
   const shiftName = searchParams.get("shiftName");
+  const machineNo = searchParams.get("machineNo") || "Machine-1";
   const dateFrom = searchParams.get("dateFrom");
   const dateTo = searchParams.get("dateTo");
 
@@ -42,14 +43,15 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ success: true, report });
     }
 
-    // 2. Fetch by Date & Shift (includes linked Daily Production data for totalPrintMtrs)
+    // 2. Fetch by Date, Shift & Machine (includes linked Daily Production data for that machine)
     if (date && shiftName) {
       const [report, dailyReport] = await Promise.all([
         db.printingRawMaterialReport.findUnique({
           where: {
-            date_shiftName: {
+            date_shiftName_machineNo: {
               date,
               shiftName,
+              machineNo,
             },
           },
           include: {
@@ -58,10 +60,13 @@ export async function GET(request: NextRequest) {
             },
           },
         }),
-        db.printingDailyReport.findFirst({
+        db.printingDailyReport.findUnique({
           where: {
-            date,
-            shiftName,
+            date_shiftName_machineNo: {
+              date,
+              shiftName,
+              machineNo,
+            },
           },
         }),
       ]);
@@ -93,6 +98,10 @@ export async function GET(request: NextRequest) {
     }
     if (shiftName && shiftName !== "ALL") {
       where.shiftName = shiftName;
+    }
+    const listMachineFilter = searchParams.get("machineNo");
+    if (listMachineFilter && listMachineFilter !== "ALL") {
+      where.machineNo = listMachineFilter;
     }
 
     const reports = await db.printingRawMaterialReport.findMany({
@@ -127,6 +136,7 @@ export async function POST(request: NextRequest) {
     const {
       date,
       shiftName,
+      machineNo = "Machine-1",
       operatorName,
       operatorId,
       supervisorName,
@@ -144,18 +154,18 @@ export async function POST(request: NextRequest) {
     }
 
     const existingReport = await db.printingRawMaterialReport.findUnique({
-      where: { date_shiftName: { date, shiftName } },
+      where: { date_shiftName_machineNo: { date, shiftName, machineNo } },
       select: { status: true, approvedBy: true },
     });
     if (existingReport && isSheetApproved(existingReport.status)) {
       return approvedSheetLockedResponse("Printing Raw Material Report", existingReport.approvedBy);
     }
 
-    // Check if totalPrintMtrs is provided or if we should resolve it from the Daily Production Report
+    // Check if totalPrintMtrs is provided or if we should resolve it from the Daily Production Report for that machine
     let printMtrs = Number(totalPrintMtrs) || 0;
     if (printMtrs <= 0) {
-      const dailyReport = await db.printingDailyReport.findFirst({
-        where: { date, shiftName },
+      const dailyReport = await db.printingDailyReport.findUnique({
+        where: { date_shiftName_machineNo: { date, shiftName, machineNo } },
       });
       if (dailyReport && dailyReport.totalPrintMtrs > 0) {
         printMtrs = dailyReport.totalPrintMtrs;
@@ -176,9 +186,10 @@ export async function POST(request: NextRequest) {
     const savedReport = await db.$transaction(async (tx) => {
       const report = await tx.printingRawMaterialReport.upsert({
         where: {
-          date_shiftName: {
+          date_shiftName_machineNo: {
             date,
             shiftName,
+            machineNo,
           },
         },
         update: {
@@ -195,6 +206,7 @@ export async function POST(request: NextRequest) {
         create: {
           date,
           shiftName,
+          machineNo,
           operatorName: operatorName?.trim() || null,
           operatorId: operatorId || null,
           supervisorName: supervisorName?.trim() || null,
@@ -281,13 +293,14 @@ export async function POST(request: NextRequest) {
 
     logEvent({
       userId: authResult.session.user.id,
-      action: `Saved printing raw material report for ${date} (${shiftName}): Total Kg: ${totals.totalConsumedKg}`,
+      action: `Saved printing raw material report for ${date} (${shiftName}, ${machineNo}): Total Kg: ${totals.totalConsumedKg}`,
       module: "PRINTING",
       severity: "INFO",
       payload: {
         reportId: savedReport?.id,
         date,
         shiftName,
+        machineNo,
         totalPrintMtrs: totals.totalPrintMtrs,
         totalConsumedKg: totals.totalConsumedKg,
         overallMileage: totals.overallMileage,

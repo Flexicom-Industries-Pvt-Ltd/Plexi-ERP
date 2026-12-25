@@ -19,6 +19,7 @@ export async function GET(request: NextRequest) {
   const id = searchParams.get("id");
   const date = searchParams.get("date");
   const shiftName = searchParams.get("shiftName");
+  const machineNo = searchParams.get("machineNo") || "Machine-1";
   const dateFrom = searchParams.get("dateFrom");
   const dateTo = searchParams.get("dateTo");
 
@@ -34,21 +35,25 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ success: true, report });
     }
 
-    // 2. Fetch by Date & Shift (includes linked Daily Production data for base production fabric kg & mtrs)
+    // 2. Fetch by Date, Shift & Machine (includes linked Daily Production data for that machine)
     if (date && shiftName) {
       const [report, dailyReport] = await Promise.all([
         db.printingWastageReport.findUnique({
           where: {
-            date_shiftName: {
+            date_shiftName_machineNo: {
               date,
               shiftName,
+              machineNo,
             },
           },
         }),
-        db.printingDailyReport.findFirst({
+        db.printingDailyReport.findUnique({
           where: {
-            date,
-            shiftName,
+            date_shiftName_machineNo: {
+              date,
+              shiftName,
+              machineNo,
+            },
           },
         }),
       ]);
@@ -81,6 +86,10 @@ export async function GET(request: NextRequest) {
     if (shiftName && shiftName !== "ALL") {
       where.shiftName = shiftName;
     }
+    const listMachineFilter = searchParams.get("machineNo");
+    if (listMachineFilter && listMachineFilter !== "ALL") {
+      where.machineNo = listMachineFilter;
+    }
 
     const reports = await db.printingWastageReport.findMany({
       where,
@@ -109,6 +118,7 @@ export async function POST(request: NextRequest) {
     const {
       date,
       shiftName,
+      machineNo = "Machine-1",
       operatorName,
       operatorId,
       supervisorName,
@@ -128,7 +138,7 @@ export async function POST(request: NextRequest) {
     }
 
     const existingReport = await db.printingWastageReport.findUnique({
-      where: { date_shiftName: { date, shiftName } },
+      where: { date_shiftName_machineNo: { date, shiftName, machineNo } },
       select: { status: true, approvedBy: true },
     });
     if (existingReport && isSheetApproved(existingReport.status)) {
@@ -138,10 +148,10 @@ export async function POST(request: NextRequest) {
     let prodKg = Number(totalProductionKg) || 0;
     let prodMtrs = Number(totalProductionMtrs) || 0;
 
-    // If totalProductionKg is 0, auto-resolve from the Daily Production Report if available
+    // If totalProductionKg is 0, auto-resolve from the Daily Production Report for that machine
     if (prodKg <= 0) {
-      const dailyReport = await db.printingDailyReport.findFirst({
-        where: { date, shiftName },
+      const dailyReport = await db.printingDailyReport.findUnique({
+        where: { date_shiftName_machineNo: { date, shiftName, machineNo } },
       });
       if (dailyReport) {
         prodKg = dailyReport.totalNetWt || 0;
@@ -157,9 +167,10 @@ export async function POST(request: NextRequest) {
 
     const savedReport = await db.printingWastageReport.upsert({
       where: {
-        date_shiftName: {
+        date_shiftName_machineNo: {
           date,
           shiftName,
+          machineNo,
         },
       },
       update: {
@@ -180,6 +191,7 @@ export async function POST(request: NextRequest) {
       create: {
         date,
         shiftName,
+        machineNo,
         operatorName: operatorName?.trim() || null,
         operatorId: operatorId || null,
         supervisorName: supervisorName?.trim() || null,
@@ -200,11 +212,12 @@ export async function POST(request: NextRequest) {
       userId: authResult.session.user.id,
       module: "PRINTING",
       severity: "INFO",
-      action: `Saved printing wastage report for ${date} (${shiftName}): Total Waste: ${calc.totalWastageKg} kg (${calc.totalWastagePct}%) on ${prodKg} kg base`,
+      action: `Saved printing wastage report for ${date} (${shiftName}, ${machineNo}): Total Waste: ${calc.totalWastageKg} kg (${calc.totalWastagePct}%) on ${prodKg} kg base`,
       payload: {
         reportId: savedReport.id,
         date,
         shiftName,
+        machineNo,
         totalProductionKg: prodKg,
         totalWastageKg: calc.totalWastageKg,
         totalWastagePct: calc.totalWastagePct,

@@ -25,6 +25,7 @@ export async function GET(request: NextRequest) {
   const search = (searchParams.get("search") || "").trim().toLowerCase();
   const quality = (searchParams.get("quality") || "ALL").trim();
   const shiftName = (searchParams.get("shiftName") || "ALL").trim();
+  const machineNo = (searchParams.get("machineNo") || "ALL").trim();
   const companyName = (searchParams.get("companyName") || "ALL").trim();
   const stockTypeFilter = (searchParams.get("stockType") || "ALL").trim().toUpperCase();
   const dateFrom = searchParams.get("dateFrom") || "";
@@ -50,6 +51,11 @@ export async function GET(request: NextRequest) {
     if (shiftName && shiftName !== "ALL") {
       if (!whereCondition.report) whereCondition.report = {};
       whereCondition.report.shiftName = { contains: shiftName, mode: "insensitive" };
+    }
+
+    if (machineNo && machineNo !== "ALL") {
+      if (!whereCondition.report) whereCondition.report = {};
+      whereCondition.report.machineNo = machineNo;
     }
 
     if (companyName && companyName !== "ALL") {
@@ -191,6 +197,7 @@ export async function GET(request: NextRequest) {
       availableQualities,
       availableShifts: shifts,
       availableCompanies,
+      availableMachines: ["Machine-1", "Machine-2"],
     });
   } catch (error: any) {
     console.error("GET /api/production/printing/roll-stock error:", error);

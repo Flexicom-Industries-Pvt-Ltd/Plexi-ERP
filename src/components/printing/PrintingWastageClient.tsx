@@ -40,6 +40,7 @@ export function PrintingWastageClient() {
   const { canWrite } = useModulePermissions(["PRINTING", "PRODUCTION"]);
   const [date, setDate] = useState<string>(() => new Date().toISOString().slice(0, 10));
   const [shiftName, setShiftName] = useState<string>("Day Shift");
+  const [machineNo, setMachineNo] = useState<string>("Machine-1");
   const [operatorName, setOperatorName] = useState<string>("");
   const [supervisorName, setSupervisorName] = useState<string>("");
   const [status, setStatus] = useState<"DRAFT" | "SUBMITTED" | "APPROVED">("DRAFT");
@@ -51,8 +52,10 @@ export function PrintingWastageClient() {
     const sp = new URLSearchParams(window.location.search);
     const d = sp.get("date");
     const s = sp.get("shift");
+    const m = sp.get("machine");
     if (d && /^\d{4}-\d{2}-\d{2}$/.test(d)) setDate(d);
     if (s) setShiftName(s);
+    if (m === "Machine-1" || m === "Machine-2") setMachineNo(m);
   }, []);
   const [remarks, setRemarks] = useState<string>("");
 
@@ -88,6 +91,7 @@ export function PrintingWastageClient() {
   const latestStateRef = useRef({
     date,
     shiftName,
+    machineNo,
     operatorName,
     supervisorName,
     totalProductionMtrs,
@@ -101,6 +105,7 @@ export function PrintingWastageClient() {
   latestStateRef.current = {
     date,
     shiftName,
+    machineNo,
     operatorName,
     supervisorName,
     totalProductionMtrs,
@@ -158,6 +163,7 @@ export function PrintingWastageClient() {
       const payload: PrintingWastageReportData & { clientId?: string } = {
         date: current.date,
         shiftName: current.shiftName,
+        machineNo: current.machineNo,
         operatorName: current.operatorName.trim() || undefined,
         supervisorName: current.supervisorName.trim() || undefined,
         totalProductionMtrs: current.totalProductionMtrs,
@@ -212,7 +218,7 @@ export function PrintingWastageClient() {
     }
     try {
       const res = await fetch(
-        `/api/production/printing/wastage?date=${date}&shiftName=${encodeURIComponent(shiftName)}`
+        `/api/production/printing/wastage?date=${date}&shiftName=${encodeURIComponent(shiftName)}&machineNo=${encodeURIComponent(machineNo)}`
       );
       if (!res.ok) throw new Error("Failed to load wastage report");
       const data = await res.json();
@@ -247,15 +253,13 @@ export function PrintingWastageClient() {
           if (data.dailyReportTotals) {
             setTotalProductionKg(data.dailyReportTotals.totalProductionKg || 0);
             setTotalProductionMtrs(data.dailyReportTotals.totalProductionMtrs || 0);
-            if (data.dailyReportTotals.operatorName) {
-              setOperatorName(data.dailyReportTotals.operatorName);
-            }
-            if (data.dailyReportTotals.supervisorName) {
-              setSupervisorName(data.dailyReportTotals.supervisorName);
-            }
+            setOperatorName(data.dailyReportTotals.operatorName || "");
+            setSupervisorName(data.dailyReportTotals.supervisorName || "");
           } else {
             setTotalProductionKg(0);
             setTotalProductionMtrs(0);
+            setOperatorName("");
+            setSupervisorName("");
           }
           setStatus("DRAFT");
           setRemarks("");
@@ -272,7 +276,7 @@ export function PrintingWastageClient() {
         isInitialLoadRef.current = false;
       }
     }
-  }, [date, shiftName]);
+  }, [date, shiftName, machineNo]);
 
   const realtime = useProductionRealtime({
     module: "printing",
@@ -302,6 +306,20 @@ export function PrintingWastageClient() {
     markLocalEditRef.current?.();
     autoSave.markDirtyAndSchedule();
   }, [autoSave.markDirtyAndSchedule]);
+
+  const handleScopeSwitch = useCallback(
+    async (applyChange: () => void) => {
+      if (hasUnsavedLocalEditsRef.current || autoSave.isDirtyRef.current) {
+        await autoSave.flush();
+      } else {
+        autoSave.cancel();
+      }
+      lastSavedPayloadRef.current = "";
+      hasUnsavedLocalEditsRef.current = false;
+      applyChange();
+    },
+    [autoSave]
+  );
 
   useEffect(() => {
     hasUnsavedLocalEditsRef.current = false;
@@ -375,6 +393,7 @@ export function PrintingWastageClient() {
         const payload: PrintingWastageReportData & { clientId?: string } = {
           date,
           shiftName,
+          machineNo,
           operatorName: operatorName.trim() || undefined,
           supervisorName: supervisorName.trim() || undefined,
           totalProductionMtrs,
@@ -430,6 +449,7 @@ export function PrintingWastageClient() {
     [
       date,
       shiftName,
+      machineNo,
       operatorName,
       supervisorName,
       totalProductionMtrs,
@@ -449,6 +469,7 @@ export function PrintingWastageClient() {
     return {
       date,
       shiftName,
+      machineNo,
       operatorName,
       supervisorName,
       totalProductionMtrs,
@@ -552,7 +573,7 @@ export function PrintingWastageClient() {
 
       {/* Shift & Date Header Card */}
       <div className="bg-white p-4 rounded-xl border border-slate-200/80 shadow-xs">
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-3.5 items-end">
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-6 gap-3.5 items-end">
           {/* Date */}
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1 flex items-center gap-1.5">
@@ -562,7 +583,10 @@ export function PrintingWastageClient() {
             <input
               type="date"
               value={date}
-              onChange={(e) => setDate(e.target.value)}
+              onChange={(e) => {
+                const next = e.target.value;
+                void handleScopeSwitch(() => setDate(next));
+              }}
               className="w-full h-9 px-3 py-1.5 text-xs border border-slate-200 rounded-md focus:ring-1 focus:ring-primary font-medium"
             />
           </div>
@@ -575,7 +599,10 @@ export function PrintingWastageClient() {
             </label>
             <select
               value={shiftName}
-              onChange={(e) => setShiftName(e.target.value)}
+              onChange={(e) => {
+                const next = e.target.value;
+                void handleScopeSwitch(() => setShiftName(next));
+              }}
               className="w-full h-9 px-3 py-1.5 text-xs border border-slate-200 rounded-md focus:ring-1 focus:ring-primary bg-white font-medium"
             >
               {SHIFTS.map((s) => (
@@ -584,6 +611,34 @@ export function PrintingWastageClient() {
                 </option>
               ))}
             </select>
+          </div>
+
+          {/* Machine */}
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1 flex items-center gap-1.5">
+              <Printer className="h-3.5 w-3.5 text-slate-400" />
+              Machine
+            </label>
+            <div className="grid grid-cols-2 gap-1 bg-slate-100 p-1 rounded-md border border-slate-200 h-9">
+              {(["Machine-1", "Machine-2"] as const).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => {
+                    if (machineNo !== m) {
+                      void handleScopeSwitch(() => setMachineNo(m));
+                    }
+                  }}
+                  className={`rounded text-[11px] font-bold transition-colors cursor-pointer ${
+                    machineNo === m
+                      ? "bg-slate-900 text-white shadow-2xs"
+                      : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  {m === "Machine-1" ? "Machine 1" : "Machine 2"}
+                </button>
+              ))}
+            </div>
           </div>
 
           {/* Operator Name */}

@@ -2558,6 +2558,7 @@ model PrintingRawMaterialReport {
   id                 String                             @id @default(cuid())
   date               String                             // YYYY-MM-DD
   shiftName          String                             // "Day Shift", "Night Shift", etc.
+  machineNo          String                             @default("Machine-1") // "Machine-1", "Machine-2"
   operatorName       String?
   operatorId         String?
   supervisorName     String?
@@ -2573,9 +2574,10 @@ model PrintingRawMaterialReport {
   createdAt          DateTime                           @default(now())
   updatedAt          DateTime                           @updatedAt
 
-  @@unique([date, shiftName])
+  @@unique([date, shiftName, machineNo])
   @@index([date])
   @@index([shiftName])
+  @@index([machineNo])
   @@index([status])
 }
 
@@ -2604,6 +2606,7 @@ model PrintingWastageReport {
   id                       String   @id @default(cuid())
   date                     String   // YYYY-MM-DD
   shiftName                String   // "Day Shift", "Night Shift", etc.
+  machineNo                String   @default("Machine-1") // "Machine-1", "Machine-2"
   operatorName             String?
   operatorId               String?
   supervisorName           String?
@@ -2622,9 +2625,10 @@ model PrintingWastageReport {
   createdAt                DateTime @default(now())
   updatedAt                DateTime @updatedAt
 
-  @@unique([date, shiftName])
+  @@unique([date, shiftName, machineNo])
   @@index([date])
   @@index([shiftName])
+  @@index([machineNo])
   @@index([status])
 }
 

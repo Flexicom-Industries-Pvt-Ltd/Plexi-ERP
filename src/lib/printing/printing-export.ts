@@ -1,13 +1,14 @@
-import { PrintingDailyReportData } from "./printing-types";
+import { formatPrintingMachineLabel, PrintingDailyReportData } from "./printing-types";
 
 export async function exportPrintingReportExcel(report: PrintingDailyReportData): Promise<void> {
   const XLSX = await import("xlsx");
   const wb = XLSX.utils.book_new();
+  const machineLabel = formatPrintingMachineLabel(report.machineNo);
 
   const rows: (string | number | null)[][] = [
     ["FLEXICOM INDUSTRIES PVT. LIMITED"],
-    ["PRINTING MACHINE — DAILY PRODUCTION REPORT"],
-    [null, null, null, null, null, null, " "],
+    [`PRINTING MACHINE (${machineLabel.toUpperCase()}) — DAILY PRODUCTION REPORT`],
+    [`Date: ${report.date || ""}`, `Shift: ${report.shiftName || ""}`, `Machine: ${machineLabel}`, `Operator: ${report.operatorName || "—"}`, `Supervisor: ${report.supervisorName || "—"}`],
     [],
     [],
     [],
@@ -100,6 +101,7 @@ export async function exportPrintingReportExcel(report: PrintingDailyReportData)
   XLSX.utils.book_append_sheet(wb, ws, sheetName);
 
   const cleanDate = (report.date || new Date().toISOString().slice(0, 10)).replace(/[^0-9-]/g, "");
-  const fileName = `Flexicom_Printing_Daily_Production_Report_${cleanDate}.xlsx`;
+  const cleanMachine = (report.machineNo || "Machine-1").replace(/[^a-zA-Z0-9-]/g, "");
+  const fileName = `Flexicom_Printing_${cleanMachine}_Daily_Report_${cleanDate}.xlsx`;
   XLSX.writeFile(wb, fileName);
 }
