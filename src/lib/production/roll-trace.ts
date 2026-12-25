@@ -1,4 +1,9 @@
 import { db } from "@/lib/db";
+import {
+  EnrichedRollQualitySpec,
+  loadQualityPartyCatalog,
+  resolveRollQualityAndParties,
+} from "./roll-quality-enrichment";
 
 export interface RollTraceResult {
   rollNumber: string;
@@ -6,8 +11,10 @@ export interface RollTraceResult {
   currentStage: "LOOM" | "LAMINATION" | "PRINTING" | "CONVERTEX" | "VALVOMATIC" | "UNKNOWN";
   currentStageLabel: string;
   stageBadgeColor: string;
+  qualityMaster?: EnrichedRollQualitySpec | null;
   specs: {
     qualityType: string;
+    qualityId?: string | null;
     widthMm?: string | number | null;
     initialMeters?: number;
     initialNettWeightKg?: number;
@@ -127,7 +134,7 @@ export async function traceRollByNumber(rawRollNumber: string): Promise<RollTrac
     };
   }
 
-  // Parallel lookup across all production stages
+  // Parallel lookup across all production stages + QualityMaster catalog
   const [
     loomEntry,
     lamEntry,
@@ -135,6 +142,7 @@ export async function traceRollByNumber(rawRollNumber: string): Promise<RollTrac
     convertexEntry,
     valvomaticEntry,
     centralRoll,
+    qualityCatalog,
   ] = await Promise.all([
     db.loomRollCuttingEntry.findFirst({
       where: { rollNumber: { equals: clean, mode: "insensitive" } },
@@ -160,6 +168,7 @@ export async function traceRollByNumber(rawRollNumber: string): Promise<RollTrac
       where: { rollNumber: { equals: clean, mode: "insensitive" } },
       include: { location: true },
     }),
+    loadQualityPartyCatalog(),
   ]);
 
   const hasAnyRecord =
@@ -210,8 +219,8 @@ export async function traceRollByNumber(rawRollNumber: string): Promise<RollTrac
     stageBadgeColor = "bg-sky-100 text-sky-800 border-sky-300";
   }
 
-  // Specs extraction
-  const qualityType =
+  // Specs extraction enriched through QualityMaster & PartyMaster
+  const rawQualityType =
     loomEntry?.qualityType ||
     lamEntry?.quality ||
     printEntry?.quality ||
@@ -219,7 +228,13 @@ export async function traceRollByNumber(rawRollNumber: string): Promise<RollTrac
     valvomaticEntry?.quality ||
     "—";
 
-  const widthMm = loomEntry?.size || lamEntry?.size || null;
+  const enrichedQuality =
+    rawQualityType !== "—"
+      ? resolveRollQualityAndParties(rawQualityType, qualityCatalog)
+      : null;
+
+  const qualityType = enrichedQuality?.canonicalQuality || rawQualityType;
+  const widthMm = loomEntry?.size || lamEntry?.size || enrichedQuality?.resolvedSize || null;
   const initialMeters = loomEntry?.meter || lamEntry?.rollMeter || printEntry?.productionMeter || 0;
   const initialNettWeightKg = loomEntry?.nettWeightKg || lamEntry?.netWeightBefore || 0;
   const avgWeightPerMeter = loomEntry?.avgWeightPerMeter || lamEntry?.avgWeightBefore || null;
@@ -367,8 +382,10 @@ export async function traceRollByNumber(rawRollNumber: string): Promise<RollTrac
     currentStage,
     currentStageLabel,
     stageBadgeColor,
+    qualityMaster: enrichedQuality,
     specs: {
       qualityType,
+      qualityId: enrichedQuality?.qualityId || null,
       widthMm,
       initialMeters,
       initialNettWeightKg,

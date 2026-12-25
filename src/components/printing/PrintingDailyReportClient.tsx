@@ -40,6 +40,7 @@ import {
 import { exportPrintingReportExcel } from "@/lib/printing/printing-export";
 import dynamic from "next/dynamic";
 import { UniversalQualityInput } from "@/components/ui/UniversalQualityInput";
+import { PrintingRollSelector } from "@/components/printing/PrintingRollSelector";
 import { UniversalPersonnelInput } from "@/components/ui/UniversalPersonnelInput";
 import { UniversalShiftSelector } from "@/components/production/UniversalShiftSelector";
 import { useModulePermissions } from "@/components/providers/PermissionsProvider";
@@ -126,9 +127,8 @@ export function PrintingDailyReportClient() {
     setExpandedRows({});
   };
 
-  // Available roll autocomplete suggestions (from circular loom roll cutting)
+  // Available roll suggestions (LAM from Lam Roll Stock + UNLAM from Loom Roll Stock)
   const [availableRolls, setAvailableRolls] = useState<AvailablePrintingRoll[]>([]);
-  const [activeRollSearchRow, setActiveRollSearchRow] = useState<number | null>(null);
 
   // Party Printing master suggestions (from Data Centre)
   const [partySuggestions, setPartySuggestions] = useState<PartyPrintingDetailItem[]>([]);
@@ -450,10 +450,12 @@ export function PrintingDailyReportClient() {
     };
   }, [fetchReportData, autoSave.isAutoSaving, autoSave.isDirtyRef]);
 
-  // Load available rolls from Loom roll cutting entries for autocomplete
+  // Load available LAM + UNLAM rolls for PrintingRollSelector
   const fetchAvailableRolls = useCallback(async (query: string = "") => {
     try {
-      const res = await fetch(`/api/production/printing/available-rolls?search=${encodeURIComponent(query)}&limit=25`);
+      const res = await fetch(
+        `/api/production/printing/available-rolls?search=${encodeURIComponent(query)}&limit=400`
+      );
       const json = await res.json();
       if (json.success && Array.isArray(json.rolls)) {
         setAvailableRolls(json.rolls);
@@ -641,25 +643,71 @@ export function PrintingDailyReportClient() {
     [scheduleAutoSave]
   );
 
-  // Select roll autocomplete
+  // Select roll from LAM / UNLAM portal selector and auto-fetch Quality + Party specs
   const handleSelectRoll = useCallback(
-    (index: number, roll: AvailablePrintingRoll) => {
+    (index: number, rollNumber: string, selectedRoll?: AvailablePrintingRoll) => {
       scheduleAutoSave();
       setEntries((prev) => {
         const updated = [...prev];
-        const withRoll = {
-          ...updated[index],
-          rollNumber: roll.rollNumber,
-          loomNumber: String(roll.loomNumber),
-          quality: roll.qualityType || updated[index].quality,
-          productionMeter: roll.meter || updated[index].productionMeter,
-          netWeight: roll.nettWeightKg || updated[index].netWeight,
-          printMeter: roll.meter || updated[index].printMeter,
+        const current = updated[index];
+        if (!selectedRoll) {
+          updated[index] = calculatePrintingRow({ ...current, rollNumber });
+          return updated;
+        }
+
+        const singleParty =
+          selectedRoll.linkedParties && selectedRoll.linkedParties.length === 1
+            ? selectedRoll.linkedParties[0]
+            : undefined;
+        const matchingParty =
+          current.companyName?.trim() && selectedRoll.linkedParties?.length
+            ? selectedRoll.linkedParties.find(
+                (p) =>
+                  p.companyName.toLowerCase() === current.companyName!.trim().toLowerCase()
+              )
+            : singleParty;
+
+        const withRoll: PrintingReportItem = {
+          ...current,
+          rollNumber: selectedRoll.rollNumber,
+          loomNumber: String(selectedRoll.loomNumber || current.loomNumber || ""),
+          quality: selectedRoll.qualityType || current.quality,
+          productionMeter: selectedRoll.meter || current.productionMeter,
+          netWeight: selectedRoll.nettWeightKg || current.netWeight,
+          printMeter: selectedRoll.meter || current.printMeter,
+          companyName: current.companyName?.trim()
+            ? current.companyName
+            : matchingParty?.companyName || current.companyName,
+          unitName: current.unitName?.trim()
+            ? current.unitName
+            : matchingParty?.unitName || current.unitName,
+          grade: current.grade?.trim()
+            ? current.grade
+            : matchingParty?.grade || current.grade,
+          drumSize: current.drumSize?.trim()
+            ? current.drumSize
+            : matchingParty?.drumSize || current.drumSize,
+          targetProductionMtrs:
+            current.targetProductionMtrs ||
+            matchingParty?.targetProductionMtrs ||
+            current.targetProductionMtrs,
         };
         updated[index] = calculatePrintingRow(withRoll);
         return updated;
       });
-      setActiveRollSearchRow(null);
+
+      if (selectedRoll) {
+        const tag = `${selectedRoll.laminationState} • Loom #${selectedRoll.loomNumber}`;
+        if (selectedRoll.linkedParties && selectedRoll.linkedParties.length === 1) {
+          toast.success(
+            `Bound ${selectedRoll.rollNumber} (${tag}) → ${selectedRoll.linkedParties[0].displayName}`
+          );
+        } else {
+          toast.success(
+            `Bound ${selectedRoll.rollNumber} (${tag}, ${selectedRoll.qualityType})`
+          );
+        }
+      }
     },
     [scheduleAutoSave]
   );
@@ -1202,54 +1250,19 @@ export function PrintingDailyReportClient() {
                         />
                       </td>
 
-                      {/* Roll No. (Autocomplete from Loom Roll Cutting) */}
-                      <td className="py-1 px-2 border-r border-slate-200 relative">
-                        <input
-                          type="text"
-                          placeholder=""
+                      {/* Roll No. (Portal LAM / UNLAM Selector) */}
+                      <td className="py-1 px-2 border-r border-slate-200 min-w-[190px]">
+                        <PrintingRollSelector
                           value={row.rollNumber || ""}
-                          onChange={(e) => {
-                            handleFieldChange(idx, "rollNumber", e.target.value);
-                            setActiveRollSearchRow(idx);
-                            fetchAvailableRolls(e.target.value);
-                          }}
-                          onFocus={() => {
-                            setFocusedCell(rowKey, "rollNumber");
-                            setActiveRollSearchRow(idx);
-                            fetchAvailableRolls(row.rollNumber || "");
-                          }}
-                          onBlur={() => {
-                            clearFocusedCell();
-                            setTimeout(() => setActiveRollSearchRow(null), 250);
-                          }}
-                          className="w-full px-2 py-1 border border-slate-300 rounded font-mono font-bold text-slate-900 focus:bg-white focus:outline-none focus:ring-1 focus:ring-primary focus:border-primary text-xs"
+                          availableRolls={availableRolls}
+                          alreadySelectedRollNumbers={entries
+                            .map((e) => (e.rollNumber || "").trim())
+                            .filter(Boolean)}
+                          onChange={(rn, selectedRoll) =>
+                            handleSelectRoll(idx, rn, selectedRoll)
+                          }
+                          disabled={isReadOnly}
                         />
-
-                        {/* Roll Suggestions Dropdown */}
-                        {activeRollSearchRow === idx && availableRolls.length > 0 && (
-                          <div className="absolute left-2 top-full mt-1 z-30 w-72 bg-white rounded-lg shadow-xl border border-slate-200 py-1 max-h-56 overflow-y-auto">
-                            <div className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 bg-slate-50 border-b border-slate-100 flex items-center justify-between">
-                              <span>Loom Rolls Available</span>
-                              <Sparkles className="h-3 w-3 text-amber-500" />
-                            </div>
-                            {availableRolls.map((roll) => (
-                              <div
-                                key={roll.id}
-                                onMouseDown={() => handleSelectRoll(idx, roll)}
-                                className="px-3 py-1.5 hover:bg-primary/10 cursor-pointer text-xs flex flex-col gap-0.5 border-b border-slate-50 last:border-0"
-                              >
-                                <div className="flex items-center justify-between font-bold text-slate-800">
-                                  <span>{roll.rollNumber}</span>
-                                  <span className="text-[10px] font-mono text-blue-600">Loom #{roll.loomNumber}</span>
-                                </div>
-                                <div className="text-[10px] text-slate-500 flex items-center justify-between">
-                                  <span className="truncate max-w-[120px]">{roll.qualityType}</span>
-                                  <span className="font-mono">{roll.meter}m • {roll.nettWeightKg}kg</span>
-                                </div>
-                              </div>
-                            ))}
-                          </div>
-                        )}
                       </td>
 
                       {/* Loom No */}
@@ -1631,53 +1644,22 @@ export function PrintingDailyReportClient() {
                         2. Loom Roll & Fabric Selection
                       </span>
 
-                      {/* Roll Number Autocomplete */}
-                      <div className="relative">
+                      {/* Roll Number Portal Selector (LAM / UNLAM) */}
+                      <div>
                         <label className="text-[10px] font-bold text-slate-600 block mb-0.5">
-                          Loom Roll Number
+                          Roll Number (LAM / UNLAM)
                         </label>
-                        <input
-                          type="text"
-                          placeholder=""
+                        <PrintingRollSelector
                           value={row.rollNumber || ""}
-                          onChange={(e) => {
-                            handleFieldChange(idx, "rollNumber", e.target.value);
-                            setActiveRollSearchRow(idx);
-                            fetchAvailableRolls(e.target.value);
-                          }}
-                          onFocus={() => {
-                            setFocusedCell(rowKey, "rollNumber");
-                            setActiveRollSearchRow(idx);
-                            fetchAvailableRolls(row.rollNumber || "");
-                          }}
-                          onBlur={() => {
-                            clearFocusedCell();
-                            setTimeout(() => setActiveRollSearchRow(null), 250);
-                          }}
-                          className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg font-mono font-bold text-slate-900 text-xs"
+                          availableRolls={availableRolls}
+                          alreadySelectedRollNumbers={entries
+                            .map((e) => (e.rollNumber || "").trim())
+                            .filter(Boolean)}
+                          onChange={(rn, selectedRoll) =>
+                            handleSelectRoll(idx, rn, selectedRoll)
+                          }
+                          disabled={isReadOnly}
                         />
-
-                        {/* Dropdown */}
-                        {activeRollSearchRow === idx && availableRolls.length > 0 && (
-                          <div className="absolute left-0 top-full mt-1 z-30 w-full bg-white rounded-lg shadow-xl border border-slate-200 py-1 max-h-52 overflow-y-auto">
-                            {availableRolls.map((roll) => (
-                              <div
-                                key={roll.id}
-                                onMouseDown={() => handleSelectRoll(idx, roll)}
-                                className="px-3 py-1.5 hover:bg-primary/10 cursor-pointer text-xs border-b border-slate-50 last:border-0"
-                              >
-                                <div className="flex items-center justify-between font-bold text-slate-800">
-                                  <span>{roll.rollNumber}</span>
-                                  <span className="text-[10px] font-mono text-blue-600">Loom #{roll.loomNumber}</span>
-                                </div>
-                                <div className="text-[10px] text-slate-500 flex items-center justify-between">
-                                  <span>{roll.qualityType}</span>
-                                  <span className="font-mono">{roll.meter}m • {roll.nettWeightKg}kg</span>
-                                </div>
-                              </div>
-                            ))}
-                          </div>
-                        )}
                       </div>
 
                       {/* Loom No & Quality */}

@@ -141,6 +141,7 @@ export function UniversalRollSelector({
       (r) =>
         r.rollNumber.toLowerCase().includes(q) ||
         r.qualityType.toLowerCase().includes(q) ||
+        (r.qualityId || "").toLowerCase().includes(q) ||
         String(r.loomNumber).includes(q) ||
         (r.size && r.size.toLowerCase().includes(q))
     );
@@ -290,8 +291,13 @@ export function UniversalRollSelector({
                             </span>
                           )}
                         </div>
-                        <div className="text-xs font-semibold text-slate-800 truncate">
-                          {roll.qualityType}
+                        <div className="text-xs font-semibold text-slate-800 truncate flex items-center gap-1.5">
+                          {roll.qualityId && (
+                            <span className="px-1 py-0.5 rounded bg-slate-200 text-slate-800 font-mono text-[9px] font-bold shrink-0">
+                              {roll.qualityId}
+                            </span>
+                          )}
+                          <span className="truncate">{roll.qualityType}</span>
                         </div>
                         <div className="text-[10px] text-slate-500 font-mono mt-0.5">
                           {roll.meter.toLocaleString()} m • {roll.nettWeightKg.toFixed(1)} kg • {roll.avgWeightPerMeter.toFixed(1)} g/m
