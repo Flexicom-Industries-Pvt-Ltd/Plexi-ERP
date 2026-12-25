@@ -11,7 +11,6 @@ import {
   Printer,
   FileSpreadsheet,
   RefreshCw,
-  RotateCcw,
   CheckCircle2,
   Loader2,
   Scissors,
@@ -571,37 +570,6 @@ export function ConvertexWastageClient() {
     markDirtyAndTriggerAutoSave();
   }, [markDirtyAndTriggerAutoSave]);
 
-  // Add 5 rows
-  const handleAdd5Rows = useCallback(() => {
-    setEntries((prev) => {
-      const start = prev.length + 1;
-      return [
-        ...prev,
-        createEmptyWastageRow(start),
-        createEmptyWastageRow(start + 1),
-        createEmptyWastageRow(start + 2),
-        createEmptyWastageRow(start + 3),
-        createEmptyWastageRow(start + 4),
-      ];
-    });
-    markDirtyAndTriggerAutoSave();
-  }, [markDirtyAndTriggerAutoSave]);
-
-  // Reset to blank
-  const handleResetToBlank = useCallback(() => {
-    if (confirm("Reset sheet to 5 blank rows? Unsaved changes will be discarded.")) {
-      setEntries([
-        createEmptyWastageRow(1),
-        createEmptyWastageRow(2),
-        createEmptyWastageRow(3),
-        createEmptyWastageRow(4),
-        createEmptyWastageRow(5),
-      ]);
-      setRemarks("");
-      markDirtyAndTriggerAutoSave();
-    }
-  }, [markDirtyAndTriggerAutoSave]);
-
   // Remove row
   const handleRemoveRow = useCallback(
     (index: number) => {
@@ -909,34 +877,13 @@ export function ConvertexWastageClient() {
             </button>
 
             {!isReadOnly && (
-              <>
-                <button
-                  onClick={handleAddRow}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary hover:bg-primary/90 text-white text-xs font-bold shadow-xs transition-colors"
-                >
-                  <Plus className="h-4 w-4" />
-                  Add Row
-                </button>
-
-                <button
-                  onClick={handleAdd5Rows}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold shadow-xs transition-colors"
-                >
-                  <Plus className="h-3.5 w-3.5 text-slate-500" />
-                  +5 Rows
-                </button>
-
-                {canDelete && (
-                  <button
-                    onClick={handleResetToBlank}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-600 text-xs font-semibold shadow-xs transition-colors"
-                    title="Reset sheet to 5 empty blank rows"
-                  >
-                    <RotateCcw className="h-3.5 w-3.5 text-slate-500" />
-                    Reset Blank
-                  </button>
-                )}
-              </>
+              <button
+                onClick={handleAddRow}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary hover:bg-primary/90 text-white text-xs font-bold shadow-xs transition-colors"
+              >
+                <Plus className="h-4 w-4" />
+                Add Row
+              </button>
             )}
           </div>
 
@@ -1240,34 +1187,14 @@ export function ConvertexWastageClient() {
         <div className="bg-white border border-slate-200 rounded-xl p-3 shadow-2xs flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-1.5">
             {!isReadOnly && (
-              <>
-                <button
-                  type="button"
-                  onClick={handleAddRow}
-                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-primary text-white text-xs font-bold shadow-xs active:scale-95 transition-all"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  <span>Add Row</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={handleAdd5Rows}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-slate-700 text-xs font-semibold active:scale-95 transition-all"
-                >
-                  <Plus className="h-3.5 w-3.5 text-slate-400" />
-                  <span>+5</span>
-                </button>
-                {canDelete && (
-                  <button
-                    type="button"
-                    onClick={handleResetToBlank}
-                    className="p-1.5 rounded-lg border border-slate-200 bg-slate-50 text-slate-600 hover:text-rose-600 active:scale-95 transition-all"
-                    title="Reset blank"
-                  >
-                    <RotateCcw className="h-3.5 w-3.5" />
-                  </button>
-                )}
-              </>
+              <button
+                type="button"
+                onClick={handleAddRow}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-primary text-white text-xs font-bold shadow-xs active:scale-95 transition-all"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>Add Row</span>
+              </button>
             )}
           </div>
 

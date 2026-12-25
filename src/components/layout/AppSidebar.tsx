@@ -98,12 +98,14 @@ const printingItems = [
 
 const convertexItems = [
   { title: "Daily Production Report", url: "/dashboard/production/convertex" },
+  { title: "Production Stock", url: "/dashboard/production/convertex/stock" },
   { title: "Wastage Report", url: "/dashboard/production/convertex/wastage" },
   { title: "Production Summary", url: "/dashboard/production/convertex/summary" },
 ];
 
 const valvomaticItems = [
   { title: "Daily Production Report", url: "/dashboard/production/valvomatic" },
+  { title: "Production Stock", url: "/dashboard/production/valvomatic/stock" },
   { title: "Wastage Report", url: "/dashboard/production/valvomatic/wastage" },
   { title: "Production Summary", url: "/dashboard/production/valvomatic/summary" },
 ];

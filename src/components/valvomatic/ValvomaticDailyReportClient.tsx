@@ -11,7 +11,6 @@ import {
   Printer,
   FileSpreadsheet,
   RefreshCw,
-  RotateCcw,
   CheckCircle2,
   Loader2,
   Layers,
@@ -618,37 +617,6 @@ export function ValvomaticDailyReportClient() {
     markDirtyAndTriggerAutoSave();
   }, [markDirtyAndTriggerAutoSave]);
 
-  // Add 5 rows
-  const handleAdd5Rows = useCallback(() => {
-    setEntries((prev) => {
-      const start = prev.length + 1;
-      return [
-        ...prev,
-        createEmptyValvomaticRow(start),
-        createEmptyValvomaticRow(start + 1),
-        createEmptyValvomaticRow(start + 2),
-        createEmptyValvomaticRow(start + 3),
-        createEmptyValvomaticRow(start + 4),
-      ];
-    });
-    markDirtyAndTriggerAutoSave();
-  }, [markDirtyAndTriggerAutoSave]);
-
-  // Reset to blank
-  const handleResetToBlank = useCallback(() => {
-    if (confirm("Reset sheet to 5 blank rows? Unsaved changes will be discarded.")) {
-      setEntries([
-        createEmptyValvomaticRow(1),
-        createEmptyValvomaticRow(2),
-        createEmptyValvomaticRow(3),
-        createEmptyValvomaticRow(4),
-        createEmptyValvomaticRow(5),
-      ]);
-      setRemarks("");
-      markDirtyAndTriggerAutoSave();
-    }
-  }, [markDirtyAndTriggerAutoSave]);
-
   // Delete row
   const handleDeleteRow = useCallback(
     (index: number) => {
@@ -877,6 +845,7 @@ export function ValvomaticDailyReportClient() {
               <option value="Valvomatic-1">Valvomatic-1</option>
               <option value="Valvomatic-2">Valvomatic-2</option>
               <option value="Valvomatic-3">Valvomatic-3</option>
+              <option value="Valvomatic-4">Valvomatic-4</option>
             </select>
           </div>
 
@@ -1014,35 +983,14 @@ export function ValvomaticDailyReportClient() {
             </button>
 
             {!isReadOnly && (
-              <>
-                <button
-                  type="button"
-                  onClick={handleAddRow}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary hover:bg-primary/90 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer"
-                >
-                  <Plus className="h-4 w-4" />
-                  Add Row
-                </button>
-                <button
-                  type="button"
-                  onClick={handleAdd5Rows}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold shadow-xs transition-colors cursor-pointer"
-                >
-                  <Plus className="h-3.5 w-3.5 text-slate-500" />
-                  +5 Rows
-                </button>
-                {canDelete && (
-                  <button
-                    type="button"
-                    onClick={handleResetToBlank}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-600 text-xs font-semibold shadow-xs transition-colors cursor-pointer"
-                    title="Reset sheet to 5 empty blank rows"
-                  >
-                    <RotateCcw className="h-3.5 w-3.5 text-slate-500" />
-                    Reset Blank
-                  </button>
-                )}
-              </>
+              <button
+                type="button"
+                onClick={handleAddRow}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary hover:bg-primary/90 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer"
+              >
+                <Plus className="h-4 w-4" />
+                Add Row
+              </button>
             )}
           </div>
 
@@ -1471,23 +1419,6 @@ export function ValvomaticDailyReportClient() {
                 <Plus className="w-3.5 h-3.5" />
                 <span>Add</span>
               </button>
-              <button
-                type="button"
-                onClick={handleAdd5Rows}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-slate-700 text-xs font-semibold active:scale-95 transition-all"
-              >
-                <span>+5</span>
-              </button>
-              {canDelete && (
-                <button
-                  type="button"
-                  onClick={handleResetToBlank}
-                  className="p-1.5 rounded-lg border border-slate-200 bg-slate-50 text-slate-600 hover:text-rose-600 active:scale-95 transition-all"
-                  title="Reset"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                </button>
-              )}
             </div>
           )}
         </div>

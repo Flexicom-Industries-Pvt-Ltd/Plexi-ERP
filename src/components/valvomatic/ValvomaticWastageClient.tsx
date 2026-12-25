@@ -11,7 +11,6 @@ import {
   Printer,
   FileSpreadsheet,
   RefreshCw,
-  RotateCcw,
   CheckCircle2,
   Loader2,
   Layers,
@@ -599,37 +598,6 @@ export function ValvomaticWastageClient() {
     markDirtyAndTriggerAutoSave();
   }, [markDirtyAndTriggerAutoSave]);
 
-  // Add 5 rows
-  const handleAdd5Rows = useCallback(() => {
-    setEntries((prev) => {
-      const start = prev.length + 1;
-      return [
-        ...prev,
-        createEmptyWastageRow(start),
-        createEmptyWastageRow(start + 1),
-        createEmptyWastageRow(start + 2),
-        createEmptyWastageRow(start + 3),
-        createEmptyWastageRow(start + 4),
-      ];
-    });
-    markDirtyAndTriggerAutoSave();
-  }, [markDirtyAndTriggerAutoSave]);
-
-  // Reset
-  const handleResetToBlank = useCallback(() => {
-    if (confirm("Reset wastage sheet to 5 blank rows? Unsaved changes will be discarded.")) {
-      setEntries([
-        createEmptyWastageRow(1),
-        createEmptyWastageRow(2),
-        createEmptyWastageRow(3),
-        createEmptyWastageRow(4),
-        createEmptyWastageRow(5),
-      ]);
-      setRemarks("");
-      markDirtyAndTriggerAutoSave();
-    }
-  }, [markDirtyAndTriggerAutoSave]);
-
   // Delete row
   const handleDeleteRow = useCallback(
     (index: number) => {
@@ -811,6 +779,7 @@ export function ValvomaticWastageClient() {
               <option value="Valvomatic-1">Valvomatic-1</option>
               <option value="Valvomatic-2">Valvomatic-2</option>
               <option value="Valvomatic-3">Valvomatic-3</option>
+              <option value="Valvomatic-4">Valvomatic-4</option>
             </select>
           </div>
 
@@ -927,31 +896,13 @@ export function ValvomaticWastageClient() {
             </button>
 
             {!isReadOnly && (
-              <>
-                <button
-                  onClick={handleAddRow}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 transition-colors shadow-2xs"
-                >
-                  <Plus className="h-3.5 w-3.5 text-primary" />
-                  Add Row
-                </button>
-                <button
-                  onClick={handleAdd5Rows}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 transition-colors shadow-2xs"
-                >
-                  <Plus className="h-3.5 w-3.5 text-emerald-600" />
-                  +5 Rows
-                </button>
-                {canDelete && (
-                  <button
-                    onClick={handleResetToBlank}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-lg bg-white hover:bg-rose-50 text-rose-600 border border-rose-200 transition-colors shadow-2xs"
-                  >
-                    <RotateCcw className="h-3 w-3" />
-                    Reset
-                  </button>
-                )}
-              </>
+              <button
+                onClick={handleAddRow}
+                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 transition-colors shadow-2xs"
+              >
+                <Plus className="h-3.5 w-3.5 text-primary" />
+                Add Row
+              </button>
             )}
           </div>
 
@@ -1308,23 +1259,6 @@ export function ValvomaticWastageClient() {
                 <Plus className="w-3.5 h-3.5" />
                 <span>Add</span>
               </button>
-              <button
-                type="button"
-                onClick={handleAdd5Rows}
-                className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-slate-700 text-xs font-semibold active:scale-95 transition-all"
-              >
-                <span>+5</span>
-              </button>
-              {canDelete && (
-                <button
-                  type="button"
-                  onClick={handleResetToBlank}
-                  className="p-1.5 rounded-lg border border-slate-200 bg-slate-50 text-slate-600 hover:text-rose-600 active:scale-95 transition-all"
-                  title="Reset"
-                >
-                  <RotateCcw className="h-3.5 w-3.5" />
-                </button>
-              )}
             </div>
           ) : (
             <div />
