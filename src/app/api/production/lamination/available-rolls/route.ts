@@ -5,6 +5,10 @@ import {
   AvailableLaminationRoll,
   GroupedQualityRolls,
 } from "@/lib/lamination/lamination-types";
+import {
+  getLoomRollsConsumedByLamination,
+  isLoomRollConsumed,
+} from "@/lib/lamination/roll-stock-sync";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -47,25 +51,32 @@ export async function GET(request: NextRequest) {
       ];
     }
 
-    const cuttingEntries = await db.loomRollCuttingEntry.findMany({
-      where,
-      include: {
-        report: {
-          select: {
-            date: true,
-            shiftName: true,
+    const [cuttingEntries, consumedByLamination] = await Promise.all([
+      db.loomRollCuttingEntry.findMany({
+        where,
+        include: {
+          report: {
+            select: {
+              date: true,
+              shiftName: true,
+            },
           },
         },
-      },
-      orderBy: [
-        { qualityType: "asc" },
-        { loomNumber: "asc" },
-        { rollNumber: "asc" },
-      ],
-      take: 500,
-    });
+        orderBy: [
+          { qualityType: "asc" },
+          { loomNumber: "asc" },
+          { rollNumber: "asc" },
+        ],
+        take: 500,
+      }),
+      getLoomRollsConsumedByLamination(),
+    ]);
 
-    const rolls: AvailableLaminationRoll[] = cuttingEntries.map((e) => {
+    const unlaminatedEntries = cuttingEntries.filter(
+      (e) => !isLoomRollConsumed({ id: e.id, rollNumber: e.rollNumber }, consumedByLamination)
+    );
+
+    const rolls: AvailableLaminationRoll[] = unlaminatedEntries.map((e) => {
       const meter = Number(e.meter) || 0;
       const nettWeightKg = Number(e.nettWeightKg) || 0;
       const avg =

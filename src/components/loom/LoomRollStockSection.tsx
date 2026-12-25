@@ -57,6 +57,7 @@ export function LoomRollStockSection() {
   const [availableLooms, setAvailableLooms] = useState<number[]>([]);
 
   // Filter States
+  const [viewMode, setViewMode] = useState<"roll" | "quality">("roll");
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [selectedQuality, setSelectedQuality] = useState<string>("ALL");
@@ -510,9 +511,30 @@ export function LoomRollStockSection() {
             <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wider">
               Roll Stock Inventory Register
             </h2>
-            <span className="text-xs font-semibold text-slate-500 font-mono">
-              ({rolls.length} rolls shown)
-            </span>
+            <div className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-100 p-0.5">
+              <button
+                type="button"
+                onClick={() => setViewMode("roll")}
+                className={`px-3 py-1 text-xs font-semibold rounded-md transition-all cursor-pointer ${
+                  viewMode === "roll"
+                    ? "bg-white text-slate-900 shadow-2xs"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                Roll-Wise Stock ({rolls.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode("quality")}
+                className={`px-3 py-1 text-xs font-semibold rounded-md transition-all cursor-pointer ${
+                  viewMode === "quality"
+                    ? "bg-white text-slate-900 shadow-2xs"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                Quality-Wise Stock ({summary.uniqueQualitiesCount})
+              </button>
+            </div>
           </div>
 
           <div className="text-xs text-slate-500 font-medium">
@@ -521,6 +543,7 @@ export function LoomRollStockSection() {
         </div>
 
         <div className={isFullscreen ? "overflow-x-auto overflow-y-auto flex-1 border rounded-lg bg-card" : "overflow-x-auto min-w-full"}>
+          {viewMode === "roll" ? (
           <table className="w-full text-left text-xs border-collapse">
             <thead>
               <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-600 uppercase tracking-wider">
@@ -724,6 +747,87 @@ export function LoomRollStockSection() {
               </tfoot>
             )}
           </table>
+          ) : (
+            <table className="w-full text-left text-xs border-collapse">
+              <thead>
+                <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-600 uppercase tracking-wider">
+                  <th className="py-2.5 px-3 w-12 text-center">#</th>
+                  <th className="py-2.5 px-3 min-w-[220px] font-bold text-slate-700">Quality / Recipe</th>
+                  <th className="py-2.5 px-3 w-28 text-center font-bold text-slate-700">Rolls Count</th>
+                  <th className="py-2.5 px-3 w-36 text-right font-bold text-slate-700">Total Length (M)</th>
+                  <th className="py-2.5 px-3 w-36 text-right">Total Gross Wt (kg)</th>
+                  <th className="py-2.5 px-3 w-36 text-right font-bold text-emerald-700">Total Nett Wt (kg)</th>
+                  <th className="py-2.5 px-3 w-28 text-right font-semibold text-purple-700">Avg (g/m)</th>
+                  <th className="py-2.5 px-3 w-28 text-center font-bold text-sky-700">% Weight Share</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200">
+                {loading ? (
+                  <tr>
+                    <td colSpan={8} className="py-16 text-center text-slate-500">
+                      <RefreshCw className="h-6 w-6 animate-spin text-slate-400 mx-auto" />
+                    </td>
+                  </tr>
+                ) : summary.qualityBreakdown.length === 0 ? (
+                  <tr>
+                    <td colSpan={8} className="py-16 text-center text-slate-500">
+                      No quality-wise stock available matching current filters.
+                    </td>
+                  </tr>
+                ) : (
+                  summary.qualityBreakdown.map((q, idx) => (
+                    <tr
+                      key={q.qualityType}
+                      onClick={() => {
+                        setSelectedQuality(q.qualityType);
+                        setViewMode("roll");
+                      }}
+                      className="hover:bg-slate-50/90 transition-colors cursor-pointer"
+                      title={`Click to view ${q.qualityType} rolls`}
+                    >
+                      <td className="py-3 px-3 text-center text-slate-400 font-medium">{idx + 1}</td>
+                      <td className="py-3 px-3">
+                        <RecipeQualityBadge value={q.qualityType} />
+                      </td>
+                      <td className="py-3 px-3 text-center font-mono font-bold text-slate-900">
+                        {q.rollsCount}
+                      </td>
+                      <td className="py-3 px-3 text-right font-mono font-bold text-slate-900">
+                        {q.totalMeters.toLocaleString()} m
+                      </td>
+                      <td className="py-3 px-3 text-right font-mono text-slate-600">
+                        {q.totalGrossWeightKg.toFixed(2)} kg
+                      </td>
+                      <td className="py-3 px-3 text-right font-mono font-black text-emerald-700">
+                        {q.totalNettWeightKg.toFixed(2)} kg
+                      </td>
+                      <td className="py-3 px-3 text-right font-mono font-semibold text-purple-700">
+                        {q.avgWeightPerMeter.toFixed(1)} g/m
+                      </td>
+                      <td className="py-3 px-3 text-center font-mono font-bold text-sky-800">
+                        {q.percentageByWeight.toFixed(1)}%
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+              {summary.qualityBreakdown.length > 0 && (
+                <tfoot>
+                  <tr className="bg-slate-50/80 border-t-2 border-slate-200 text-slate-800 font-mono font-bold text-xs">
+                    <td colSpan={2} className="py-3 px-3 text-right font-sans font-bold uppercase tracking-wider text-slate-700">
+                      TOTAL ({summary.uniqueQualitiesCount} QUALITIES):
+                    </td>
+                    <td className="py-3 px-3 text-center">{summary.totalRolls}</td>
+                    <td className="py-3 px-3 text-right text-slate-900">{summary.totalMeters.toLocaleString()} m</td>
+                    <td className="py-3 px-3 text-right text-slate-700">{summary.totalGrossWeightKg.toFixed(2)} kg</td>
+                    <td className="py-3 px-3 text-right text-emerald-700 font-black">{summary.totalNettWeightKg.toFixed(2)} kg</td>
+                    <td className="py-3 px-3 text-right text-purple-800">{summary.averageWeightPerMeter.toFixed(1)} g/m</td>
+                    <td className="py-3 px-3 text-center">100.0%</td>
+                  </tr>
+                </tfoot>
+              )}
+            </table>
+          )}
         </div>
       </div>
       </div>
@@ -842,6 +946,28 @@ export function LoomRollStockSection() {
               <span className="text-[10px] font-bold text-purple-600">Kinds</span>
             </div>
           </div>
+        </div>
+
+        {/* Mobile View Mode Toggle */}
+        <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 border border-slate-200 rounded-xl">
+          <button
+            type="button"
+            onClick={() => setViewMode("roll")}
+            className={`py-2 text-xs font-bold rounded-lg transition-all cursor-pointer ${
+              viewMode === "roll" ? "bg-white text-slate-900 shadow-2xs" : "text-slate-600"
+            }`}
+          >
+            Roll-Wise ({rolls.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewMode("quality")}
+            className={`py-2 text-xs font-bold rounded-lg transition-all cursor-pointer ${
+              viewMode === "quality" ? "bg-white text-slate-900 shadow-2xs" : "text-slate-600"
+            }`}
+          >
+            Quality-Wise ({summary.uniqueQualitiesCount})
+          </button>
         </div>
 
         {/* Mobile Search & Filter Card */}
@@ -968,6 +1094,50 @@ export function LoomRollStockSection() {
               <RefreshCw className="h-5 w-5 animate-spin text-slate-500" />
               <span>Loading live roll stock inventory...</span>
             </div>
+          ) : viewMode === "quality" ? (
+            summary.qualityBreakdown.length === 0 ? (
+              <div className="bg-white border border-slate-200 rounded-2xl p-6 text-center text-xs text-slate-500">
+                No quality-wise stock available.
+              </div>
+            ) : (
+              summary.qualityBreakdown.map((q) => (
+                <div
+                  key={q.qualityType}
+                  onClick={() => {
+                    setSelectedQuality(q.qualityType);
+                    setViewMode("roll");
+                  }}
+                  className="bg-white border border-slate-200/80 rounded-2xl p-3 shadow-2xs space-y-2 active:scale-[0.99] transition-all cursor-pointer"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <RecipeQualityBadge value={q.qualityType} />
+                    <span className="px-2 py-0.5 text-[11px] font-mono font-bold rounded-md bg-slate-100 text-slate-800">
+                      {q.rollsCount} Rolls • {q.percentageByWeight.toFixed(1)}%
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5 bg-slate-50/80 p-2 rounded-xl border border-slate-100 text-center">
+                    <div>
+                      <span className="block text-[9px] font-bold uppercase text-slate-400">Length</span>
+                      <span className="text-xs font-black font-mono text-slate-900">
+                        {q.totalMeters.toLocaleString()} m
+                      </span>
+                    </div>
+                    <div className="border-x border-slate-200/60">
+                      <span className="block text-[9px] font-bold uppercase text-emerald-600">Nett Wt</span>
+                      <span className="text-xs font-black font-mono text-emerald-700">
+                        {q.totalNettWeightKg.toFixed(1)} kg
+                      </span>
+                    </div>
+                    <div>
+                      <span className="block text-[9px] font-bold uppercase text-purple-600">Avg g/m</span>
+                      <span className="text-xs font-black font-mono text-purple-700">
+                        {q.avgWeightPerMeter.toFixed(1)}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              ))
+            )
           ) : rolls.length === 0 ? (
             <div className="bg-white border border-slate-200 rounded-2xl p-6 text-center space-y-2 shadow-2xs">
               <div className="h-10 w-10 rounded-full bg-slate-100 flex items-center justify-center text-slate-400 mx-auto">

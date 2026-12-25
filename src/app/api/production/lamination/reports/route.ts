@@ -302,6 +302,12 @@ export async function POST(request: NextRequest) {
       statusCode: 200,
     }).catch(console.error);
 
+    const syncUser = {
+      name: authResult.session?.user?.name || "Lamination Floor",
+      email: authResult.session?.user?.email || undefined,
+      role: (authResult.session?.user as any)?.roleName || (authResult.session?.user as any)?.role || "Staff",
+    };
+
     emitProductionSync({
       module: "lamination",
       sheet: "production-report",
@@ -309,11 +315,21 @@ export async function POST(request: NextRequest) {
       date,
       shift: shiftName,
       clientId: clientId || undefined,
-      user: {
-        name: authResult.session?.user?.name || "Lamination Floor",
-        email: authResult.session?.user?.email || undefined,
-        role: (authResult.session?.user as any)?.roleName || (authResult.session?.user as any)?.role || "Staff",
-      },
+      user: syncUser,
+    });
+    emitProductionSync({
+      module: "lamination",
+      sheet: "lam-roll-stock",
+      action: "SYNC",
+      clientId: clientId || undefined,
+      user: syncUser,
+    });
+    emitProductionSync({
+      module: "loom",
+      sheet: "roll-stock",
+      action: "SYNC",
+      clientId: clientId || undefined,
+      user: syncUser,
     });
 
     return NextResponse.json({ success: true, report: savedReport });
@@ -363,17 +379,31 @@ export async function DELETE(request: NextRequest) {
       statusCode: 200,
     }).catch(console.error);
 
+    const delUser = {
+      name: authResult.session?.user?.name || "Lamination Floor",
+      email: authResult.session?.user?.email || undefined,
+      role: (authResult.session?.user as any)?.roleName || (authResult.session?.user as any)?.role || "Staff",
+    };
+
     emitProductionSync({
       module: "lamination",
       sheet: "production-report",
       action: "DELETE",
       date: existing.date,
       shift: existing.shiftName,
-      user: {
-        name: authResult.session?.user?.name || "Lamination Floor",
-        email: authResult.session?.user?.email || undefined,
-        role: (authResult.session?.user as any)?.roleName || (authResult.session?.user as any)?.role || "Staff",
-      },
+      user: delUser,
+    });
+    emitProductionSync({
+      module: "lamination",
+      sheet: "lam-roll-stock",
+      action: "SYNC",
+      user: delUser,
+    });
+    emitProductionSync({
+      module: "loom",
+      sheet: "roll-stock",
+      action: "SYNC",
+      user: delUser,
     });
 
     return NextResponse.json({ success: true, message: "Report deleted successfully" });
