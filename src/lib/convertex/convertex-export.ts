@@ -144,8 +144,9 @@ export async function exportConvertexWastageReportExcel(report: ConvertexWastage
     [],
     [
       "Sl. No.",
-      "Quality",
       "Roll Number",
+      "Quality",
+      "Company Name",
       "Production (Kg)",
       "Loom Waste (Kg)",
       "Loom Waste (%)",
@@ -167,8 +168,9 @@ export async function exportConvertexWastageReportExcel(report: ConvertexWastage
   report.entries.forEach((entry, idx) => {
     rows.push([
       entry.sequence || idx + 1,
-      entry.quality || "",
       entry.rollNumber || "",
+      entry.quality || "",
+      entry.companyName || "",
       Number(entry.productionKg) || 0,
       Number(entry.loomWasteKg) || 0,
       `${(entry.loomWastePct || 0).toFixed(2)}%`,
@@ -189,8 +191,9 @@ export async function exportConvertexWastageReportExcel(report: ConvertexWastage
 
   rows.push([
     "Total",
-    "",
     `${report.entries.length} Rolls`,
+    "",
+    "",
     totals.totalProductionKg,
     totals.totalLoomWasteKg,
     `${totals.totalLoomWastePct.toFixed(2)}%`,
@@ -212,8 +215,9 @@ export async function exportConvertexWastageReportExcel(report: ConvertexWastage
 
   ws["!cols"] = [
     { wch: 8 },  // Sl. No.
-    { wch: 20 }, // Quality
     { wch: 16 }, // Roll Number
+    { wch: 20 }, // Quality
+    { wch: 24 }, // Company Name
     { wch: 18 }, // Production (Kg)
     { wch: 16 }, // Loom Waste (Kg)
     { wch: 16 }, // Loom Waste (%)

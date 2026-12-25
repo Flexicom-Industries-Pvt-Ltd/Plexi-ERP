@@ -11,14 +11,12 @@ import {
   Printer,
   FileSpreadsheet,
   RefreshCw,
-  CheckCircle2,
   Loader2,
   Scissors,
   Calendar,
   Clock,
   User,
   FileCheck,
-  AlertCircle,
   ArrowDownToLine,
 } from "lucide-react";
 import {
@@ -38,6 +36,13 @@ import { exportConvertexWastageReportExcel } from "@/lib/convertex/convertex-exp
 import { UniversalQualityInput } from "@/components/ui/UniversalQualityInput";
 import { UniversalPersonnelInput } from "@/components/ui/UniversalPersonnelInput";
 import { UniversalShiftSelector } from "@/components/production/UniversalShiftSelector";
+import { ConversionRollSelector } from "@/components/production/ConversionRollSelector";
+import { AvailableConversionRoll } from "@/lib/production/conversion-roll-selection";
+import {
+  formatConversionCompanyDisplay,
+  LinkedConversionProductionEntry,
+  mergeLinkedProductionWithWastageEntries,
+} from "@/lib/production/conversion-wastage-sync";
 import { useProductionRealtime } from "@/hooks/useProductionRealtime";
 import { useDebouncedAutoSave } from "@/hooks/useDebouncedAutoSave";
 import { RealtimeSyncBadge } from "@/components/production/RealtimeSyncBadge";
@@ -52,8 +57,9 @@ const ConvertexWastagePrintModal = dynamic(
 function createEmptyWastageRow(sequence: number): ConvertexWastageEntryItem {
   return {
     sequence,
-    quality: "",
     rollNumber: "",
+    quality: "",
+    companyName: "",
     productionKg: 0,
     loomWasteKg: 0,
     loomWastePct: 0,
@@ -107,8 +113,32 @@ export function ConvertexWastageClient() {
   const [isPrintModalOpen, setIsPrintModalOpen] = useState<boolean>(false);
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
 
-  // Linked daily production rolls available for sync
-  const [linkedProductionEntries, setLinkedProductionEntries] = useState<any[]>([]);
+  // Linked daily production rolls available for auto-sync
+  const [linkedProductionEntries, setLinkedProductionEntries] = useState<LinkedConversionProductionEntry[]>([]);
+  const [availableRolls, setAvailableRolls] = useState<AvailableConversionRoll[]>([]);
+
+  const canWriteRef = useRef(canWrite);
+  canWriteRef.current = canWrite;
+
+  const fetchAvailableRolls = useCallback(async (query: string = "") => {
+    try {
+      const res = await fetch(
+        `/api/production/convertex/available-rolls?limit=400&search=${encodeURIComponent(query)}`
+      );
+      if (res.ok) {
+        const json = await res.json();
+        if (json.success && Array.isArray(json.rolls)) {
+          setAvailableRolls(json.rolls);
+        }
+      }
+    } catch {
+      // Non-critical lookup failure
+    }
+  }, []);
+
+  useEffect(() => {
+    void fetchAvailableRolls();
+  }, [fetchAvailableRolls]);
 
   const tableContainerRef = useRef<HTMLDivElement>(null);
   const lastUserEditTimeRef = useRef<number>(0);
@@ -199,8 +229,9 @@ export function ConvertexWastageClient() {
 
   const hasRowData = useCallback((e: ConvertexWastageEntryItem) => {
     return Boolean(
-      (e.quality && e.quality.trim()) ||
       (e.rollNumber && e.rollNumber.trim()) ||
+      (e.quality && e.quality.trim()) ||
+      (e.companyName && e.companyName.trim()) ||
       Number(e.productionKg) > 0 ||
       Number(e.loomWasteKg) > 0 ||
       Number(e.lamWasteKg) > 0 ||
@@ -293,6 +324,8 @@ export function ConvertexWastageClient() {
 
   const autoSaveResetRef = useRef(autoSave.reset);
   autoSaveResetRef.current = autoSave.reset;
+  const autoSaveMarkDirtyRef = useRef(autoSave.markDirtyAndSchedule);
+  autoSaveMarkDirtyRef.current = autoSave.markDirtyAndSchedule;
   const fetchSeqRef = useRef(0);
   const scopeKeyRef = useRef(`${date}|${shiftName}|${machineNo}`);
   scopeKeyRef.current = `${date}|${shiftName}|${machineNo}`;
@@ -337,8 +370,14 @@ export function ConvertexWastageClient() {
       const json = await res.json();
       if (reqScope !== scopeKeyRef.current || (!silent && reqId !== fetchSeqRef.current)) return;
 
+      const linkedRows: LinkedConversionProductionEntry[] = Array.isArray(
+        json.linkedProduction?.entries
+      )
+        ? json.linkedProduction.entries
+        : [];
+
       if (json.linkedProduction) {
-        setLinkedProductionEntries(json.linkedProduction.entries || []);
+        setLinkedProductionEntries(linkedRows);
         if (!hasUnsavedLocalEditsRef.current) {
           if (!operatorNameRef.current && json.linkedProduction.operatorName) {
             setOperatorName(json.linkedProduction.operatorName);
@@ -353,6 +392,7 @@ export function ConvertexWastageClient() {
 
       if (json.success && json.report) {
         const rep = json.report;
+        const reportLocked = rep.status === "APPROVED";
         if (!hasUnsavedLocalEditsRef.current) {
           setStatus(rep.status || "DRAFT");
           if (rep.operatorName) setOperatorName(rep.operatorName);
@@ -370,6 +410,7 @@ export function ConvertexWastageClient() {
               )
             : [];
 
+        let syncedChanged = false;
         setEntries((prev) => {
           const reconciled = reconcileServerConvertexWastageEntries({
             localEntries: prev,
@@ -378,30 +419,67 @@ export function ConvertexWastageClient() {
             hasUnsavedLocalEdits: hasUnsavedLocalEditsRef.current,
             deletedEntryIds: deletedEntryIdsRef.current,
           });
-          while (reconciled.length < 5) {
-            reconciled.push(createEmptyWastageRow(reconciled.length + 1));
+
+          let finalEntries = reconciled;
+          if (!reportLocked && linkedRows.length > 0) {
+            const merged = mergeLinkedProductionWithWastageEntries({
+              existingEntries: reconciled,
+              linkedProductionEntries: linkedRows,
+              calculateRow: calculateConvertexWastageRow,
+              deletedEntryKeys: deletedEntryIdsRef.current,
+            });
+            finalEntries = merged.entries;
+            syncedChanged = merged.changed;
+          }
+
+          while (finalEntries.length < 5) {
+            finalEntries.push(createEmptyWastageRow(finalEntries.length + 1));
           }
           if (!hasUnsavedLocalEditsRef.current) {
             lastSavedPayloadRef.current = serializeConvertexWastagePayload(rep, incomingEntries);
           }
-          return reconciled;
+          return finalEntries;
         });
 
-        if (!hasUnsavedLocalEditsRef.current) {
+        if (syncedChanged && canWriteRef.current && !reportLocked) {
+          hasUnsavedLocalEditsRef.current = true;
+          autoSaveMarkDirtyRef.current?.();
+        } else if (!hasUnsavedLocalEditsRef.current) {
           autoSaveResetRef.current?.(new Date(rep.updatedAt || Date.now()));
         }
       } else if (!hasUnsavedLocalEditsRef.current) {
         setStatus("DRAFT");
         setRemarks("");
-        setEntries([
-          createEmptyWastageRow(1),
-          createEmptyWastageRow(2),
-          createEmptyWastageRow(3),
-          createEmptyWastageRow(4),
-          createEmptyWastageRow(5),
-        ]);
-        lastSavedPayloadRef.current = "";
-        autoSaveResetRef.current?.(null);
+        if (linkedRows.length > 0) {
+          const merged = mergeLinkedProductionWithWastageEntries({
+            existingEntries: [],
+            linkedProductionEntries: linkedRows,
+            calculateRow: calculateConvertexWastageRow,
+            deletedEntryKeys: deletedEntryIdsRef.current,
+          });
+          const initialRows = [...merged.entries];
+          while (initialRows.length < 5) {
+            initialRows.push(createEmptyWastageRow(initialRows.length + 1));
+          }
+          setEntries(initialRows);
+          lastSavedPayloadRef.current = "";
+          if (merged.changed && canWriteRef.current) {
+            hasUnsavedLocalEditsRef.current = true;
+            autoSaveMarkDirtyRef.current?.();
+          } else {
+            autoSaveResetRef.current?.(null);
+          }
+        } else {
+          setEntries([
+            createEmptyWastageRow(1),
+            createEmptyWastageRow(2),
+            createEmptyWastageRow(3),
+            createEmptyWastageRow(4),
+            createEmptyWastageRow(5),
+          ]);
+          lastSavedPayloadRef.current = "";
+          autoSaveResetRef.current?.(null);
+        }
       }
     } catch (err: any) {
       if (!silent && reqId === fetchSeqRef.current) toast.error(err.message || "Failed to load Convertex wastage report");
@@ -413,6 +491,18 @@ export function ConvertexWastageClient() {
   useEffect(() => {
     void fetchReportData(false);
   }, [fetchReportData]);
+
+  // Also refresh automatically when Daily Production saves rolls for this date/shift
+  useProductionRealtime({
+    module: "convertex",
+    sheet: "daily-report",
+    date,
+    shift: shiftName,
+    onSync: () => {
+      if (Date.now() - lastUserEditTimeRef.current < 2500 && activeFocusedCellRef.current) return;
+      void fetchReportData(true);
+    },
+  });
 
   // Catch-up upon tab wake-up silently without clobbering dirty edits
   useEffect(() => {
@@ -514,37 +604,74 @@ export function ConvertexWastageClient() {
     autoSave.markDirtyAndSchedule();
   }, [autoSave.markDirtyAndSchedule]);
 
-  // Import rolls from Daily Production
+  // Sync rolls from Daily Production without wiping logged wastage weights
   const handleImportFromProduction = useCallback(() => {
     if (linkedProductionEntries.length === 0) {
       toast.info("No production rolls found for this Date, Shift, and Machine.");
       return;
     }
 
-    const importedRows = linkedProductionEntries.map((item, idx) =>
-      calculateConvertexWastageRow({
-        sequence: idx + 1,
-        quality: item.quality || "Standard",
-        rollNumber: item.rollNumber || "",
-        productionKg: item.productionKg || 0,
-        loomWasteKg: 0,
-        lamWasteKg: 0,
-        printWasteKg: 0,
-        machineWasteKg: 0,
-        coverPatchWasteKg: 0,
-      })
-    );
-
-    while (importedRows.length < 5) {
-      importedRows.push(createEmptyWastageRow(importedRows.length + 1));
+    const merged = mergeLinkedProductionWithWastageEntries({
+      existingEntries: latestDataRef.current.entries,
+      linkedProductionEntries,
+      calculateRow: calculateConvertexWastageRow,
+    });
+    const next = [...merged.entries];
+    while (next.length < 5) {
+      next.push(createEmptyWastageRow(next.length + 1));
     }
+    setEntries(next);
 
-    setEntries(importedRows);
-    markDirtyAndTriggerAutoSave();
-    toast.success(
-      `Imported ${linkedProductionEntries.length} rolls from Daily Production Report!`
-    );
+    if (merged.changed) {
+      markDirtyAndTriggerAutoSave();
+      toast.success(
+        `Synced ${linkedProductionEntries.length} shift rolls (+${merged.addedCount} new, ${merged.updatedCount} updated)`
+      );
+    } else {
+      toast.info(`All ${linkedProductionEntries.length} shift rolls are already up to date`);
+    }
   }, [linkedProductionEntries, markDirtyAndTriggerAutoSave]);
+
+  // Select a roll manually from dropdown & auto-fetch Quality + Company Name
+  const handleSelectRoll = useCallback(
+    (index: number, rollNumber: string, selectedRoll?: AvailableConversionRoll) => {
+      setEntries((prev) => {
+        const next = [...prev];
+        const current = next[index];
+        if (!selectedRoll) {
+          next[index] = calculateConvertexWastageRow({
+            ...current,
+            rollNumber,
+          });
+          return next;
+        }
+
+        const singleLinked =
+          selectedRoll.linkedParties?.length === 1
+            ? selectedRoll.linkedParties[0]
+            : undefined;
+        const companyDisplay = formatConversionCompanyDisplay(
+          selectedRoll.companyName || singleLinked?.companyName,
+          selectedRoll.unitName || singleLinked?.unitName
+        );
+        const productionKg =
+          current.productionKg > 0
+            ? current.productionKg
+            : Number(selectedRoll.netWeight) || 0;
+
+        next[index] = calculateConvertexWastageRow({
+          ...current,
+          rollNumber: selectedRoll.rollNumber || rollNumber,
+          quality: selectedRoll.quality || current.quality,
+          companyName: companyDisplay || current.companyName || "",
+          productionKg,
+        });
+        return next;
+      });
+      markDirtyAndTriggerAutoSave();
+    },
+    [markDirtyAndTriggerAutoSave]
+  );
 
   // Cell change
   const handleCellChange = useCallback(
@@ -905,8 +1032,9 @@ export function ConvertexWastageClient() {
             <thead className="bg-slate-900 text-white font-semibold text-[11px] sticky top-0 z-10 uppercase tracking-wider">
               <tr>
                 <th rowSpan={2} className="py-2 px-2 text-center w-12 border-r border-slate-800">Sl. No.</th>
-                <th rowSpan={2} className="py-2 px-2 text-left w-44 border-r border-slate-800 bg-slate-800 text-amber-300">Quality</th>
-                <th rowSpan={2} className="py-2 px-2 text-center w-36 border-r border-slate-800">Roll Number</th>
+                <th rowSpan={2} className="py-2 px-2 text-left min-w-[185px] border-r border-slate-800">Roll Number</th>
+                <th rowSpan={2} className="py-2 px-2 text-left min-w-[190px] border-r border-slate-800 bg-slate-800 text-amber-300">Quality</th>
+                <th rowSpan={2} className="py-2 px-2 text-left min-w-[170px] border-r border-slate-800">Company Name</th>
                 <th rowSpan={2} className="py-2 px-2 text-right w-32 border-r border-slate-800 bg-teal-950 text-teal-300">Production (Kg)</th>
                 <th colSpan={2} className="py-1 px-2 text-center border-r border-slate-800 bg-sky-950">Loom Wastage</th>
                 <th colSpan={2} className="py-1 px-2 text-center border-r border-slate-800 bg-cyan-950">Lam Wastage</th>
@@ -948,8 +1076,23 @@ export function ConvertexWastageClient() {
                       {entry.sequence}
                     </td>
 
+                    {/* Roll Number */}
+                    <td className="py-1 px-1.5 border-r border-slate-200 min-w-[185px]">
+                      <ConversionRollSelector
+                        value={entry.rollNumber || ""}
+                        availableRolls={availableRolls}
+                        alreadySelectedRollNumbers={entries
+                          .map((e) => (e.rollNumber || "").trim())
+                          .filter(Boolean)}
+                        onChange={(rn, selectedRoll) =>
+                          handleSelectRoll(index, rn, selectedRoll)
+                        }
+                        disabled={isReadOnly}
+                      />
+                    </td>
+
                     {/* Quality */}
-                    <td className="py-1 px-1 border-r border-slate-200 bg-amber-50/20 min-w-[200px]">
+                    <td className="py-1 px-1 border-r border-slate-200 bg-amber-50/20 min-w-[190px]">
                       <UniversalQualityInput
                         value={entry.quality}
                         onChange={(newVal) => handleCellChange(index, "quality", newVal)}
@@ -961,16 +1104,16 @@ export function ConvertexWastageClient() {
                       />
                     </td>
 
-                    {/* Roll Number */}
-                    <td className="py-1 px-1 border-r border-slate-200">
+                    {/* Company Name */}
+                    <td className="py-1 px-1 border-r border-slate-200 min-w-[170px]">
                       <input
                         type="text"
-                        value={entry.rollNumber}
-                        onChange={(e) => handleCellChange(index, "rollNumber", e.target.value)}
-                        onFocus={() => setFocusedCell(rowKey, "rollNumber")}
-                        onBlur={() => clearFocusedCell(rowKey, "rollNumber")}
-                        placeholder=""
-                        className="w-full px-2 py-1 text-xs font-mono font-bold text-slate-900 border border-transparent hover:border-slate-300 focus:border-primary focus:bg-white rounded transition-colors"
+                        value={entry.companyName || ""}
+                        onChange={(e) => handleCellChange(index, "companyName", e.target.value)}
+                        onFocus={() => setFocusedCell(rowKey, "companyName")}
+                        onBlur={() => clearFocusedCell(rowKey, "companyName")}
+                        placeholder="Company..."
+                        className="w-full px-2 py-1 text-xs font-medium text-slate-700 border border-transparent hover:border-slate-300 focus:border-primary focus:bg-white rounded transition-colors"
                       />
                     </td>
 
@@ -1126,7 +1269,7 @@ export function ConvertexWastageClient() {
             {/* Totals Summary Footer */}
             <tfoot className="bg-slate-100 font-bold border-t-2 border-slate-900 text-slate-900 sticky bottom-0 z-10 text-xs">
               <tr>
-                <td colSpan={3} className="py-2.5 px-3 text-right uppercase text-[11px] tracking-wider">
+                <td colSpan={4} className="py-2.5 px-3 text-right uppercase text-[11px] tracking-wider">
                   TOTALS ({entries.length} ROLLS):
                 </td>
                 <td className="py-2.5 px-2 text-right font-mono text-teal-800 bg-teal-100/60 font-black text-sm">
@@ -1265,8 +1408,25 @@ export function ConvertexWastageClient() {
                   </div>
 
                   <div className="p-3.5 space-y-3 text-xs">
-                    {/* Quality & Roll No */}
+                    {/* Roll No -> Quality -> Company Name */}
                     <div className="space-y-2">
+                      <div>
+                        <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
+                          Roll Number
+                        </label>
+                        <ConversionRollSelector
+                          value={entry.rollNumber || ""}
+                          availableRolls={availableRolls}
+                          alreadySelectedRollNumbers={entries
+                            .map((e) => (e.rollNumber || "").trim())
+                            .filter(Boolean)}
+                          onChange={(rn, selectedRoll) =>
+                            handleSelectRoll(index, rn, selectedRoll)
+                          }
+                          disabled={isReadOnly}
+                        />
+                      </div>
+
                       <div>
                         <label className="block text-[11px] font-bold text-slate-700 mb-1">
                           Quality
@@ -1284,16 +1444,16 @@ export function ConvertexWastageClient() {
 
                       <div>
                         <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
-                          Roll Number
+                          Company Name
                         </label>
                         <input
                           type="text"
-                          value={entry.rollNumber}
-                          onChange={(e) => handleCellChange(index, "rollNumber", e.target.value)}
-                          onFocus={() => setFocusedCell(rowKey, "rollNumber")}
-                          onBlur={() => clearFocusedCell(rowKey, "rollNumber")}
-                          placeholder=""
-                          className="w-full h-8 px-2.5 text-xs font-mono font-bold border border-slate-200 rounded-md focus:ring-1 focus:ring-primary"
+                          value={entry.companyName || ""}
+                          onChange={(e) => handleCellChange(index, "companyName", e.target.value)}
+                          onFocus={() => setFocusedCell(rowKey, "companyName")}
+                          onBlur={() => clearFocusedCell(rowKey, "companyName")}
+                          placeholder="Company..."
+                          className="w-full h-8 px-2.5 text-xs font-medium border border-slate-200 rounded-md focus:ring-1 focus:ring-primary"
                         />
                       </div>
                     </div>

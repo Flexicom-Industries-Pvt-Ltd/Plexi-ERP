@@ -222,8 +222,9 @@ export function ValvomaticWastagePrintModal({
                 <thead>
                   <tr className="bg-slate-100 border-b border-slate-400 text-slate-900 font-black uppercase text-[8px]">
                     <th rowSpan={2} className="p-1.5 border-r border-slate-300 text-center">Sl</th>
-                    <th rowSpan={2} className="p-1.5 border-r border-slate-300 text-left bg-amber-50 text-slate-900">Quality</th>
                     <th rowSpan={2} className="p-1.5 border-r border-slate-300 text-center">Roll No</th>
+                    <th rowSpan={2} className="p-1.5 border-r border-slate-300 text-left bg-amber-50 text-slate-900">Quality</th>
+                    <th rowSpan={2} className="p-1.5 border-r border-slate-300 text-left">Company Name</th>
                     <th rowSpan={2} className="p-1.5 border-r border-slate-300 text-right bg-teal-50 text-teal-800">Prod (Kg)</th>
                     <th colSpan={2} className="p-1 border-b border-r border-slate-300 text-center">Loom Waste</th>
                     <th colSpan={2} className="p-1 border-b border-r border-slate-300 text-center">Lam Waste</th>
@@ -254,8 +255,9 @@ export function ValvomaticWastagePrintModal({
                     data.entries.map((r, i) => (
                       <tr key={i} className={i % 2 === 1 ? "bg-slate-50/60" : "bg-white"}>
                         <td className="p-1 border-r border-slate-200 text-center font-bold text-slate-500">{r.sequence || i + 1}</td>
-                        <td className="p-1 border-r border-slate-200 font-bold text-slate-900 bg-amber-50/40">{r.quality}</td>
                         <td className="p-1 border-r border-slate-200 text-center font-mono font-bold">{r.rollNumber}</td>
+                        <td className="p-1 border-r border-slate-200 font-bold text-slate-900 bg-amber-50/40">{r.quality}</td>
+                        <td className="p-1 border-r border-slate-200 font-medium text-slate-700">{r.companyName || "—"}</td>
                         <td className="p-1 border-r border-slate-200 text-right font-mono font-bold text-teal-800 bg-teal-50/30">{r.productionKg ? r.productionKg.toFixed(1) : "—"}</td>
                         <td className="p-1 border-r border-slate-200 text-right font-mono text-slate-700">{r.loomWasteKg ? r.loomWasteKg.toFixed(2) : "—"}</td>
                         <td className="p-1 border-r border-slate-200 text-right font-mono text-slate-500 text-[8px]">{r.loomWastePct ? `${r.loomWastePct.toFixed(1)}%` : "—"}</td>
@@ -275,13 +277,13 @@ export function ValvomaticWastagePrintModal({
                     ))
                   ) : (
                     <tr>
-                      <td colSpan={18} className="p-6 text-center text-slate-400 italic">No wastage records entered.</td>
+                      <td colSpan={19} className="p-6 text-center text-slate-400 italic">No wastage records entered.</td>
                     </tr>
                   )}
                   {/* Totals Row */}
                   <tr className="bg-slate-100 font-black text-slate-900 border-t-2 border-slate-900">
                     <td className="p-1 border-r border-slate-300 text-center">Σ</td>
-                    <td colSpan={2} className="p-1 border-r border-slate-300 uppercase">Totals / Overall</td>
+                    <td colSpan={3} className="p-1 border-r border-slate-300 uppercase">Totals / Overall</td>
                     <td className="p-1 border-r border-slate-300 text-right font-mono text-teal-800 bg-teal-100">{totals.totalProductionKg.toFixed(1)}</td>
                     <td className="p-1 border-r border-slate-300 text-right font-mono">{totals.totalLoomWasteKg.toFixed(2)}</td>
                     <td className="p-1 border-r border-slate-300 text-right font-mono text-slate-500 text-[8px]">{totals.totalLoomWastePct.toFixed(1)}%</td>

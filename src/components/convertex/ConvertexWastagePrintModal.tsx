@@ -222,8 +222,9 @@ export function ConvertexWastagePrintModal({
                 <thead>
                   <tr className="bg-slate-100 border-b border-slate-400 text-slate-900 font-black uppercase text-[8px]">
                     <th rowSpan={2} className="p-1.5 border-r border-slate-300 text-center">Sl</th>
-                    <th rowSpan={2} className="p-1.5 border-r border-slate-300 text-left bg-amber-50 text-slate-900">Quality</th>
                     <th rowSpan={2} className="p-1.5 border-r border-slate-300 text-center">Roll No</th>
+                    <th rowSpan={2} className="p-1.5 border-r border-slate-300 text-left bg-amber-50 text-slate-900">Quality</th>
+                    <th rowSpan={2} className="p-1.5 border-r border-slate-300 text-left">Company Name</th>
                     <th rowSpan={2} className="p-1.5 border-r border-slate-300 text-right bg-teal-50 text-teal-800">Prod (Kg)</th>
                     <th colSpan={2} className="p-1 border-b border-r border-slate-300 text-center">Loom Waste</th>
                     <th colSpan={2} className="p-1 border-b border-r border-slate-300 text-center">Lam Waste</th>
@@ -261,11 +262,14 @@ export function ConvertexWastagePrintModal({
                         <td className="p-1 border-r border-slate-200 text-center font-bold text-slate-500">
                           {entry.sequence || idx + 1}
                         </td>
+                        <td className="p-1 border-r border-slate-200 text-center font-mono font-bold text-slate-900 bg-slate-50/50">
+                          {entry.rollNumber || "—"}
+                        </td>
                         <td className="p-1 border-r border-slate-200 font-bold text-slate-900 bg-amber-50/30 truncate max-w-[100px]">
                           {entry.quality || "—"}
                         </td>
-                        <td className="p-1 border-r border-slate-200 text-center font-mono font-bold text-slate-900 bg-slate-50/50">
-                          {entry.rollNumber || "—"}
+                        <td className="p-1 border-r border-slate-200 font-medium text-slate-700 truncate max-w-[120px]">
+                          {entry.companyName || "—"}
                         </td>
                         <td className="p-1 border-r border-slate-200 text-right font-mono font-bold text-teal-800 bg-teal-50/30">
                           {entry.productionKg ? Number(entry.productionKg).toFixed(1) : "—"}
@@ -316,7 +320,7 @@ export function ConvertexWastagePrintModal({
                     ))
                   ) : (
                     <tr>
-                      <td colSpan={18} className="p-6 text-center text-slate-400 italic">
+                      <td colSpan={19} className="p-6 text-center text-slate-400 italic">
                         No wastage records entered for this shift.
                       </td>
                     </tr>
@@ -325,7 +329,7 @@ export function ConvertexWastagePrintModal({
                 <tfoot>
                   <tr className="bg-slate-100 font-bold border-t-2 border-b-2 border-slate-900 text-slate-900 text-[9px]">
                     <td className="p-1 text-center">Σ</td>
-                    <td colSpan={2} className="p-1 text-left uppercase">
+                    <td colSpan={3} className="p-1 text-left uppercase">
                       Totals / Overall Wastage:
                     </td>
                     <td className="p-1 text-right font-mono text-teal-800 font-black">
