@@ -74,16 +74,35 @@ export interface PrintingDailyReportData {
   entries: PrintingReportItem[];
 }
 
+export interface PrintingRollLinkedParty {
+  partyId: string;
+  partyCode: string;
+  companyName: string;
+  unitName: string;
+  displayName: string;
+  grade?: string | null;
+  drumSize?: string | null;
+  targetProductionMtrs?: number | null;
+}
+
 export interface AvailablePrintingRoll {
   id: string;
   rollNumber: string;
   loomNumber: number | string;
   qualityType: string;
+  qualityId?: string | null;
+  laminationState: "LAM" | "UNLAM";
+  sourceStock: "LAM_ROLL_STOCK" | "LOOM_ROLL_STOCK";
+  size?: string | null;
+  denier?: number | null;
+  colour?: string | null;
+  coatingGsm?: number | null;
   meter: number;
   nettWeightKg: number;
   avgWeightPerMeter: number;
   date?: string;
   shiftName?: string;
+  linkedParties?: PrintingRollLinkedParty[];
 }
 
 // ─── Raw Material Types & Calculations ──────────────────────────────────────────

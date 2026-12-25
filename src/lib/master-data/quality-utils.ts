@@ -136,7 +136,7 @@ export function resolveQualityFromCatalog<T extends QualityLike>(
   catalog: ReadonlyArray<T>
 ): T | null {
   const raw = (rawCode || "").trim();
-  if (!raw) return null;
+  if (!raw || !Array.isArray(catalog) || catalog.length === 0) return null;
 
   const rawUpper = raw.toUpperCase();
   const canonicalUpper = canonicalizeQualityCode(raw).toUpperCase();
@@ -151,7 +151,7 @@ export function resolveQualityFromCatalog<T extends QualityLike>(
     const aliases = item.aliases || [];
     if (
       aliases.some(
-        (a) =>
+        (a: string) =>
           a.trim().toUpperCase() === rawUpper ||
           a.trim().toUpperCase() === canonicalUpper
       )

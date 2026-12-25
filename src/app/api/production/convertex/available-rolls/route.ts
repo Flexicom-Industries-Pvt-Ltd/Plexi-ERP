@@ -1,6 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { requireConvertexApiPermission } from "@/lib/convertex/permissions";
+import {
+  loadQualityPartyCatalog,
+  resolveRollQualityAndParties,
+} from "@/lib/production/roll-quality-enrichment";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -24,30 +28,40 @@ export async function GET(request: NextRequest) {
       ];
     }
 
-    // 1. Pull rolls from Printing Daily Report entries
-    const printingEntries = await db.printingDailyReportEntry.findMany({
-      where,
-      include: {
-        report: {
-          select: {
-            date: true,
-            shiftName: true,
-            machineNo: true,
+    // 1. Pull rolls from Printing Daily Report entries + QualityMaster lookup
+    const [printingEntries, catalog] = await Promise.all([
+      db.printingDailyReportEntry.findMany({
+        where,
+        include: {
+          report: {
+            select: {
+              date: true,
+              shiftName: true,
+              machineNo: true,
+            },
           },
         },
-      },
-      orderBy: { createdAt: "desc" },
-      take: 100,
-    });
+        orderBy: { createdAt: "desc" },
+        take: 100,
+      }),
+      loadQualityPartyCatalog(),
+    ]);
 
     const rolls = printingEntries.map((p) => {
       const rollMtr = Number(p.printMeter) || Number(p.productionMeter) || 0;
       const netWeight = Number(p.netWeight) || 0;
       const avg = rollMtr > 0 && netWeight > 0 ? (netWeight / rollMtr) * 1000 : Number(p.avgWeight) || 0;
+      const resolved = resolveRollQualityAndParties(p.quality, catalog);
 
       return {
         id: p.id,
         rollNumber: p.rollNumber,
+        quality: resolved.canonicalQuality,
+        qualityId: resolved.qualityId,
+        denier: resolved.denier,
+        colour: resolved.colour,
+        size: resolved.resolvedSize,
+        linkedParties: resolved.linkedParties,
         companyName: p.companyName || "",
         unitName: p.unitName || "",
         grade: p.grade || "",
