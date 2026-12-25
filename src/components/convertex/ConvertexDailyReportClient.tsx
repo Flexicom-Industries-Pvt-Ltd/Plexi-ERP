@@ -42,7 +42,7 @@ import { ConversionRollSelector } from "@/components/production/ConversionRollSe
 import {
   AvailableConversionRoll,
   resolveConversionRollSelection,
-} from "@/lib/production/conversion-available-rolls";
+} from "@/lib/production/conversion-roll-selection";
 import { useProductionRealtime } from "@/hooks/useProductionRealtime";
 import { useDebouncedAutoSave } from "@/hooks/useDebouncedAutoSave";
 import { RealtimeSyncBadge } from "@/components/production/RealtimeSyncBadge";
