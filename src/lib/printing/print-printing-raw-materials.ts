@@ -1,7 +1,9 @@
-import { PrintingRawMaterialReportData, computePrintingRawMaterialTotals } from "./printing-types";
+import { formatPrintingMachineLabel, PrintingRawMaterialReportData, computePrintingRawMaterialTotals } from "./printing-types";
 
 export function generatePrintingRawMaterialHtml(data: PrintingRawMaterialReportData): string {
   const { totals, calculatedEntries } = computePrintingRawMaterialTotals(data.entries, data.totalPrintMtrs);
+  const machineLabel = formatPrintingMachineLabel(data.machineNo);
+  const machineTag = (data.machineNo || "Machine-1").toUpperCase().replace(/[^A-Z0-9]/g, "");
   const origin = typeof window !== "undefined" ? window.location.origin : "";
   const genTimestamp = new Date().toLocaleString("en-IN", {
     day: "2-digit",
@@ -13,7 +15,7 @@ export function generatePrintingRawMaterialHtml(data: PrintingRawMaterialReportD
   });
 
   const docDate = (data.date || new Date().toISOString().slice(0, 10)).replace(/[^a-zA-Z0-9]/g, "");
-  const docRef = `PRN-RM-${docDate}-${(data.shiftName || "SHIFT").toUpperCase().replace(/\s+/g, "")}`;
+  const docRef = `PRN-RM-${machineTag}-${docDate}-${(data.shiftName || "SHIFT").toUpperCase().replace(/\s+/g, "")}`;
 
   const rowsHtml = calculatedEntries.length > 0
     ? calculatedEntries
@@ -57,7 +59,7 @@ export function generatePrintingRawMaterialHtml(data: PrintingRawMaterialReportD
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <title>Printing Raw Material Consumption - ${data.date} (${data.shiftName})</title>
+  <title>Printing Raw Material Consumption - ${machineLabel} • ${data.date} (${data.shiftName})</title>
   <style>
     @page {
       size: A4 portrait;
@@ -221,6 +223,7 @@ export function generatePrintingRawMaterialHtml(data: PrintingRawMaterialReportD
       <div class="doc-main-heading">PRINTING RAW MATERIAL CONSUMPTION & MILEAGE REPORT</div>
       <div class="doc-meta-strip">
         <span>Doc Ref: <strong>${docRef}</strong></span>
+        <span>Machine: <strong>${machineLabel}</strong></span>
         <span>Date: <strong>${data.date}</strong></span>
         <span>Shift: <strong>${data.shiftName}</strong></span>
         <span>Operator: <strong>${data.operatorName || "—"}</strong></span>

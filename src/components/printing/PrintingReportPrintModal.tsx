@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useMemo } from "react";
-import { PrintingDailyReportData, computePrintingTotals } from "@/lib/printing/printing-types";
+import { formatPrintingMachineLabel, PrintingDailyReportData, computePrintingTotals } from "@/lib/printing/printing-types";
 import {
   generatePrintingReportHtml,
 } from "@/lib/printing/print-printing-report";
@@ -26,8 +26,10 @@ export function PrintingReportPrintModal({
 
   if (!open) return null;
 
+  const machineLabel = formatPrintingMachineLabel(data.machineNo);
+  const machineTag = (data.machineNo || "Machine-1").toUpperCase().replace(/[^A-Z0-9]/g, "");
   const docDate = (data.date || new Date().toISOString().slice(0, 10)).replace(/[^a-zA-Z0-9]/g, "");
-  const docRef = `PRN-${docDate}-${(data.shiftName || "SHIFT").toUpperCase().replace(/\s+/g, "")}`;
+  const docRef = `PRN-${machineTag}-${docDate}-${(data.shiftName || "SHIFT").toUpperCase().replace(/\s+/g, "")}`;
   const genTimestamp = new Date().toLocaleString("en-IN", {
     day: "2-digit",
     month: "short",
@@ -41,14 +43,15 @@ export function PrintingReportPrintModal({
     baseRef: docRef,
     sourceModule: "PRINTING",
     docType: "DAILY_PRODUCTION",
-    title: `Printing Daily Production Report (${data.date})`,
+    title: `Printing ${machineLabel} Daily Production Report (${data.date})`,
     businessDate: data.date || null,
     shiftName: data.shiftName || null,
-    referenceTag: `${data.entries.length} Rolls`,
-    sourceUrl: "/dashboard/production/printing",
+    referenceTag: `${machineLabel} • ${data.entries.length} Rolls`,
+    sourceUrl: `/dashboard/production/printing?date=${encodeURIComponent(data.date)}&shift=${encodeURIComponent(data.shiftName)}&machine=${encodeURIComponent(data.machineNo || "Machine-1")}`,
     summarySnapshot: {
       date: data.date,
       shiftName: data.shiftName,
+      machineNo: data.machineNo || "Machine-1",
       status: data.status,
       rollCount: data.entries.length,
       totalPrintMtrs: totals.totalPrintMtrs,
@@ -149,6 +152,7 @@ export function PrintingReportPrintModal({
                 </div>
                 <div className="flex flex-wrap justify-center items-center gap-x-4 gap-y-1 text-[10px] text-slate-600 mt-0.5">
                   <span>Doc Ref: <strong className="text-slate-900 font-mono">{docRef}</strong></span>
+                  <span>Machine: <strong className="text-slate-900">{machineLabel}</strong></span>
                   <span>Date: <strong className="text-slate-900">{data.date}</strong></span>
                   <span>Shift: <strong className="text-slate-900">{data.shiftName}</strong></span>
                   <span>Supervisor: <strong className="text-slate-900">{data.supervisorName || "—"}</strong></span>

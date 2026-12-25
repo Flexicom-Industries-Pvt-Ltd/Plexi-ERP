@@ -18,6 +18,9 @@ import {
   X,
 } from "lucide-react";
 import {
+  formatPrintingMachineLabel,
+} from "@/lib/printing/printing-types";
+import {
   PrintedRollStockApiResponse,
   PrintedRollStockItem,
   PrintedRollStockSummary,
@@ -44,6 +47,8 @@ export function PrintedRollStockClient() {
     totalRolls: 0,
     lamRollsCount: 0,
     unlamRollsCount: 0,
+    machine1RollsCount: 0,
+    machine2RollsCount: 0,
     totalFabricMeters: 0,
     totalPrintMeters: 0,
     totalVarianceMeters: 0,
@@ -57,9 +62,11 @@ export function PrintedRollStockClient() {
   const [availableQualities, setAvailableQualities] = useState<Array<{ code: string }>>([]);
   const [availableShifts, setAvailableShifts] = useState<Array<{ id: string; name: string }>>([]);
   const [availableCompanies, setAvailableCompanies] = useState<string[]>([]);
+  const [availableMachines, setAvailableMachines] = useState<string[]>(["Machine-1", "Machine-2"]);
 
   const [viewMode, setViewMode] = useState<"roll" | "quality">("roll");
   const [stockTypeFilter, setStockTypeFilter] = useState<StockTypeFilter>("ALL");
+  const [selectedMachine, setSelectedMachine] = useState<string>("ALL");
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [selectedQuality, setSelectedQuality] = useState("ALL");
@@ -93,6 +100,7 @@ export function PrintedRollStockClient() {
       if (debouncedSearch.trim()) params.append("search", debouncedSearch.trim());
       if (selectedQuality !== "ALL") params.append("quality", selectedQuality);
       if (selectedShift !== "ALL") params.append("shiftName", selectedShift);
+      if (selectedMachine !== "ALL") params.append("machineNo", selectedMachine);
       if (selectedCompany !== "ALL") params.append("companyName", selectedCompany);
       if (stockTypeFilter !== "ALL") params.append("stockType", stockTypeFilter);
 
@@ -120,6 +128,9 @@ export function PrintedRollStockClient() {
       setAvailableQualities(json.availableQualities || []);
       setAvailableShifts(json.availableShifts || []);
       setAvailableCompanies(json.availableCompanies || []);
+      if (json.availableMachines && json.availableMachines.length > 0) {
+        setAvailableMachines(json.availableMachines);
+      }
     } catch (err: any) {
       toast.error(err?.message || "Failed to load Printed Roll Stock");
     } finally {
@@ -129,6 +140,7 @@ export function PrintedRollStockClient() {
     debouncedSearch,
     selectedQuality,
     selectedShift,
+    selectedMachine,
     selectedCompany,
     stockTypeFilter,
     datePreset,
@@ -157,6 +169,7 @@ export function PrintedRollStockClient() {
     setStockTypeFilter("ALL");
     setSelectedQuality("ALL");
     setSelectedShift("ALL");
+    setSelectedMachine("ALL");
     setSelectedCompany("ALL");
     setDatePreset("ALL");
   };
@@ -164,6 +177,7 @@ export function PrintedRollStockClient() {
   const exportConfig = useMemo<DataCentreExportConfig<any>>(() => {
     const filterParts = [
       stockTypeFilter !== "ALL" ? `Stock: ${stockTypeFilter}` : null,
+      selectedMachine !== "ALL" ? `Machine: ${formatPrintingMachineLabel(selectedMachine)}` : null,
       selectedQuality !== "ALL" ? `Quality: ${selectedQuality}` : null,
       selectedCompany !== "ALL" ? `Party: ${selectedCompany}` : null,
       selectedShift !== "ALL" ? `Shift: ${selectedShift}` : null,
@@ -225,6 +239,7 @@ export function PrintedRollStockClient() {
         { key: "qualityId", label: "Q-ID", getValue: (r: PrintedRollStockItem) => r.qualityId || "—" },
         { key: "quality", label: "Quality", getValue: (r: PrintedRollStockItem) => r.quality },
         { key: "loomNumber", label: "Loom #", align: "center" as const, getValue: (r: PrintedRollStockItem) => r.loomNumber },
+        { key: "machineNo", label: "Machine", align: "center" as const, getValue: (r: PrintedRollStockItem) => formatPrintingMachineLabel(r.machineNo) },
         { key: "prodM", label: "Prod (m)", align: "right" as const, getValue: (r: PrintedRollStockItem) => r.productionMeter },
         { key: "printM", label: "Print (m)", align: "right" as const, getValue: (r: PrintedRollStockItem) => r.printMeter },
         { key: "netWt", label: "Net Wt (kg)", align: "right" as const, getValue: (r: PrintedRollStockItem) => r.netWeightKg },
@@ -234,7 +249,7 @@ export function PrintedRollStockClient() {
       ],
       rows: rolls,
     };
-  }, [viewMode, summary, rolls, stockTypeFilter, selectedQuality, selectedCompany, selectedShift, datePreset]);
+  }, [viewMode, summary, rolls, stockTypeFilter, selectedMachine, selectedQuality, selectedCompany, selectedShift, datePreset]);
 
   const buildDocMeta = (): IssueDocumentDescriptor => {
     const today = new Date().toISOString().slice(0, 10);
@@ -278,13 +293,7 @@ export function PrintedRollStockClient() {
   };
 
   return (
-    <div
-      className={
-        isFullscreen
-          ? "fixed inset-0 z-50 bg-slate-50 overflow-y-auto p-4 md:p-6 space-y-5"
-          : "flex-1 space-y-5 p-4 md:p-8 pt-6"
-      }
-    >
+    <div className="flex-1 space-y-5 p-4 md:p-8 pt-6">
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
         <div>
@@ -309,15 +318,6 @@ export function PrintedRollStockClient() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setIsFullscreen((p) => !p)}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 cursor-pointer"
-          >
-            {isFullscreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
-            <span>{isFullscreen ? "Exit Fullscreen" : "Expand"}</span>
-          </button>
-
           <button
             type="button"
             onClick={() => setPrintPreviewOpen(true)}
@@ -362,7 +362,9 @@ export function PrintedRollStockClient() {
           </div>
           <div className="text-[11px] text-slate-500 mt-1">
             LAM: <strong className="text-slate-900">{summary.lamRollsCount}</strong> • UNLAM:{" "}
-            <strong className="text-slate-900">{summary.unlamRollsCount}</strong>
+            <strong className="text-slate-900">{summary.unlamRollsCount}</strong> • M1:{" "}
+            <strong className="text-slate-900">{summary.machine1RollsCount}</strong> / M2:{" "}
+            <strong className="text-slate-900">{summary.machine2RollsCount}</strong>
           </div>
         </div>
 
@@ -409,62 +411,10 @@ export function PrintedRollStockClient() {
         </div>
       </div>
 
-      {/* Filters & View Mode Toolbar */}
-      <div className="bg-white rounded-xl border border-slate-200 p-3.5 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          {/* View Toggle: Roll-Wise vs Quality-Wise */}
-          <div className="inline-flex items-center gap-1 bg-slate-100 p-1 rounded-lg border border-slate-200 text-xs">
-            <button
-              type="button"
-              onClick={() => setViewMode("roll")}
-              className={`px-3 py-1.5 rounded-md font-semibold transition-colors cursor-pointer ${
-                viewMode === "roll"
-                  ? "bg-white text-slate-900 shadow-xs"
-                  : "text-slate-600 hover:text-slate-900"
-              }`}
-            >
-              Roll-Wise Stock ({summary.totalRolls})
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode("quality")}
-              className={`px-3 py-1.5 rounded-md font-semibold transition-colors cursor-pointer ${
-                viewMode === "quality"
-                  ? "bg-white text-slate-900 shadow-xs"
-                  : "text-slate-600 hover:text-slate-900"
-              }`}
-            >
-              Quality-Wise Stock ({summary.uniqueQualitiesCount})
-            </button>
-          </div>
-
-          {/* Stock Origin Filter: ALL / LAM / UNLAM */}
-          <div className="inline-flex items-center gap-1 bg-slate-100 p-1 rounded-lg border border-slate-200 text-xs">
-            {(
-              [
-                { id: "ALL", label: "All Sources" },
-                { id: "LAM", label: "LAM Stock" },
-                { id: "UNLAM", label: "UNLAM (Loom Stock)" },
-              ] as const
-            ).map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => setStockTypeFilter(opt.id)}
-                className={`px-2.5 py-1.5 rounded-md font-semibold transition-colors cursor-pointer ${
-                  stockTypeFilter === opt.id
-                    ? "bg-slate-900 text-white"
-                    : "text-slate-600 hover:text-slate-900"
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
-        </div>
-
+      {/* Filters Bar */}
+      <div className="bg-white rounded-xl border border-slate-200 p-3.5">
         <div className="flex flex-wrap items-center gap-2.5">
-          <div className="relative flex-1 min-w-[210px] max-w-sm">
+          <div className="relative flex-1 min-w-[200px] max-w-sm">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
             <input
               type="text"
@@ -474,6 +424,19 @@ export function PrintedRollStockClient() {
               className="w-full h-9 pl-8 pr-3 border border-slate-200 rounded-lg text-xs focus:outline-none focus:border-slate-900"
             />
           </div>
+
+          <select
+            value={selectedMachine}
+            onChange={(e) => setSelectedMachine(e.target.value)}
+            className="h-9 px-2.5 border border-slate-200 rounded-lg text-xs font-medium bg-white text-slate-700"
+          >
+            <option value="ALL">All Machines</option>
+            {availableMachines.map((m) => (
+              <option key={m} value={m}>
+                {formatPrintingMachineLabel(m)}
+              </option>
+            ))}
+          </select>
 
           <select
             value={selectedQuality}
@@ -540,10 +503,90 @@ export function PrintedRollStockClient() {
         </div>
       </div>
 
-      {/* Content: Roll-Wise or Quality-Wise */}
-      {viewMode === "quality" ? (
-        <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
-          <div className="overflow-x-auto">
+      {/* Main Table Card with Expand Button in Table Toolbar */}
+      <div
+        className={
+          isFullscreen
+            ? "fixed inset-0 z-50 bg-background flex flex-col p-4 md:p-6 shadow-2xl overflow-hidden"
+            : "bg-white rounded-xl border border-slate-200 overflow-hidden"
+        }
+      >
+        <div className="p-3.5 border-b border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-3 shrink-0">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => setIsFullscreen((p) => !p)}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 shadow-2xs cursor-pointer transition-colors"
+              title={isFullscreen ? "Collapse table (Esc)" : "Expand table to fullscreen"}
+            >
+              {isFullscreen ? (
+                <>
+                  <Minimize2 className="h-3.5 w-3.5 text-slate-700" />
+                  <span>Collapse</span>
+                </>
+              ) : (
+                <>
+                  <Maximize2 className="h-3.5 w-3.5 text-slate-700" />
+                  <span>Expand</span>
+                </>
+              )}
+            </button>
+
+            {/* View Toggle: Roll-Wise vs Quality-Wise */}
+            <div className="inline-flex items-center gap-1 bg-slate-100 p-0.5 rounded-lg border border-slate-200 text-xs">
+              <button
+                type="button"
+                onClick={() => setViewMode("roll")}
+                className={`px-3 py-1 rounded-md font-semibold transition-colors cursor-pointer ${
+                  viewMode === "roll"
+                    ? "bg-white text-slate-900 shadow-2xs"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                Roll-Wise Stock ({summary.totalRolls})
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode("quality")}
+                className={`px-3 py-1 rounded-md font-semibold transition-colors cursor-pointer ${
+                  viewMode === "quality"
+                    ? "bg-white text-slate-900 shadow-2xs"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                Quality-Wise Stock ({summary.uniqueQualitiesCount})
+              </button>
+            </div>
+          </div>
+
+          {/* Stock Origin Filter: ALL / LAM / UNLAM */}
+          <div className="inline-flex items-center gap-1 bg-slate-100 p-0.5 rounded-lg border border-slate-200 text-xs">
+            {(
+              [
+                { id: "ALL", label: "All Sources" },
+                { id: "LAM", label: "LAM Stock" },
+                { id: "UNLAM", label: "UNLAM (Loom Stock)" },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setStockTypeFilter(opt.id)}
+                className={`px-2.5 py-1 rounded-md font-semibold transition-colors cursor-pointer ${
+                  stockTypeFilter === opt.id
+                    ? "bg-slate-900 text-white"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Content: Roll-Wise or Quality-Wise */}
+        {viewMode === "quality" ? (
+          <div className={isFullscreen ? "flex-1 overflow-auto" : "overflow-x-auto"}>
             <table className="w-full text-left border-collapse text-xs">
               <thead>
                 <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-600">
@@ -600,18 +643,17 @@ export function PrintedRollStockClient() {
               </tbody>
             </table>
           </div>
-        </div>
-      ) : (
-        <>
-          {/* Desktop Roll-Wise Table */}
-          <div className="hidden md:block bg-white rounded-xl border border-slate-200 overflow-hidden">
-            <div className="overflow-x-auto">
+        ) : (
+          <>
+            {/* Desktop Roll-Wise Table */}
+            <div className={isFullscreen ? "hidden md:block flex-1 overflow-auto" : "hidden md:block overflow-x-auto"}>
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
                   <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-600">
                     <th className="py-2.5 px-3 text-center w-10">#</th>
                     <th className="py-2.5 px-3">Roll Number</th>
                     <th className="py-2.5 px-3 text-center">Stock Type</th>
+                    <th className="py-2.5 px-3 text-center">Machine</th>
                     <th className="py-2.5 px-3">Party / Destination</th>
                     <th className="py-2.5 px-3">Grade / Drum</th>
                     <th className="py-2.5 px-3">Quality</th>
@@ -626,13 +668,13 @@ export function PrintedRollStockClient() {
                 <tbody className="divide-y divide-slate-100">
                   {loading ? (
                     <tr>
-                      <td colSpan={12} className="py-10 text-center text-slate-400">
+                      <td colSpan={13} className="py-10 text-center text-slate-400">
                         Loading Printed Roll Stock...
                       </td>
                     </tr>
                   ) : rolls.length === 0 ? (
                     <tr>
-                      <td colSpan={12} className="py-10 text-center text-slate-400">
+                      <td colSpan={13} className="py-10 text-center text-slate-400">
                         No printed rolls match the active filters.
                       </td>
                     </tr>
@@ -673,6 +715,11 @@ export function PrintedRollStockClient() {
                             {r.stockType === "LAM" ? "LAM Stock" : "UNLAM Stock"}
                           </span>
                         </td>
+                        <td className="py-2.5 px-3 text-center whitespace-nowrap">
+                          <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-100 text-slate-700 border border-slate-200">
+                            {formatPrintingMachineLabel(r.machineNo)}
+                          </span>
+                        </td>
                         <td className="py-2.5 px-3 font-medium text-slate-800 whitespace-nowrap">
                           {r.partyDisplayName}
                         </td>
@@ -706,45 +753,50 @@ export function PrintedRollStockClient() {
                 </tbody>
               </table>
             </div>
-          </div>
 
-          {/* Mobile Card Layout */}
-          <div className="md:hidden space-y-2.5">
-            {loading ? (
-              <div className="bg-white rounded-xl border border-slate-200 p-6 text-center text-xs text-slate-400">
-                Loading Printed Roll Stock...
-              </div>
-            ) : (
-              rolls.map((r) => (
-                <div key={r.id} className="bg-white rounded-xl border border-slate-200 p-3.5 space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono font-bold text-xs text-slate-900">{r.rollNumber}</span>
-                    <span
-                      className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
-                        r.stockType === "LAM"
-                          ? "bg-slate-900 text-white border-slate-900"
-                          : "bg-slate-100 text-slate-700 border-slate-300"
-                      }`}
-                    >
-                      {r.stockType === "LAM" ? "LAM Stock" : "UNLAM Stock"}
-                    </span>
-                  </div>
-                  <div className="text-xs font-medium text-slate-800">{r.partyDisplayName}</div>
-                  <div className="font-mono text-[11px] text-slate-700">
-                    {r.qualityId ? `${r.qualityId} • ` : ""}
-                    {r.quality} (Loom #{r.loomNumber})
-                  </div>
-                  <div className="flex flex-wrap justify-between gap-2 pt-1.5 border-t border-slate-100 font-mono text-[11px] text-slate-600">
-                    <span>Print: {r.printMeter.toLocaleString()} m</span>
-                    <span>Wt: {r.netWeightKg.toFixed(1)} kg</span>
-                    <span>{r.date}</span>
-                  </div>
+            {/* Mobile Card Layout */}
+            <div className={isFullscreen ? "md:hidden flex-1 overflow-auto p-3 space-y-2.5" : "md:hidden p-3 space-y-2.5"}>
+              {loading ? (
+                <div className="bg-white rounded-xl border border-slate-200 p-6 text-center text-xs text-slate-400">
+                  Loading Printed Roll Stock...
                 </div>
-              ))
-            )}
-          </div>
-        </>
-      )}
+              ) : (
+                rolls.map((r) => (
+                  <div key={r.id} className="bg-white rounded-xl border border-slate-200 p-3.5 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono font-bold text-xs text-slate-900">{r.rollNumber}</span>
+                      <div className="flex items-center gap-1.5">
+                        <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-100 text-slate-700 border border-slate-200">
+                          {formatPrintingMachineLabel(r.machineNo)}
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
+                            r.stockType === "LAM"
+                              ? "bg-slate-900 text-white border-slate-900"
+                              : "bg-slate-100 text-slate-700 border-slate-300"
+                          }`}
+                        >
+                          {r.stockType === "LAM" ? "LAM Stock" : "UNLAM Stock"}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="text-xs font-medium text-slate-800">{r.partyDisplayName}</div>
+                    <div className="font-mono text-[11px] text-slate-700">
+                      {r.qualityId ? `${r.qualityId} • ` : ""}
+                      {r.quality} (Loom #{r.loomNumber})
+                    </div>
+                    <div className="flex flex-wrap justify-between gap-2 pt-1.5 border-t border-slate-100 font-mono text-[11px] text-slate-600">
+                      <span>Print: {r.printMeter.toLocaleString()} m</span>
+                      <span>Wt: {r.netWeightKg.toFixed(1)} kg</span>
+                      <span>{r.date}</span>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </>
+        )}
+      </div>
 
       {/* Print Preview Modal */}
       {printPreviewOpen && (

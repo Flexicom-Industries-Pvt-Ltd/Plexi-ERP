@@ -1,4 +1,4 @@
-import { PrintingWastageReportData, calculatePrintingWastage } from "./printing-types";
+import { formatPrintingMachineLabel, PrintingWastageReportData, calculatePrintingWastage } from "./printing-types";
 
 export function generatePrintingWastageHtml(data: PrintingWastageReportData): string {
   const calc = calculatePrintingWastage(
@@ -6,6 +6,8 @@ export function generatePrintingWastageHtml(data: PrintingWastageReportData): st
     data.laminationFabricWasteKg,
     data.printFabricWasteKg
   );
+  const machineLabel = formatPrintingMachineLabel(data.machineNo);
+  const machineTag = (data.machineNo || "Machine-1").toUpperCase().replace(/[^A-Z0-9]/g, "");
 
   const origin = typeof window !== "undefined" ? window.location.origin : "";
   const genTimestamp = new Date().toLocaleString("en-IN", {
@@ -18,7 +20,7 @@ export function generatePrintingWastageHtml(data: PrintingWastageReportData): st
   });
 
   const docDate = (data.date || new Date().toISOString().slice(0, 10)).replace(/[^a-zA-Z0-9]/g, "");
-  const docRef = `PRN-WS-${docDate}-${(data.shiftName || "SHIFT").toUpperCase().replace(/\s+/g, "")}`;
+  const docRef = `PRN-WS-${machineTag}-${docDate}-${(data.shiftName || "SHIFT").toUpperCase().replace(/\s+/g, "")}`;
 
   let wasteAssessment = "OPTIMAL";
   let wasteColor = "#15803d";
@@ -34,7 +36,7 @@ export function generatePrintingWastageHtml(data: PrintingWastageReportData): st
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <title>Printing Wastage Report - ${data.date} (${data.shiftName})</title>
+  <title>Printing Wastage Report - ${machineLabel} • ${data.date} (${data.shiftName})</title>
   <style>
     @page {
       size: A4 portrait;
@@ -198,6 +200,7 @@ export function generatePrintingWastageHtml(data: PrintingWastageReportData): st
       <div class="doc-main-heading">PRINTING FABRIC WASTAGE REPORT</div>
       <div class="doc-meta-strip">
         <span>Doc Ref: <strong>${docRef}</strong></span>
+        <span>Machine: <strong>${machineLabel}</strong></span>
         <span>Date: <strong>${data.date}</strong></span>
         <span>Shift: <strong>${data.shiftName}</strong></span>
         <span>Operator: <strong>${data.operatorName || "—"}</strong></span>

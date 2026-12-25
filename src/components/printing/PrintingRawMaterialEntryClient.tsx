@@ -8,6 +8,8 @@ import {
   Plus,
   Trash2,
   Printer,
+  Maximize2,
+  Minimize2,
   RefreshCw,
   Gauge,
   Scale,
@@ -89,6 +91,7 @@ export function PrintingRawMaterialEntryClient() {
   const { canWrite, canDelete } = useModulePermissions(["PRINTING", "PRODUCTION"]);
   const [date, setDate] = useState<string>(() => new Date().toISOString().slice(0, 10));
   const [shiftName, setShiftName] = useState<string>("Day Shift");
+  const [machineNo, setMachineNo] = useState<string>("Machine-1");
   const [operatorName, setOperatorName] = useState<string>("");
   const [supervisorName, setSupervisorName] = useState<string>("");
   const [status, setStatus] = useState<"DRAFT" | "SUBMITTED" | "APPROVED">("DRAFT");
@@ -100,10 +103,22 @@ export function PrintingRawMaterialEntryClient() {
     const sp = new URLSearchParams(window.location.search);
     const d = sp.get("date");
     const s = sp.get("shift");
+    const m = sp.get("machine");
     if (d && /^\d{4}-\d{2}-\d{2}$/.test(d)) setDate(d);
     if (s) setShiftName(s);
+    if (m === "Machine-1" || m === "Machine-2") setMachineNo(m);
   }, []);
   const [remarks, setRemarks] = useState<string>("");
+  const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (!isFullscreen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setIsFullscreen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [isFullscreen]);
 
   // Base production printed metres from Daily Report
   const [totalPrintMtrs, setTotalPrintMtrs] = useState<number>(0);
@@ -170,6 +185,7 @@ export function PrintingRawMaterialEntryClient() {
   const latestStateRef = useRef({
     date,
     shiftName,
+    machineNo,
     operatorName,
     supervisorName,
     totalPrintMtrs,
@@ -181,6 +197,7 @@ export function PrintingRawMaterialEntryClient() {
   latestStateRef.current = {
     date,
     shiftName,
+    machineNo,
     operatorName,
     supervisorName,
     totalPrintMtrs,
@@ -217,6 +234,7 @@ export function PrintingRawMaterialEntryClient() {
       const currentPayload = {
         date: current.date,
         shiftName: current.shiftName,
+        machineNo: current.machineNo,
         operatorName: current.operatorName.trim() || undefined,
         supervisorName: current.supervisorName.trim() || undefined,
         totalPrintMtrs: current.totalPrintMtrs,
@@ -284,7 +302,7 @@ export function PrintingRawMaterialEntryClient() {
       const res = await fetch(
         `/api/production/printing/raw-materials?date=${date}&shiftName=${encodeURIComponent(
           shiftName
-        )}`
+        )}&machineNo=${encodeURIComponent(machineNo)}`
       );
       if (!res.ok) throw new Error("Failed to load report");
       const data = await res.json();
@@ -323,14 +341,12 @@ export function PrintingRawMaterialEntryClient() {
         if (!hasUnsavedLocalEditsRef.current) {
           if (data.dailyReportTotals) {
             setTotalPrintMtrs(data.dailyReportTotals.totalPrintMtrs || 0);
-            if (data.dailyReportTotals.operatorName) {
-              setOperatorName(data.dailyReportTotals.operatorName);
-            }
-            if (data.dailyReportTotals.supervisorName) {
-              setSupervisorName(data.dailyReportTotals.supervisorName);
-            }
+            setOperatorName(data.dailyReportTotals.operatorName || "");
+            setSupervisorName(data.dailyReportTotals.supervisorName || "");
           } else {
             setTotalPrintMtrs(0);
+            setOperatorName("");
+            setSupervisorName("");
           }
           setStatus("DRAFT");
           setRemarks("");
@@ -346,7 +362,7 @@ export function PrintingRawMaterialEntryClient() {
         isInitialLoadRef.current = false;
       }
     }
-  }, [date, shiftName]);
+  }, [date, shiftName, machineNo]);
 
   const realtime = useProductionRealtime({
     module: "printing",
@@ -376,6 +392,22 @@ export function PrintingRawMaterialEntryClient() {
     markLocalEditRef.current?.();
     autoSave.markDirtyAndSchedule();
   }, [autoSave.markDirtyAndSchedule]);
+
+  const handleScopeSwitch = useCallback(
+    async (applyChange: () => void) => {
+      if (hasUnsavedLocalEditsRef.current || autoSave.isDirtyRef.current) {
+        await autoSave.flush();
+      } else {
+        autoSave.cancel();
+      }
+      activeFocusedCellRef.current = null;
+      lastSavedPayloadRef.current = "";
+      hasUnsavedLocalEditsRef.current = false;
+      deletedEntryIdsRef.current.clear();
+      applyChange();
+    },
+    [autoSave]
+  );
 
   useEffect(() => {
     hasUnsavedLocalEditsRef.current = false;
@@ -433,6 +465,7 @@ export function PrintingRawMaterialEntryClient() {
       const currentPayload = {
         date,
         shiftName,
+        machineNo,
         operatorName: operatorName.trim() || undefined,
         supervisorName: supervisorName.trim() || undefined,
         totalPrintMtrs,
@@ -499,6 +532,7 @@ export function PrintingRawMaterialEntryClient() {
     [
       date,
       shiftName,
+      machineNo,
       entries,
       status,
       operatorName,
@@ -586,6 +620,7 @@ export function PrintingRawMaterialEntryClient() {
     return {
       date,
       shiftName,
+      machineNo,
       operatorName,
       supervisorName,
       totalPrintMtrs,
@@ -596,7 +631,7 @@ export function PrintingRawMaterialEntryClient() {
       remarks,
       entries: calculatedEntries.filter(isPrintingRmRowPopulated),
     };
-  }, [date, shiftName, operatorName, supervisorName, totalPrintMtrs, totals, status, remarks, calculatedEntries]);
+  }, [date, shiftName, machineNo, operatorName, supervisorName, totalPrintMtrs, totals, status, remarks, calculatedEntries]);
 
   return (
     <div className="space-y-6">
@@ -679,7 +714,7 @@ export function PrintingRawMaterialEntryClient() {
         </div>
 
         {/* Filters and Meta Grid */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 pt-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-4 pt-4">
           <div>
             <label className="block text-xs font-semibold uppercase text-slate-600 mb-1 flex items-center gap-1">
               <Calendar className="w-3.5 h-3.5 text-slate-400" /> Date
@@ -687,7 +722,10 @@ export function PrintingRawMaterialEntryClient() {
             <input
               type="date"
               value={date}
-              onChange={(e) => setDate(e.target.value)}
+              onChange={(e) => {
+                const next = e.target.value;
+                void handleScopeSwitch(() => setDate(next));
+              }}
               className="w-full px-3 py-1.5 text-sm border border-slate-200 rounded-md focus:ring-2 focus:ring-primary/20 focus:border-primary font-medium"
             />
           </div>
@@ -698,13 +736,42 @@ export function PrintingRawMaterialEntryClient() {
             </label>
             <select
               value={shiftName}
-              onChange={(e) => setShiftName(e.target.value)}
+              onChange={(e) => {
+                const next = e.target.value;
+                void handleScopeSwitch(() => setShiftName(next));
+              }}
               className="w-full px-3 py-1.5 text-sm border border-slate-200 rounded-md focus:ring-2 focus:ring-primary/20 focus:border-primary bg-white font-medium"
             >
               <option value="Day Shift">Day Shift</option>
               <option value="Night Shift">Night Shift</option>
               <option value="General Shift">General Shift</option>
             </select>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold uppercase text-slate-600 mb-1 flex items-center gap-1">
+              <Printer className="w-3.5 h-3.5 text-slate-400" /> Machine
+            </label>
+            <div className="grid grid-cols-2 gap-1 bg-slate-100 p-1 rounded-md border border-slate-200 h-[34px]">
+              {(["Machine-1", "Machine-2"] as const).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => {
+                    if (machineNo !== m) {
+                      void handleScopeSwitch(() => setMachineNo(m));
+                    }
+                  }}
+                  className={`rounded text-xs font-bold transition-colors cursor-pointer ${
+                    machineNo === m
+                      ? "bg-slate-900 text-white shadow-2xs"
+                      : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  {m === "Machine-1" ? "Machine 1" : "Machine 2"}
+                </button>
+              ))}
+            </div>
           </div>
 
           <div>
@@ -818,12 +885,36 @@ export function PrintingRawMaterialEntryClient() {
       {/* DESKTOP VIEW: 10-Column Matrix Table (100% Preserved)                     */}
       {/* ========================================================================= */}
       <div className="hidden md:block">
-        <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs">
-          <div className="px-5 py-4 border-b border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
+        <div
+          className={
+            isFullscreen
+              ? "fixed inset-0 z-50 bg-white flex flex-col p-4 md:p-6 overflow-hidden shadow-2xl"
+              : "bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs"
+          }
+        >
+          <div className="px-5 py-3.5 border-b border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-3 shrink-0">
+            <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => setIsFullscreen((p) => !p)}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 shadow-2xs cursor-pointer transition-colors"
+                title={isFullscreen ? "Collapse sheet (Esc)" : "Expand sheet to fullscreen"}
+              >
+                {isFullscreen ? (
+                  <>
+                    <Minimize2 className="w-3.5 h-3.5 text-primary" />
+                    <span>Collapse</span>
+                  </>
+                ) : (
+                  <>
+                    <Maximize2 className="w-3.5 h-3.5 text-primary" />
+                    <span>Expand</span>
+                  </>
+                )}
+              </button>
               <Droplets className="w-5 h-5 text-primary" />
               <h2 className="font-bold text-slate-900 text-sm md:text-base">
-                Printing Raw Material Entries
+                Printing Raw Material Entries ({machineNo === "Machine-2" ? "Machine 2" : "Machine 1"})
               </h2>
             </div>
 
@@ -854,7 +945,7 @@ export function PrintingRawMaterialEntryClient() {
             )}
           </div>
 
-          <div className="overflow-x-auto">
+          <div className={isFullscreen ? "flex-1 overflow-auto" : "overflow-x-auto"}>
             <fieldset disabled={isReadOnly} className="border-0 p-0 m-0 min-w-0 block">
             <table className="w-full text-left text-xs text-slate-700">
               <thead className="bg-slate-100/70 border-b border-slate-200 text-slate-600 font-bold uppercase tracking-wider">

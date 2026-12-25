@@ -2,6 +2,7 @@
 
 import React, { useMemo } from "react";
 import {
+  formatPrintingMachineLabel,
   PrintingRawMaterialReportData,
   computePrintingRawMaterialTotals,
 } from "@/lib/printing/printing-types";
@@ -31,8 +32,10 @@ export function PrintingRawMaterialPrintModal({
 
   if (!open || !data) return null;
 
+  const machineLabel = formatPrintingMachineLabel(data.machineNo);
+  const machineTag = (data.machineNo || "Machine-1").toUpperCase().replace(/[^A-Z0-9]/g, "");
   const docDate = (data.date || new Date().toISOString().slice(0, 10)).replace(/[^a-zA-Z0-9]/g, "");
-  const docRef = `PRN-RM-${docDate}-${(data.shiftName || "SHIFT").toUpperCase().replace(/\s+/g, "")}`;
+  const docRef = `PRN-RM-${machineTag}-${docDate}-${(data.shiftName || "SHIFT").toUpperCase().replace(/\s+/g, "")}`;
   const genTimestamp = new Date().toLocaleString("en-IN", {
     day: "2-digit",
     month: "short",
@@ -46,14 +49,15 @@ export function PrintingRawMaterialPrintModal({
     baseRef: docRef,
     sourceModule: "PRINTING",
     docType: "RAW_MATERIAL_REPORT",
-    title: `Printing Raw Material Report (${data.date})`,
+    title: `Printing ${machineLabel} Raw Material Report (${data.date})`,
     businessDate: data.date || null,
     shiftName: data.shiftName || null,
-    referenceTag: `${data.entries.length} Materials`,
-    sourceUrl: "/dashboard/production/printing/raw-materials",
+    referenceTag: `${machineLabel} • ${data.entries.length} Materials`,
+    sourceUrl: `/dashboard/production/printing/raw-materials?date=${encodeURIComponent(data.date)}&shift=${encodeURIComponent(data.shiftName)}&machine=${encodeURIComponent(data.machineNo || "Machine-1")}`,
     summarySnapshot: {
       date: data.date,
       shiftName: data.shiftName,
+      machineNo: data.machineNo || "Machine-1",
       status: data.status || "DRAFT",
       totalConsumedKg: totals.totalConsumedKg,
       overallMileage: totals.overallMileage,
@@ -92,7 +96,7 @@ export function PrintingRawMaterialPrintModal({
                 </span>
               </div>
               <p className="text-xs text-slate-400">
-                {data.shiftName} • {data.date} • Total: {totals.totalConsumedKg.toFixed(2)} Kg ({totals.overallMileage.toLocaleString()} m/kg) • Ref: {docRef}
+                {machineLabel} • {data.shiftName} • {data.date} • Total: {totals.totalConsumedKg.toFixed(2)} Kg ({totals.overallMileage.toLocaleString()} m/kg) • Ref: {docRef}
               </p>
             </div>
           </div>
@@ -160,6 +164,7 @@ export function PrintingRawMaterialPrintModal({
               {/* Metadata strip */}
               <div className="mt-3 pt-2 border-t border-slate-200 flex flex-wrap items-center justify-between text-xs text-slate-600 font-medium">
                 <div>Doc Ref: <strong className="text-slate-900">{docRef}</strong></div>
+                <div>Machine: <strong className="text-slate-900">{machineLabel}</strong></div>
                 <div>Date: <strong className="text-slate-900">{data.date}</strong></div>
                 <div>Shift: <strong className="text-slate-900">{data.shiftName}</strong></div>
                 <div>Operator: <strong className="text-slate-900">{data.operatorName || "—"}</strong></div>

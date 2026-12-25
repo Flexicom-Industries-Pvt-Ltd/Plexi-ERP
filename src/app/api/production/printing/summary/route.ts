@@ -20,6 +20,7 @@ export async function GET(request: NextRequest) {
   const dateFrom = searchParams.get("dateFrom");
   const dateTo = searchParams.get("dateTo");
   const shiftName = searchParams.get("shiftName");
+  const machineNo = searchParams.get("machineNo");
   const companyFilter = searchParams.get("companyName")?.trim().toLowerCase();
   const qualityFilter = searchParams.get("quality")?.trim().toLowerCase();
 
@@ -33,6 +34,9 @@ export async function GET(request: NextRequest) {
     }
     if (shiftName && shiftName !== "ALL") {
       where.shiftName = shiftName;
+    }
+    if (machineNo && machineNo !== "ALL") {
+      where.machineNo = machineNo;
     }
 
     const reports = await db.printingDailyReport.findMany({
@@ -79,6 +83,7 @@ export async function GET(request: NextRequest) {
         id: report.id,
         date: report.date,
         shiftName: report.shiftName,
+        machineNo: report.machineNo || "Machine-1",
         operatorName: report.operatorName || undefined,
         supervisorName: report.supervisorName || undefined,
         totalRolls: report.totalRolls,
@@ -202,6 +207,7 @@ export async function GET(request: NextRequest) {
     const summaryResult: PrintingProductionSummaryResult = {
       startDate: dateFrom || (reports.length > 0 ? reports[reports.length - 1].date : ""),
       endDate: dateTo || (reports.length > 0 ? reports[0].date : ""),
+      machineNo: machineNo && machineNo !== "ALL" ? machineNo : "ALL",
       overall: {
         totalReports: overallTotalReports,
         totalRolls: overallTotalRolls,
