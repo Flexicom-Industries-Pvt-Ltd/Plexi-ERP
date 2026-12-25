@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { requireApiAuth } from "@/lib/api-auth";
 import { Module } from "@/generated/prisma";
 import { logEvent } from "@/lib/logging";
+import { ensurePartyAndQualityLink, normalizeDestination } from "@/lib/master-data/quality-party-sync";
 
 export const dynamic = "force-dynamic";
 
@@ -37,6 +38,27 @@ export async function GET(request: NextRequest) {
 
     const details = await db.partyPrintingDetail.findMany({
       where,
+      include: {
+        partyMaster: {
+          select: {
+            id: true,
+            partyCode: true,
+            partyName: true,
+            destination: true,
+            displayName: true,
+          },
+        },
+        qualityMaster: {
+          select: {
+            id: true,
+            qualityId: true,
+            code: true,
+            tapeType: true,
+            colour: true,
+            denier: true,
+          },
+        },
+      },
       orderBy: [{ companyName: "asc" }, { unitName: "asc" }, { createdAt: "desc" }],
       take: limit,
     });
@@ -102,13 +124,26 @@ export async function POST(request: NextRequest) {
       },
     });
 
+    const partyLink = await ensurePartyAndQualityLink({
+      partyName: cleanCompany,
+      destination: normalizeDestination(cleanUnit),
+      qualityCode: cleanQuality,
+      grade: cleanGrade,
+      drumSize: cleanDrumSize,
+      targetProductionMtrs: cleanTarget,
+      remarks: cleanRemarks,
+      isActive: Boolean(isActive),
+    });
+
     if (existing) {
       // Upsert: update target, quality, remarks if provided
       const updated = await db.partyPrintingDetail.update({
         where: { id: existing.id },
         data: {
+          partyMasterId: partyLink?.party?.id || existing.partyMasterId,
+          qualityMasterId: partyLink?.qualityMaster?.id || existing.qualityMasterId,
           targetProductionMtrs: cleanTarget ?? existing.targetProductionMtrs,
-          quality: cleanQuality ?? existing.quality,
+          quality: partyLink?.qualityMaster?.code || cleanQuality || existing.quality,
           remarks: cleanRemarks ?? existing.remarks,
           isActive: Boolean(isActive),
         },
@@ -123,12 +158,14 @@ export async function POST(request: NextRequest) {
 
     const detail = await db.partyPrintingDetail.create({
       data: {
+        partyMasterId: partyLink?.party?.id || null,
+        qualityMasterId: partyLink?.qualityMaster?.id || null,
         companyName: cleanCompany,
-        unitName: cleanUnit,
+        unitName: cleanUnit || normalizeDestination(cleanUnit),
         grade: cleanGrade,
         drumSize: cleanDrumSize,
         targetProductionMtrs: cleanTarget,
-        quality: cleanQuality,
+        quality: partyLink?.qualityMaster?.code || cleanQuality,
         remarks: cleanRemarks,
         isActive: Boolean(isActive),
       },
@@ -206,6 +243,27 @@ export async function PUT(request: NextRequest) {
         ...(isActive !== undefined ? { isActive: Boolean(isActive) } : {}),
       },
     });
+
+    const syncedLink = await ensurePartyAndQualityLink({
+      partyName: updated.companyName,
+      destination: normalizeDestination(updated.unitName),
+      qualityCode: updated.quality,
+      grade: updated.grade,
+      drumSize: updated.drumSize,
+      targetProductionMtrs: updated.targetProductionMtrs,
+      remarks: updated.remarks,
+      isActive: updated.isActive,
+    }).catch(() => null);
+
+    if (syncedLink?.party) {
+      await db.partyPrintingDetail.update({
+        where: { id: updated.id },
+        data: {
+          partyMasterId: syncedLink.party.id,
+          qualityMasterId: syncedLink.qualityMaster?.id || updated.qualityMasterId,
+        },
+      }).catch(() => null);
+    }
 
     await logEvent({
       action: `Updated Party Printing Detail #${id} (${updated.companyName})`,

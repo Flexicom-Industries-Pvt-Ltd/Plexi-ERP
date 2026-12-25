@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { requireLaminationApiPermission } from "@/lib/lamination/permissions";
+import { resolveQualityFromCatalog } from "@/lib/master-data/quality-utils";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -12,7 +13,12 @@ export async function GET(_request: NextRequest) {
   }
 
   try {
-    const [loomRolls, recipes, mappings, pastLamination, partyDetails] = await Promise.all([
+    const [qualityMasters, loomRolls, recipes, mappings, pastLamination, partyDetails] = await Promise.all([
+      db.qualityMaster.findMany({
+        where: { isActive: true },
+        select: { id: true, qualityId: true, code: true, aliases: true },
+        orderBy: { qualityId: "asc" },
+      }),
       db.loomRollCuttingEntry.findMany({
         select: { qualityType: true },
         distinct: ["qualityType"],
@@ -44,9 +50,12 @@ export async function GET(_request: NextRequest) {
       if (!q) return;
       const trimmed = q.trim();
       if (trimmed.length > 0) {
-        set.add(trimmed);
+        const canonicalMatch = resolveQualityFromCatalog(trimmed, qualityMasters);
+        set.add(canonicalMatch ? canonicalMatch.code : trimmed);
       }
     };
+
+    qualityMasters.forEach((qm) => addQuality(qm.code));
 
     recipes.forEach((r: { code: string }) => addQuality(r.code));
     mappings.forEach((m: { qualityCode: string | null }) => addQuality(m.qualityCode));

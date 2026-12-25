@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { requireLoomApiPermission } from "@/lib/loom/permissions";
 import { getTotalFactoryLooms } from "@/lib/loom/loom-config";
 import { emitProductionSync } from "@/lib/realtime/production-bus";
+import { resolveQualityFromCatalog } from "@/lib/master-data/quality-utils";
 import {
   BOBBIN_WEIGHT_KG,
   CRATE_WEIGHT_KG,
@@ -37,11 +38,15 @@ export async function GET(request: NextRequest) {
   try {
     const TOTAL_LOOMS = await getTotalFactoryLooms();
 
-    // 1. Fetch live Tape Plant Recipes, Shifts, and Manual Loom Machine Mappings
-    const [tapeRecipes, shifts, mappings, bobbinIssuesRaw] = await Promise.all([
+    // 1. Fetch live Tape Plant Recipes, QualityMaster, Shifts, and Manual Loom Machine Mappings
+    const [tapeRecipes, qualityMasters, shifts, mappings, bobbinIssuesRaw] = await Promise.all([
       db.tapePlantRecipe.findMany({
         where: { isActive: true },
         orderBy: [{ colorGroup: "asc" }, { code: "asc" }],
+      }),
+      db.qualityMaster.findMany({
+        where: { isActive: true },
+        select: { id: true, qualityId: true, code: true, aliases: true, reedSpaceCm: true, denier: true, colour: true, colorGroup: true },
       }),
       db.shift.findMany({
         where: { isActive: true },
@@ -60,11 +65,20 @@ export async function GET(request: NextRequest) {
       }),
     ]);
 
-    // Build map of recipes for spec lookup
+    // Build map of recipes for spec lookup (resolving canonical codes & aliases)
     const recipeSpecMap = new Map<string, typeof tapeRecipes[0]>();
     tapeRecipes.forEach((r) => {
       recipeSpecMap.set(r.code.toLowerCase().trim(), r);
     });
+    const findSpec = (qCode: string) => {
+      const direct = recipeSpecMap.get(qCode.toLowerCase().trim());
+      if (direct) return direct;
+      const qm = resolveQualityFromCatalog(qCode, qualityMasters);
+      if (qm) {
+        return recipeSpecMap.get(qm.code.toLowerCase().trim()) || tapeRecipes.find((r) => r.qualityMasterId === qm.id);
+      }
+      return undefined;
+    };
 
     // Filter bobbin issues if date/shift filter specified
     let filteredBobbinIssues = bobbinIssuesRaw;
@@ -175,7 +189,8 @@ export async function GET(request: NextRequest) {
     // First populate from LoomMachineMapping (manual assignments with assigned looms)
     for (const mapping of mappings) {
       const q = mapping.qualityCode;
-      const matchedSpec = recipeSpecMap.get(q.toLowerCase());
+      const matchedSpec = findSpec(q);
+      const qmMatch = resolveQualityFromCatalog(q, qualityMasters);
       const looms = (mapping.loomNumbers || []).filter((n) => typeof n === "number" && n >= 1 && n <= TOTAL_LOOMS);
       if (looms.length === 0) continue; // Don't include empty recipe mappings
 
@@ -183,10 +198,10 @@ export async function GET(request: NextRequest) {
         recipeQuality: q,
         colorGroup: mapping.colorGroup || matchedSpec?.colorGroup || "Standard",
         colour: mapping.colour || matchedSpec?.colour || "White",
-        denier: mapping.denier ?? matchedSpec?.denier ?? null,
+        denier: mapping.denier ?? matchedSpec?.denier ?? qmMatch?.denier ?? null,
         tapeWidth: mapping.tapeWidth ?? matchedSpec?.tapeWidth ?? null,
         bobbinMarking: mapping.bobbinMarking || matchedSpec?.bobbinMarking || "Bobbin Issue",
-        reedSpaceCm: mapping.reedSpaceCm ?? null,
+        reedSpaceCm: mapping.reedSpaceCm ?? qmMatch?.reedSpaceCm ?? null,
         mesh: mapping.mesh || "Standard",
         assignedLoomsSet: new Set<number>(looms),
         assignedLoomIdentsSet: new Set<string>(looms.map((n) => `Loom #${n}`)),
@@ -203,10 +218,22 @@ export async function GET(request: NextRequest) {
       });
     }
 
-    // Next aggregate bobbin issue allocations into the recipeMap (only for active assigned looms/recipes)
+    // Next aggregate bobbin issue allocations into the recipeMap (resolve via QualityMaster aliases if needed)
     for (const alloc of normalizedAllocations) {
       const q = alloc.recipeQuality;
-      const entry = recipeMap.get(q);
+      let entry = recipeMap.get(q);
+      if (!entry) {
+        const qm = resolveQualityFromCatalog(q, qualityMasters);
+        if (qm) {
+          for (const [, candidate] of recipeMap) {
+            const cQm = resolveQualityFromCatalog(candidate.recipeQuality, qualityMasters);
+            if (cQm?.id === qm.id) {
+              entry = candidate;
+              break;
+            }
+          }
+        }
+      }
       if (!entry) continue; // Only aggregate into active manual recipe allocations
 
       if (alloc.loomNumber && alloc.loomNumber >= 1 && alloc.loomNumber <= TOTAL_LOOMS) {
@@ -277,16 +304,36 @@ export async function GET(request: NextRequest) {
       const activeRecipe = assignedMapping ? assignedMapping.qualityCode : null;
       const allRecipes = activeRecipe ? [activeRecipe] : [];
 
-      const loomAllocs = isActive ? normalizedAllocations.filter((a) => a.loomNumber === loomNo && a.recipeQuality.toLowerCase() === activeRecipe?.toLowerCase()) : [];
+      const loomAllocs = isActive
+        ? normalizedAllocations.filter((a) => {
+            if (a.loomNumber !== loomNo) return false;
+            if (a.recipeQuality.toLowerCase() === activeRecipe?.toLowerCase()) return true;
+            const aQm = resolveQualityFromCatalog(a.recipeQuality, qualityMasters);
+            const rQm = resolveQualityFromCatalog(activeRecipe, qualityMasters);
+            return Boolean(aQm && rQm && aQm.id === rQm.id);
+          })
+        : [];
 
       const totalCrates = loomAllocs.reduce((sum, a) => sum + a.crateCount, 0);
       const totalBobbins = loomAllocs.reduce((sum, a) => sum + a.bobbinCount, 0);
       const totalWeightKg = loomAllocs.reduce((sum, a) => sum + a.weightKg, 0);
 
       const latestAlloc = loomAllocs[0] || null;
+      const assignedSpec = assignedMapping ? findSpec(assignedMapping.qualityCode) : undefined;
+      const assignedQm = assignedMapping ? resolveQualityFromCatalog(assignedMapping.qualityCode, qualityMasters) : null;
 
-      const resolvedDenier = assignedMapping?.denier ?? (assignedMapping ? recipeSpecMap.get(assignedMapping.qualityCode.toLowerCase().trim())?.denier : null);
-      const resolvedSize = assignedMapping?.reedSpaceCm ? `${assignedMapping.reedSpaceCm * 10}` : assignedMapping?.tapeWidth ? `${assignedMapping.tapeWidth}` : (assignedMapping ? (recipeSpecMap.get(assignedMapping.qualityCode.toLowerCase().trim())?.spacerSize ? `${recipeSpecMap.get(assignedMapping.qualityCode.toLowerCase().trim())!.spacerSize! * 10}` : recipeSpecMap.get(assignedMapping.qualityCode.toLowerCase().trim())?.tapeWidth ? `${recipeSpecMap.get(assignedMapping.qualityCode.toLowerCase().trim())!.tapeWidth}` : null) : null);
+      const resolvedDenier = assignedMapping?.denier ?? assignedSpec?.denier ?? assignedQm?.denier;
+      const resolvedSize = assignedMapping?.reedSpaceCm
+        ? `${assignedMapping.reedSpaceCm * 10}`
+        : assignedQm?.reedSpaceCm
+          ? `${assignedQm.reedSpaceCm * 10}`
+          : assignedMapping?.tapeWidth
+            ? `${assignedMapping.tapeWidth}`
+            : assignedSpec?.spacerSize
+              ? `${assignedSpec.spacerSize * 10}`
+              : assignedSpec?.tapeWidth
+                ? `${assignedSpec.tapeWidth}`
+                : null;
 
       loomSummaries.push({
         loomNumber: loomNo,

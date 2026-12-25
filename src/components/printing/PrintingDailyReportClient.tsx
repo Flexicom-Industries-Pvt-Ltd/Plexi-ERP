@@ -632,7 +632,7 @@ export function PrintingDailyReportClient() {
           grade: party.grade || updated[index].grade,
           drumSize: party.drumSize || updated[index].drumSize,
           targetProductionMtrs: party.targetProductionMtrs ?? updated[index].targetProductionMtrs,
-          quality: party.quality || updated[index].quality,
+          quality: party.qualityMaster?.code || party.quality || updated[index].quality,
         };
         return updated;
       });
@@ -1099,10 +1099,23 @@ export function PrintingDailyReportClient() {
                                 onMouseDown={() => handleSelectParty(idx, party)}
                                 className="px-3 py-1.5 hover:bg-primary/10 cursor-pointer text-xs flex flex-col gap-0.5 border-b border-slate-50 last:border-0"
                               >
-                                <span className="font-bold text-slate-800">{party.companyName}</span>
-                                <div className="text-[10px] text-slate-500 flex items-center gap-1.5">
-                                  {party.unitName && <span>Unit: {party.unitName}</span>}
-                                  {party.grade && <span>• Grade: {party.grade}</span>}
+                                <div className="flex items-center justify-between gap-1.5">
+                                  <span className="font-bold text-slate-800">{party.companyName}</span>
+                                  {party.partyMaster?.partyCode && (
+                                    <span className="px-1 py-0.5 rounded bg-slate-100 text-slate-600 font-mono text-[9px] font-bold">
+                                      {party.partyMaster.partyCode}
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="text-[10px] text-slate-500 flex flex-wrap items-center gap-1.5">
+                                  {party.unitName && <span>Dest: {party.unitName}</span>}
+                                  {party.quality && (
+                                    <span className="font-mono text-slate-700 font-semibold">
+                                      • {party.qualityMaster?.qualityId ? `${party.qualityMaster.qualityId} ` : ""}
+                                      {party.quality}
+                                    </span>
+                                  )}
+                                  {party.grade && <span>• {party.grade}</span>}
                                   {party.drumSize && <span>• Drum: {party.drumSize}</span>}
                                 </div>
                               </div>

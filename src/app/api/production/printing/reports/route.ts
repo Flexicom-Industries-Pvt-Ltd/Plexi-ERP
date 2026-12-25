@@ -9,6 +9,7 @@ import {
 import { logEvent } from "@/lib/logging";
 import { emitProductionSync } from "@/lib/realtime/production-bus";
 import { approvedSheetLockedResponse, isSheetApproved } from "@/lib/production/approval-lock";
+import { ensurePartyAndQualityLink, normalizeDestination } from "@/lib/master-data/quality-party-sync";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -257,7 +258,7 @@ export async function POST(request: NextRequest) {
         }
       }
 
-        // Auto-save new company details to Data Centre PartyPrintingDetail master
+        // Auto-save new company details to Data Centre PartyPrintingDetail + PartyMaster + PartyQualityMapping
         for (const e of calculatedEntries) {
           const comp = e.companyName?.trim();
           if (comp) {
@@ -266,6 +267,19 @@ export async function POST(request: NextRequest) {
             const dSize = e.drumSize?.trim() || null;
             const tgt = e.targetProductionMtrs ? Number(e.targetProductionMtrs) : null;
             const qlt = e.quality?.trim() || null;
+
+            const syncedLink = await ensurePartyAndQualityLink(
+              {
+                partyName: comp,
+                destination: normalizeDestination(uName),
+                qualityCode: qlt,
+                grade: grd,
+                drumSize: dSize,
+                targetProductionMtrs: tgt,
+                isActive: true,
+              },
+              tx
+            );
 
             const existingParty = await tx.partyPrintingDetail.findFirst({
               where: {
@@ -279,21 +293,25 @@ export async function POST(request: NextRequest) {
             if (!existingParty) {
               await tx.partyPrintingDetail.create({
                 data: {
+                  partyMasterId: syncedLink?.party?.id || null,
+                  qualityMasterId: syncedLink?.qualityMaster?.id || null,
                   companyName: comp,
                   unitName: uName,
                   grade: grd,
                   drumSize: dSize,
                   targetProductionMtrs: tgt,
-                  quality: qlt,
+                  quality: syncedLink?.qualityMaster?.code || qlt,
                   isActive: true,
                 },
               });
-            } else if (tgt || qlt) {
+            } else {
               await tx.partyPrintingDetail.update({
                 where: { id: existingParty.id },
                 data: {
+                  partyMasterId: syncedLink?.party?.id || existingParty.partyMasterId,
+                  qualityMasterId: syncedLink?.qualityMaster?.id || existingParty.qualityMasterId,
                   targetProductionMtrs: tgt ?? existingParty.targetProductionMtrs,
-                  quality: qlt ?? existingParty.quality,
+                  quality: syncedLink?.qualityMaster?.code || qlt || existingParty.quality,
                 },
               });
             }
