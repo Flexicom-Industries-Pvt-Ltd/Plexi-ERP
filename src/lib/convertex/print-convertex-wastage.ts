@@ -51,11 +51,14 @@ export function generateConvertexWastageReportHtml(
             return `
             <tr style="${index % 2 === 1 ? "background-color: #f8fafc;" : "background-color: #ffffff;"}">
               <td style="text-align: center; font-weight: 700; font-size: 7.5pt; color: #475569;">${entry.sequence || index + 1}</td>
+              <td style="text-align: center; font-family: monospace; font-size: 7.5pt; font-weight: 800; color: #0f172a; background: #f8fafc;">
+                ${escapeHtml(entry.rollNumber || "—")}
+              </td>
               <td style="font-weight: 700; font-size: 7.5pt; color: #0f172a; background-color: #fffbeb;">
                 ${escapeHtml(entry.quality || "—")}
               </td>
-              <td style="text-align: center; font-family: monospace; font-size: 7.5pt; font-weight: 800; color: #0f172a; background: #f8fafc;">
-                ${escapeHtml(entry.rollNumber || "—")}
+              <td style="font-size: 7pt; font-weight: 600; color: #334155;">
+                ${escapeHtml(entry.companyName || "—")}
               </td>
               <td style="text-align: right; font-family: monospace; font-size: 7.5pt; font-weight: 700; color: #0f766e; background-color: #f0fdfa;">
                 ${prodKg > 0 ? prodKg.toFixed(1) : "—"}
@@ -106,7 +109,7 @@ export function generateConvertexWastageReportHtml(
           `;
           })
           .join("")
-      : `<tr><td colspan="18" style="text-align: center; padding: 24px; color: #64748b; font-style: italic;">No wastage records logged for this shift.</td></tr>`;
+      : `<tr><td colspan="19" style="text-align: center; padding: 24px; color: #64748b; font-style: italic;">No wastage records logged for this shift.</td></tr>`;
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -343,17 +346,18 @@ export function generateConvertexWastageReportHtml(
     <thead>
       <tr>
         <th rowspan="2" style="width: 2.5%;">Sl.</th>
-        <th rowspan="2" style="width: 14%;">Quality</th>
-        <th rowspan="2" style="width: 8%;">Roll No.</th>
-        <th rowspan="2" style="width: 8%; background-color: #ccfbf1 !important; color: #115e59;">Prod (Kg)</th>
-        <th colspan="2" style="width: 9%;">Loom Waste</th>
-        <th colspan="2" style="width: 9%;">Lam Waste</th>
-        <th colspan="2" style="width: 9%;">Print Waste</th>
-        <th colspan="2" style="width: 9%;">Machine Waste</th>
-        <th colspan="2" style="width: 9%;">Cover Patch Waste</th>
-        <th colspan="2" style="width: 11%; background-color: #fee2e2 !important; color: #991b1b;">Total Waste</th>
-        <th rowspan="2" style="width: 8.5%; background-color: #dcfce7 !important; color: #166534;">Net Prod (Kg)</th>
-        <th rowspan="2" style="width: 10%;">Remarks</th>
+        <th rowspan="2" style="width: 7.5%;">Roll No.</th>
+        <th rowspan="2" style="width: 11%;">Quality</th>
+        <th rowspan="2" style="width: 9.5%;">Company</th>
+        <th rowspan="2" style="width: 7%; background-color: #ccfbf1 !important; color: #115e59;">Prod (Kg)</th>
+        <th colspan="2" style="width: 8.5%;">Loom Waste</th>
+        <th colspan="2" style="width: 8.5%;">Lam Waste</th>
+        <th colspan="2" style="width: 8.5%;">Print Waste</th>
+        <th colspan="2" style="width: 8.5%;">Machine Waste</th>
+        <th colspan="2" style="width: 8.5%;">Cover Patch Waste</th>
+        <th colspan="2" style="width: 10%; background-color: #fee2e2 !important; color: #991b1b;">Total Waste</th>
+        <th rowspan="2" style="width: 7.5%; background-color: #dcfce7 !important; color: #166534;">Net Prod (Kg)</th>
+        <th rowspan="2" style="width: 8%;">Remarks</th>
       </tr>
       <tr>
         <th style="width: 5%;">Kg</th>
@@ -374,7 +378,7 @@ export function generateConvertexWastageReportHtml(
       ${rowsHtml}
       <tr class="totals-row">
         <td style="text-align: center;">Σ</td>
-        <td colspan="2" style="font-weight: 800; text-transform: uppercase;">Totals / Overall Wastage</td>
+        <td colspan="3" style="font-weight: 800; text-transform: uppercase;">Totals / Overall Wastage</td>
         <td style="text-align: right; font-family: monospace; color: #0f766e;">${totals.totalProductionKg.toFixed(1)} kg</td>
         <td style="text-align: right; font-family: monospace;">${totals.totalLoomWasteKg.toFixed(2)}</td>
         <td style="text-align: right; font-family: monospace; font-size: 6.5pt; color: #64748b;">${totals.totalLoomWastePct.toFixed(2)}%</td>

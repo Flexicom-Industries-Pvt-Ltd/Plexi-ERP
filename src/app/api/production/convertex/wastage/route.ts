@@ -10,6 +10,10 @@ import { logEvent } from "@/lib/logging";
 import { withResourceLock } from "@/lib/concurrency-lock";
 import { emitProductionSync } from "@/lib/realtime/production-bus";
 import { approvedSheetLockedResponse, isSheetApproved } from "@/lib/production/approval-lock";
+import {
+  enrichLinkedConversionProductionEntries,
+  enrichSavedConversionWastageEntries,
+} from "@/lib/production/conversion-wastage-server";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -72,15 +76,22 @@ export async function GET(request: NextRequest) {
         }),
       ]);
 
-      const linkedProductionRows = (dailyProductionReport?.entries || []).map((e) => ({
-        quality: e.quality || e.partyName || "",
-        rollNumber: e.rollNumber,
-        productionKg: e.productionKg || 0,
-      }));
+      const linkedProductionRows = await enrichLinkedConversionProductionEntries(
+        dailyProductionReport?.entries || []
+      );
+      const enrichedReport = existingWastageReport
+        ? {
+            ...existingWastageReport,
+            entries: await enrichSavedConversionWastageEntries(
+              existingWastageReport.entries,
+              linkedProductionRows
+            ),
+          }
+        : null;
 
       return NextResponse.json({
         success: true,
-        report: existingWastageReport || null,
+        report: enrichedReport,
         linkedProduction: {
           reportId: dailyProductionReport?.id || null,
           operatorName: dailyProductionReport?.operatorName || "",
@@ -166,8 +177,9 @@ export async function POST(request: NextRequest) {
     // Filter valid rows
     const hasRowContent = (e: any) =>
       Boolean(
-        (e.quality && String(e.quality).trim()) ||
         (e.rollNumber && String(e.rollNumber).trim()) ||
+        (e.quality && String(e.quality).trim()) ||
+        (e.companyName && String(e.companyName).trim()) ||
         Number(e.productionKg) > 0 ||
         Number(e.loomWasteKg) > 0 ||
         Number(e.lamWasteKg) > 0 ||
@@ -276,8 +288,9 @@ export async function POST(request: NextRequest) {
 
         const entryData = {
           sequence: e.sequence,
-          quality: e.quality || "Standard",
           rollNumber: e.rollNumber || "",
+          quality: e.quality || "Standard",
+          companyName: e.companyName?.trim() || null,
           productionKg: Number(e.productionKg) || 0,
           loomWasteKg: Number(e.loomWasteKg) || 0,
           loomWastePct: Number(e.loomWastePct) || 0,

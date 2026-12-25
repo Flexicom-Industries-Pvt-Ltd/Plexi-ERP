@@ -133,8 +133,9 @@ export function reconcileServerConvertexWastageEntries({
     if (hasUnsavedLocalEdits) {
       const combined: ConvertexWastageEntryItem = {
         ...serverEntry,
-        quality: localMatch.quality || serverEntry.quality,
         rollNumber: localMatch.rollNumber || serverEntry.rollNumber,
+        quality: localMatch.quality || serverEntry.quality,
+        companyName: localMatch.companyName || serverEntry.companyName,
         productionKg:
           localMatch.productionKg !== undefined && localMatch.productionKg !== 0
             ? localMatch.productionKg
@@ -212,8 +213,9 @@ export function serializeConvertexWastagePayload(
   entries: ConvertexWastageEntryItem[]
 ): string {
   const normalizedEntries = entries.map((e) => ({
-    quality: e.quality?.trim() || "",
     rollNumber: e.rollNumber?.trim().toUpperCase() || "",
+    quality: e.quality?.trim() || "",
+    companyName: e.companyName?.trim() || "",
     productionKg: Number(e.productionKg) || 0,
     loomWasteKg: Number(e.loomWasteKg) || 0,
     lamWasteKg: Number(e.lamWasteKg) || 0,

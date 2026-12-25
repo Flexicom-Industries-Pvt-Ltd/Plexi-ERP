@@ -2758,6 +2758,7 @@ model ConvertexWastageReportEntry {
   reportId            String
   report              ConvertexWastageReport @relation(fields: [reportId], references: [id], onDelete: Cascade)
   sequence            Int                    @default(1)
+  companyName         String?                // Company / Party Name
   quality             String                 // Quality Name
   rollNumber          String                 // Roll Number
   productionKg        Float                  @default(0)
@@ -2781,6 +2782,7 @@ model ConvertexWastageReportEntry {
   @@index([reportId])
   @@index([quality])
   @@index([rollNumber])
+  @@index([companyName])
 }
 
 model ValvomaticDailyReport {
@@ -2909,6 +2911,7 @@ model ValvomaticWastageReportEntry {
   reportId           String
   report             ValvomaticWastageReport @relation(fields: [reportId], references: [id], onDelete: Cascade)
   sequence           Int                     @default(1)
+  companyName        String?                 // Company / Party Name
   quality            String                  // Quality Name
   rollNumber         String                  // Roll Number
   productionKg       Float                   @default(0)
@@ -2932,6 +2935,7 @@ model ValvomaticWastageReportEntry {
   @@index([reportId])
   @@index([quality])
   @@index([rollNumber])
+  @@index([companyName])
 }
 
 
