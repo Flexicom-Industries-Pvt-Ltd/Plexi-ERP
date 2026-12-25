@@ -6,7 +6,7 @@ import {
 import {
   AvailableConversionRoll,
   resolveConversionRollSelection,
-} from "../conversion-available-rolls";
+} from "../conversion-roll-selection";
 
 const SAMPLE_CATALOG: QualityMasterCatalogEntry[] = [
   {
