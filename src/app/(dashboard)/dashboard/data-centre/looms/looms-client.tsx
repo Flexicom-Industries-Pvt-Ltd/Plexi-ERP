@@ -16,6 +16,7 @@ import {
   Search,
   ShieldCheck,
 } from "lucide-react";
+import { DataCentreExportActions } from "@/components/data-centre/DataCentreExportActions";
 import { useModulePermissions } from "@/components/providers/PermissionsProvider";
 import {
   MAX_FACTORY_LOOMS,
@@ -330,6 +331,29 @@ export function LoomsClient() {
                 })}
               </div>
             )}
+
+            <DataCentreExportActions
+              disabled={loading}
+              getConfig={() => ({
+                moduleKey: "CIRCULAR-LOOMS",
+                title: "Circular Looms Fleet Registry",
+                subtitle: `Active Shed Capacity: #1 – #${fleet.totalLooms} (${fleet.allocatedCount} Allocated, ${fleet.idleCount} Idle)`,
+                filtersSummary: filterMode !== "ALL" ? `Filter: ${filterMode}` : undefined,
+                summaryStats: [
+                  { label: "Total Looms", value: fleet.totalLooms },
+                  { label: "Allocated", value: fleet.allocatedCount },
+                  { label: "Idle / Free", value: fleet.idleCount },
+                  { label: "Showing", value: filteredLooms.length },
+                ],
+                columns: [
+                  { key: "loomNumber", label: "Loom #", align: "center", getValue: (l) => `Loom #${l.loomNumber}` },
+                  { key: "status", label: "Allocation Status", align: "center", getValue: (l) => (l.isAllocated ? "ALLOCATED" : "IDLE") },
+                  { key: "qualityCode", label: "Assigned Quality", getValue: (l) => l.qualityCode || "—" },
+                  { key: "colorGroup", label: "Color Group", getValue: (l) => l.colorGroup || "—" },
+                ],
+                rows: filteredLooms,
+              })}
+            />
 
             <Link
               href="/dashboard/production/loom?tab=summary"

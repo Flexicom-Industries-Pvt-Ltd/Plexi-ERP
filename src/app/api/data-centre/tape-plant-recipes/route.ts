@@ -3,7 +3,11 @@ import { db } from "@/lib/db";
 import { requireApiAuth } from "@/lib/api-auth";
 import { Module } from "@/generated/prisma";
 import { logEvent } from "@/lib/logging";
-import { ensureQualityMasterForCode } from "@/lib/master-data/quality-party-sync";
+import {
+  buildStructuredQualityCode,
+  ensureQualityMasterForCode,
+  generateNextQualityId,
+} from "@/lib/master-data/quality-party-sync";
 import { inferRpModeFromComposition, normalizeRpMode } from "@/lib/tape-plant/material-names";
 import {
   calculatePermissibleTapeAsh,
@@ -27,6 +31,7 @@ export async function GET(request: NextRequest) {
   if (!auth.ok) return auth.response;
 
   const { searchParams } = new URL(request.url);
+  const action = searchParams.get("action")?.trim();
   const search = searchParams.get("search")?.trim();
   const vendor = searchParams.get("vendor")?.trim();
   const tapeType = searchParams.get("tapeType")?.trim();
@@ -35,6 +40,22 @@ export async function GET(request: NextRequest) {
   const recipeGroup = searchParams.get("recipeGroup")?.trim();
   const code = searchParams.get("code")?.trim();
   const activeOnly = searchParams.get("activeOnly") !== "false";
+
+  if (action === "next-code") {
+    try {
+      const nextQualityId = await generateNextQualityId();
+      return NextResponse.json(
+        { success: true, nextQualityId },
+        { headers: { "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0" } }
+      );
+    } catch (error) {
+      console.error("Failed to generate next quality code:", error);
+      return NextResponse.json(
+        { error: "Failed to generate next quality code" },
+        { status: 500 }
+      );
+    }
+  }
 
   try {
     const where: any = {};
@@ -214,14 +235,17 @@ export async function POST(request: NextRequest) {
       remarks,
     } = body;
 
-    if (!code || !String(code).trim()) {
-      return NextResponse.json(
-        { error: "Recipe Code / Quality is required" },
-        { status: 400 }
-      );
+    let trimmedCode = code ? String(code).trim() : "";
+    if (!trimmedCode) {
+      const composed = buildStructuredQualityCode({
+        vendor,
+        tapeType: tapeType || "PP",
+        colour,
+        denier,
+        reedSpaceCm: spacerSize,
+      });
+      trimmedCode = composed || (await generateNextQualityId());
     }
-
-    const trimmedCode = String(code).trim();
     const existing = await db.tapePlantRecipe.findUnique({
       where: { code: trimmedCode },
     });
@@ -394,7 +418,7 @@ export async function POST(request: NextRequest) {
       userId: auth.user.id,
     });
 
-    return NextResponse.json(recipe, { status: 201 });
+    return NextResponse.json({ ...recipe, qualityId: qm?.qualityId || null }, { status: 201 });
   } catch (error: any) {
     console.error("Error creating Tape Plant Recipe:", error);
     return NextResponse.json(

@@ -8,6 +8,7 @@ import { DeleteConfirmDialog } from "@/components/ui/delete-confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import { useModulePermissions } from "@/components/providers/PermissionsProvider";
+import { DataCentreExportActions } from "@/components/data-centre/DataCentreExportActions";
 
 interface Props {
   modelConfig: ModelConfig;
@@ -109,7 +110,7 @@ export function DynamicMasterTable({ modelConfig }: Props) {
             </p>
           </div>
 
-          <div className="flex items-center gap-2 w-full sm:w-auto">
+          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
             <div className="relative flex-1 sm:w-60">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400 pointer-events-none" />
               <input
@@ -130,6 +131,33 @@ export function DynamicMasterTable({ modelConfig }: Props) {
                 </button>
               )}
             </div>
+
+            <DataCentreExportActions
+              disabled={loading}
+              getConfig={() => ({
+                moduleKey: modelConfig.modelName,
+                title: `${modelConfig.title} Master`,
+                subtitle: modelConfig.description,
+                filtersSummary: search.trim() ? `Search: ${search.trim()}` : undefined,
+                summaryStats: [
+                  { label: "Total Records", value: data.length },
+                  { label: "Showing", value: filteredData.length },
+                ],
+                columns: visibleFields.map((field) => ({
+                  key: field.key,
+                  label: field.label,
+                  align: field.type === "number" ? "right" : "left",
+                  getValue: (row: any) => {
+                    const v = row[field.key];
+                    if (field.key === "isActive" || typeof v === "boolean") {
+                      return v ? "Active" : "Inactive";
+                    }
+                    return v;
+                  },
+                })),
+                rows: filteredData,
+              })}
+            />
 
             {canCreate && (
               <Button
