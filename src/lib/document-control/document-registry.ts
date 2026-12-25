@@ -8,6 +8,7 @@ export const DOCUMENT_SOURCE_MODULES = [
   { value: "VALVOMATIC", label: "Valvomatic" },
   { value: "RECYCLING_PLANT", label: "Recycling Plant (RP)" },
   { value: "PRODUCTION", label: "Production / Roll Trace" },
+  { value: "DATA_CENTRE", label: "Data Centre" },
 ] as const;
 
 export type DocumentSourceModule = (typeof DOCUMENT_SOURCE_MODULES)[number]["value"];
@@ -36,6 +37,7 @@ export const DOCUMENT_TYPES = [
   { value: "ROLL_TRACE_TRAVELER", label: "Roll Process Traveler" },
   { value: "RP_WASTAGE_COLLECTION", label: "RP Wastage Collection" },
   { value: "RP_PRODUCTION_REPORT", label: "RP Production Report" },
+  { value: "DATA_CENTRE_MASTER", label: "Data Centre Master Sheet" },
 ] as const;
 
 export type DocumentTypeCode = (typeof DOCUMENT_TYPES)[number]["value"];

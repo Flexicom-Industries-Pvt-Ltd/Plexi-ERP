@@ -15,8 +15,11 @@ import {
   X,
   Check,
   ArrowUpRight,
+  Sparkles,
 } from "lucide-react";
 import { toast } from "sonner";
+import { DataCentreExportActions } from "@/components/data-centre/DataCentreExportActions";
+import { buildStructuredQualityCode } from "@/lib/master-data/quality-utils";
 
 interface LinkedRecipe {
   id: string;
@@ -103,6 +106,8 @@ export function QualityMasterClient() {
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<QualityMasterItem | null>(null);
   const [saving, setSaving] = useState(false);
+  const [nextAutoQualityId, setNextAutoQualityId] = useState("Q001");
+  const [gradeToken, setGradeToken] = useState("S1");
 
   // Modal fields
   const [code, setCode] = useState("");
@@ -156,6 +161,16 @@ export function QualityMasterClient() {
   const openCreateModal = () => {
     setEditing(null);
     setCode("");
+    setGradeToken("S1");
+    setNextAutoQualityId("Allocating...");
+    fetch(`/api/data-centre/quality-master?action=next-code&_t=${Date.now()}`, {
+      cache: "no-store",
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        if (j?.nextQualityId) setNextAutoQualityId(j.nextQualityId);
+      })
+      .catch(() => {});
     setAliasesText("");
     setVendor("");
     setTapeType("PP");
@@ -225,16 +240,12 @@ export function QualityMasterClient() {
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!code.trim()) {
-      toast.error("Quality Code is required");
-      return;
-    }
-
     setSaving(true);
     try {
       const payload = {
         ...(editing ? { id: editing.id } : {}),
         code: code.trim(),
+        grade: gradeToken.trim() || undefined,
         aliases: aliasesText
           .split(",")
           .map((s) => s.trim())
@@ -312,7 +323,7 @@ export function QualityMasterClient() {
         </div>
 
         <div className="bg-white rounded-xl border border-slate-200 p-4 flex items-center gap-3">
-          <div className="h-9 w-9 rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
+          <div className="h-9 w-9 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
             <FlaskConical className="h-4 w-4" />
           </div>
           <div>
@@ -322,7 +333,7 @@ export function QualityMasterClient() {
         </div>
 
         <div className="bg-white rounded-xl border border-slate-200 p-4 flex items-center gap-3">
-          <div className="h-9 w-9 rounded-lg bg-blue-50 text-blue-700 flex items-center justify-center shrink-0">
+          <div className="h-9 w-9 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
             <Cpu className="h-4 w-4" />
           </div>
           <div>
@@ -337,7 +348,7 @@ export function QualityMasterClient() {
         </div>
 
         <div className="bg-white rounded-xl border border-slate-200 p-4 flex items-center gap-3">
-          <div className="h-9 w-9 rounded-lg bg-amber-50 text-amber-700 flex items-center justify-center shrink-0">
+          <div className="h-9 w-9 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
             <Building2 className="h-4 w-4" />
           </div>
           <div>
@@ -389,7 +400,54 @@ export function QualityMasterClient() {
           </label>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <DataCentreExportActions
+            disabled={loading}
+            getConfig={() => ({
+              moduleKey: "QUALITY-MASTER",
+              title: "Canonical Quality Master Directory",
+              subtitle: "Quality ID, Specification, Dual Recipes, Loom Allocations & Party Links",
+              filtersSummary: [
+                tapeTypeFilter !== "ALL" ? `Type: ${tapeTypeFilter}` : null,
+                search.trim() ? `Search: ${search.trim()}` : null,
+              ]
+                .filter(Boolean)
+                .join(" | "),
+              summaryStats: [
+                { label: "Total Qualities", value: activeItems.length },
+                { label: "With Dual Recipes", value: summary.withDualRecipes },
+                { label: "Allocated Looms", value: summary.totalAssignedLooms },
+                { label: "Party Linked", value: summary.withPartyLinks },
+              ],
+              columns: [
+                { key: "qualityId", label: "Quality ID", getValue: (r) => r.qualityId },
+                { key: "code", label: "Quality Spec Code", getValue: (r) => r.code },
+                { key: "tapeType", label: "Type", align: "center", getValue: (r) => r.tapeType },
+                { key: "denier", label: "Denier", align: "right", getValue: (r) => r.denier },
+                { key: "tapeWidth", label: "Width (mm)", align: "right", getValue: (r) => r.tapeWidth },
+                { key: "reedSpaceCm", label: "Reed (cm)", align: "right", getValue: (r) => r.reedSpaceCm },
+                { key: "colour", label: "Colour", getValue: (r) => r.colour },
+                { key: "bobbinMarking", label: "Bobbin", getValue: (r) => r.bobbinMarking },
+                {
+                  key: "looms",
+                  label: "Looms",
+                  getValue: (r) => {
+                    const looms = Array.from(
+                      new Set(r.loomMappings.flatMap((m) => m.loomNumbers || []))
+                    ).sort((a, b) => a - b);
+                    return looms.length > 0 ? `${looms.length} (#${looms.join(",")})` : "—";
+                  },
+                },
+                {
+                  key: "parties",
+                  label: "Linked Parties",
+                  getValue: (r) =>
+                    r.partyLinks.map((pl) => pl.party.displayName).join(", ") || "—",
+                },
+              ],
+              rows: activeItems,
+            })}
+          />
           <Link
             href="/dashboard/data-centre/parties"
             className="px-3 py-2 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-1.5"
@@ -468,15 +526,7 @@ export function QualityMasterClient() {
                         )}
                       </td>
                       <td className="py-2.5 px-3 whitespace-nowrap">
-                        <span
-                          className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
-                            q.tapeType === "LPP"
-                              ? "bg-amber-50 text-amber-800 border-amber-200"
-                              : q.tapeType === "PP"
-                                ? "bg-sky-50 text-sky-800 border-sky-200"
-                                : "bg-slate-100 text-slate-700 border-slate-200"
-                          }`}
-                        >
+                        <span className="px-2 py-0.5 rounded text-[10px] font-bold border bg-slate-100 text-slate-800 border-slate-200">
                           {q.tapeType}
                         </span>
                       </td>
@@ -497,12 +547,12 @@ export function QualityMasterClient() {
                         ) : (
                           <div className="flex items-center gap-1">
                             {hasWithRp && (
-                              <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-semibold">
+                              <span className="px-1.5 py-0.5 rounded bg-slate-900 text-white border border-slate-900 text-[10px] font-semibold">
                                 WITH RP
                               </span>
                             )}
                             {hasWithoutRp && (
-                              <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 text-[10px] font-semibold">
+                              <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200 text-[10px] font-semibold">
                                 NO RP
                               </span>
                             )}
@@ -649,17 +699,46 @@ export function QualityMasterClient() {
             </div>
 
             <form onSubmit={handleSave} className="p-5 space-y-4 text-xs">
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                <div className="md:col-span-2">
+              <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+                <div>
                   <label className="block font-semibold text-slate-700 mb-1">
-                    Canonical Quality Code *
+                    Auto Quality Code
                   </label>
+                  <div className="px-3 py-2 border border-slate-200 rounded-lg bg-slate-100 font-mono font-bold text-slate-900 select-all">
+                    {editing ? editing.qualityId : nextAutoQualityId}
+                  </div>
+                </div>
+                <div className="md:col-span-2">
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block font-semibold text-slate-700">
+                      Specification Code
+                    </label>
+                    {!editing && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const built = buildStructuredQualityCode({
+                            vendor,
+                            tapeType,
+                            colour,
+                            denier,
+                            reedSpaceCm,
+                            grade: gradeToken,
+                          });
+                          if (built) setCode(built);
+                        }}
+                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-700 hover:text-slate-900 cursor-pointer"
+                      >
+                        <Sparkles className="h-3 w-3" />
+                        Auto-fill from specs
+                      </button>
+                    )}
+                  </div>
                   <input
                     type="text"
-                    required
                     value={code}
                     onChange={(e) => setCode(e.target.value)}
-                    placeholder="e.g. UTCL/PP/Y/490/76/S1"
+                    placeholder="Leave blank to auto-generate or type UTCL/PP/Y/490/76/S1"
                     className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono font-bold"
                   />
                 </div>

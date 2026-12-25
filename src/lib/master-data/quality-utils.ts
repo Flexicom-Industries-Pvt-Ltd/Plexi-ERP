@@ -86,6 +86,40 @@ export function formatSequentialCode(prefix: string, n: number, padLength = 3): 
   return `${prefix}${String(Math.max(1, n)).padStart(padLength, "0")}`;
 }
 
+/**
+ * Composes a standardized specification code (e.g. "UTCL/PP/WHT/500/76/S1") from quality attributes.
+ */
+export function buildStructuredQualityCode(params: {
+  vendor?: string | null;
+  tapeType?: string | null;
+  colour?: string | null;
+  denier?: number | string | null;
+  reedSpaceCm?: number | string | null;
+  grade?: string | null;
+}): string {
+  const cleanToken = (v?: string | number | null) =>
+    v !== undefined && v !== null ? String(v).trim().toUpperCase().replace(/\s+/g, "") : "";
+
+  const colorToken = (raw?: string | null) => {
+    const c = cleanToken(raw);
+    if (!c) return "";
+    if (c === "WHITE" || c === "WHT") return "WHT";
+    if (c === "YELLOW" || c === "YLO" || c === "YL") return "YL";
+    return c;
+  };
+
+  const parts = [
+    cleanToken(params.vendor),
+    cleanToken(params.tapeType || "PP"),
+    colorToken(params.colour),
+    cleanToken(params.denier),
+    cleanToken(params.reedSpaceCm),
+    cleanToken(params.grade),
+  ].filter(Boolean);
+
+  return parts.join("/");
+}
+
 export interface QualityLike {
   id?: string;
   qualityId?: string | null;

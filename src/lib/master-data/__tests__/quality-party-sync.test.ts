@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildStructuredQualityCode,
   canonicalizeQualityCode,
   formatPartyDisplayName,
   formatSequentialCode,
@@ -62,5 +63,27 @@ describe("quality-utils (Unified Quality Master & Party Master normalization)", 
     expect(resolveQualityFromCatalog("ultr/pp/ylo/490/76/s1", catalog)?.qualityId).toBe("Q001");
     expect(resolveQualityFromCatalog("BVCL/LPP/YLO/500/67/HC", catalog)?.qualityId).toBe("Q002");
     expect(resolveQualityFromCatalog("UNKNOWN/CODE", catalog)).toBeNull();
+  });
+
+  it("composes structured quality codes from specs cleanly", () => {
+    expect(
+      buildStructuredQualityCode({
+        vendor: "utcl",
+        tapeType: "pp",
+        colour: "Yellow",
+        denier: 490,
+        reedSpaceCm: 76,
+        grade: "s1",
+      })
+    ).toBe("UTCL/PP/YL/490/76/S1");
+    expect(
+      buildStructuredQualityCode({
+        vendor: "amb",
+        tapeType: "lpp",
+        colour: "White",
+        denier: 500,
+        reedSpaceCm: 64,
+      })
+    ).toBe("AMB/LPP/WHT/500/64");
   });
 });

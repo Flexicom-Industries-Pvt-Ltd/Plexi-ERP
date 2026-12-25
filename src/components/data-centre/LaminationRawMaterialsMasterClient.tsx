@@ -26,6 +26,7 @@ import {
 import { toast } from "sonner";
 import { LaminationRawMaterialItem } from "@/lib/lamination/lamination-raw-material-types";
 import { useModulePermissions } from "@/components/providers/PermissionsProvider";
+import { DataCentreExportActions } from "@/components/data-centre/DataCentreExportActions";
 
 export function LaminationRawMaterialsClient() {
   const { canCreate, canUpdate, canDelete } = useModulePermissions([
@@ -213,7 +214,7 @@ export function LaminationRawMaterialsClient() {
                 {items.filter((i) => i.isActive).length}
               </h3>
             </div>
-            <div className="h-10 w-10 rounded-full bg-sky-50 text-sky-600 flex items-center justify-center">
+            <div className="h-10 w-10 rounded-full bg-slate-100 text-slate-700 flex items-center justify-center">
               <Layers className="h-5 w-5" />
             </div>
           </CardContent>
@@ -262,16 +263,42 @@ export function LaminationRawMaterialsClient() {
           />
         </div>
 
-        {canCreate && (
-          <Button
-            onClick={openAddModal}
-            size="sm"
-            className="h-9 px-3 text-xs bg-sky-600 hover:bg-sky-700 text-white font-medium"
-          >
-            <Plus className="h-3.5 w-3.5 mr-1" />
-            Add Raw Material
-          </Button>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          <DataCentreExportActions
+            disabled={isLoading}
+            getConfig={() => ({
+              moduleKey: "LAMINATION-RM",
+              title: "Lamination Raw Material Master",
+              subtitle: "Coating Material Grades & Standard Mix Percentages",
+              filtersSummary: search.trim() ? `Search: ${search.trim()}` : undefined,
+              summaryStats: [
+                { label: "Total Items", value: items.length },
+                { label: "Active", value: items.filter((i) => i.isActive).length },
+                { label: "Total Mix %", value: `${totalPercentage}%` },
+              ],
+              columns: [
+                { key: "sequence", label: "Seq", align: "center", getValue: (i) => i.sequence },
+                { key: "name", label: "Raw Material", getValue: (i) => i.name },
+                { key: "code", label: "Code / Grade", getValue: (i) => i.code || "—" },
+                { key: "percentage", label: "Mix %", align: "right", getValue: (i) => `${i.percentage}%` },
+                { key: "unit", label: "Unit", align: "center", getValue: (i) => i.unit },
+                { key: "remarks", label: "Remarks", getValue: (i) => i.remarks || "—" },
+                { key: "status", label: "Status", align: "center", getValue: (i) => (i.isActive ? "Active" : "Inactive") },
+              ],
+              rows: filteredItems,
+            })}
+          />
+          {canCreate && (
+            <Button
+              onClick={openAddModal}
+              size="sm"
+              className="h-9 px-3 text-xs bg-slate-900 hover:bg-slate-800 text-white font-medium cursor-pointer"
+            >
+              <Plus className="h-3.5 w-3.5 mr-1" />
+              Add Raw Material
+            </Button>
+          )}
+        </div>
       </div>
 
       {/* Raw Materials Master Table */}

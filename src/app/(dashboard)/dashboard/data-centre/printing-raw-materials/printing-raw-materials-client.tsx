@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { PrintingRawMaterialMasterItem } from "@/lib/printing/printing-types";
 import { useModulePermissions } from "@/components/providers/PermissionsProvider";
+import { DataCentreExportActions } from "@/components/data-centre/DataCentreExportActions";
 
 export function PrintingRawMaterialsClient() {
   const { canCreate, canUpdate, canDelete } = useModulePermissions([
@@ -197,28 +198,28 @@ export function PrintingRawMaterialsClient() {
 
         <div className="bg-white border border-slate-200 rounded-lg p-4 shadow-xs">
           <div className="flex items-center justify-between text-slate-500 text-xs font-medium uppercase tracking-wider">
-            <span>Inks & Shades</span>
-            <Tag className="w-4 h-4 text-purple-600" />
+            <span>Inks &amp; Shades</span>
+            <Tag className="w-4 h-4 text-slate-600" />
           </div>
-          <div className="text-2xl font-bold text-purple-700 mt-2">{stats.inks}</div>
+          <div className="text-2xl font-bold text-slate-900 mt-2">{stats.inks}</div>
           <div className="text-xs text-slate-500 mt-1">Flexo print inks</div>
         </div>
 
         <div className="bg-white border border-slate-200 rounded-lg p-4 shadow-xs">
           <div className="flex items-center justify-between text-slate-500 text-xs font-medium uppercase tracking-wider">
-            <span>Solvents & Thinners</span>
-            <SlidersHorizontal className="w-4 h-4 text-amber-600" />
+            <span>Solvents &amp; Thinners</span>
+            <SlidersHorizontal className="w-4 h-4 text-slate-600" />
           </div>
-          <div className="text-2xl font-bold text-amber-700 mt-2">{stats.solvents}</div>
+          <div className="text-2xl font-bold text-slate-900 mt-2">{stats.solvents}</div>
           <div className="text-xs text-slate-500 mt-1">Ethyl Acetate, Methanol</div>
         </div>
 
         <div className="bg-white border border-slate-200 rounded-lg p-4 shadow-xs">
           <div className="flex items-center justify-between text-slate-500 text-xs font-medium uppercase tracking-wider">
             <span>0.82 L to Kg Rule</span>
-            <Scale className="w-4 h-4 text-blue-600" />
+            <Scale className="w-4 h-4 text-slate-600" />
           </div>
-          <div className="text-2xl font-bold text-blue-700 mt-2">{stats.litreItems}</div>
+          <div className="text-2xl font-bold text-slate-900 mt-2">{stats.litreItems}</div>
           <div className="text-xs text-slate-500 mt-1">Automated conversion</div>
         </div>
       </div>
@@ -274,6 +275,33 @@ export function PrintingRawMaterialsClient() {
             />
             Show Inactive
           </label>
+
+          <DataCentreExportActions
+            disabled={loading}
+            getConfig={() => ({
+              moduleKey: "PRINTING-RM",
+              title: "Printing Raw Material Master",
+              subtitle: "Flexo Inks, Solvents, Density Rules & Target Mileage",
+              filtersSummary: categoryFilter !== "ALL" ? `Category: ${categoryFilter}` : undefined,
+              summaryStats: [
+                { label: "Total Materials", value: stats.total },
+                { label: "Inks", value: stats.inks },
+                { label: "Solvents", value: stats.solvents },
+                { label: "0.82 Rule Items", value: stats.litreItems },
+              ],
+              columns: [
+                { key: "code", label: "Code", getValue: (i) => i.code || "—" },
+                { key: "name", label: "Material Name", getValue: (i) => i.name },
+                { key: "category", label: "Category", align: "center", getValue: (i) => i.category },
+                { key: "unit", label: "Unit", align: "center", getValue: (i) => i.unit },
+                { key: "conversion", label: "Density Factor", align: "right", getValue: (i) => i.conversionFactor },
+                { key: "ratio", label: "Default Ratio", align: "right", getValue: (i) => i.defaultRatio },
+                { key: "mileage", label: "Target Mileage", align: "right", getValue: (i) => i.targetMileage },
+                { key: "status", label: "Status", align: "center", getValue: (i) => (i.isActive ? "Active" : "Inactive") },
+              ],
+              rows: filteredItems,
+            })}
+          />
 
           {canCreate && (
             <button
