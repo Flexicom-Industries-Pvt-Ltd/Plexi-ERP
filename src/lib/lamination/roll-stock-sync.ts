@@ -107,3 +107,28 @@ export async function getRollsConsumedByPrinting(): Promise<Set<string>> {
   });
   return buildConsumedPrintingRollSet(printedEntries);
 }
+
+const PG_INT4_MAX = 2_147_483_647;
+
+/**
+ * Parses an explicit loomNumber query param safely within PostgreSQL INT4 bounds.
+ */
+export function parseSafeLoomNumberFilter(raw?: string | null): number | null {
+  const trimmed = (raw || "").trim();
+  if (!/^\d{1,9}$/.test(trimmed)) return null;
+  const n = Number(trimmed);
+  return Number.isInteger(n) && n > 0 && n <= PG_INT4_MAX ? n : null;
+}
+
+/**
+ * Extracts a loom number from free-text search only when the query itself is a
+ * short loom number (e.g. "88", "#88", "loom 88"), preventing roll numbers such as
+ * "ROL-202612-00110" ("20261200110") from overflowing PostgreSQL INT4 filters.
+ */
+export function parseLoomNumberFromSearch(raw?: string | null): number | null {
+  const trimmed = (raw || "").trim();
+  const match = trimmed.match(/^(?:loom\s*#?\s*|#)?(\d{1,4})$/i);
+  if (!match) return null;
+  const n = Number(match[1]);
+  return Number.isInteger(n) && n > 0 && n <= PG_INT4_MAX ? n : null;
+}
