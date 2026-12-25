@@ -362,6 +362,21 @@ export async function POST(request: NextRequest) {
       },
       clientId: body.clientId,
     });
+    // Notify Lam Roll Stock and Loom Roll Stock views immediately of roll deductions
+    emitProductionSync({
+      module: "lamination",
+      sheet: "lam-roll-stock",
+      action: "UPDATE",
+      date,
+      user: { name: authResult.session?.user?.name || "Printing Operator" },
+    });
+    emitProductionSync({
+      module: "loom",
+      sheet: "roll-stock",
+      action: "UPDATE",
+      date,
+      user: { name: authResult.session?.user?.name || "Printing Operator" },
+    });
 
     return NextResponse.json({
       success: true,

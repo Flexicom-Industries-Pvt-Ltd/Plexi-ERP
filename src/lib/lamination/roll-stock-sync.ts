@@ -55,6 +55,9 @@ export function isLoomRollConsumed(
  * Any matching LoomRollCuttingEntry is excluded from Loom Roll Stock & Lamination available dropdowns.
  */
 export async function getLoomRollsConsumedByLamination(): Promise<ConsumedLoomRollFilter> {
+  if (!db?.laminationProductionEntry?.findMany) {
+    return { consumedEntryIds: new Set(), consumedRollNumbers: new Set() };
+  }
   const laminatedEntries = await db.laminationProductionEntry.findMany({
     where: {
       OR: [
@@ -69,4 +72,38 @@ export async function getLoomRollsConsumedByLamination(): Promise<ConsumedLoomRo
   });
 
   return buildConsumedLoomRollFilter(laminatedEntries);
+}
+
+export function buildConsumedPrintingRollSet(
+  entries: ReadonlyArray<{ rollNumber?: string | null }>
+): Set<string> {
+  const consumed = new Set<string>();
+  for (const entry of entries) {
+    const norm = normalizeRollNumberKey(entry.rollNumber);
+    if (norm) consumed.add(norm);
+  }
+  return consumed;
+}
+
+export function isRollConsumedByPrinting(
+  rollNumber: string | null | undefined,
+  consumedSet: ReadonlySet<string>
+): boolean {
+  const norm = normalizeRollNumberKey(rollNumber);
+  return norm.length > 0 && consumedSet.has(norm);
+}
+
+/**
+ * Fetches all roll numbers already used/printed in Printing Daily Production Reports.
+ * Matching rolls are deducted from Lam Roll Stock, Loom Roll Stock, Lamination & Printing dropdowns.
+ */
+export async function getRollsConsumedByPrinting(): Promise<Set<string>> {
+  if (!db?.printingDailyReportEntry?.findMany) {
+    return new Set<string>();
+  }
+  const printedEntries = await db.printingDailyReportEntry.findMany({
+    where: { rollNumber: { not: "" } },
+    select: { rollNumber: true },
+  });
+  return buildConsumedPrintingRollSet(printedEntries);
 }
