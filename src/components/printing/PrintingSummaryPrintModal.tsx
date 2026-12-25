@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { PrintingProductionSummaryResult } from "@/lib/printing/printing-types";
+import { formatPrintingMachineLabel, PrintingProductionSummaryResult } from "@/lib/printing/printing-types";
 import {
   generatePrintingSummaryHtml,
 } from "@/lib/printing/print-printing-summary";
@@ -22,6 +22,11 @@ export function PrintingSummaryPrintModal({
   data,
 }: PrintingSummaryPrintModalProps) {
   if (!open || !data) return null;
+
+  const machineLabel =
+    data.machineNo && data.machineNo !== "ALL"
+      ? formatPrintingMachineLabel(data.machineNo)
+      : "All Machines";
 
   const periodText =
     data.startDate && data.endDate
@@ -141,6 +146,7 @@ export function PrintingSummaryPrintModal({
 
               {/* Metadata strip */}
               <div className="mt-3 pt-2 border-t border-slate-200 flex flex-wrap items-center justify-between text-xs text-slate-600 font-medium">
+                <div>Machine: <strong className="text-slate-900">{machineLabel}</strong></div>
                 <div>Period: <strong className="text-slate-900">{periodText}</strong></div>
                 <div>Shifts Recorded: <strong className="text-slate-900">{data.overall.totalReports}</strong></div>
                 <div>Total Rolls: <strong className="text-slate-900">{data.overall.totalRolls}</strong></div>

@@ -1,6 +1,10 @@
-import { PrintingProductionSummaryResult } from "./printing-types";
+import { formatPrintingMachineLabel, PrintingProductionSummaryResult } from "./printing-types";
 
 export function generatePrintingSummaryHtml(data: PrintingProductionSummaryResult): string {
+  const machineLabel =
+    data.machineNo && data.machineNo !== "ALL"
+      ? formatPrintingMachineLabel(data.machineNo)
+      : "All Machines";
   const origin = typeof window !== "undefined" ? window.location.origin : "";
   const genTimestamp = new Date().toLocaleString("en-IN", {
     day: "2-digit",
@@ -255,6 +259,7 @@ export function generatePrintingSummaryHtml(data: PrintingProductionSummaryResul
       <div class="company-sub">SIDCO INDUSTRIAL ESTATE, PHASE-II, KATHUA (J&K) 184143 • PRINTING DIVISION</div>
       <div class="doc-main-heading">PRINTING PRODUCTION & DISPATCH SUMMARY REPORT</div>
       <div class="doc-meta-strip">
+        <span>Machine: <strong>${machineLabel}</strong></span>
         <span>Period: <strong>${periodText}</strong></span>
         <span>Total Shift Reports: <strong>${data.overall.totalReports}</strong></span>
         <span>Generated: <strong>${genTimestamp}</strong></span>

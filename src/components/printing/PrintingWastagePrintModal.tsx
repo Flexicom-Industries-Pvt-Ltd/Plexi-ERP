@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { PrintingWastageReportData, calculatePrintingWastage } from "@/lib/printing/printing-types";
+import { formatPrintingMachineLabel, PrintingWastageReportData, calculatePrintingWastage } from "@/lib/printing/printing-types";
 import {
   generatePrintingWastageHtml,
 } from "@/lib/printing/print-printing-wastage";
@@ -29,8 +29,10 @@ export function PrintingWastagePrintModal({
     data.printFabricWasteKg
   );
 
+  const machineLabel = formatPrintingMachineLabel(data.machineNo);
+  const machineTag = (data.machineNo || "Machine-1").toUpperCase().replace(/[^A-Z0-9]/g, "");
   const docDate = (data.date || new Date().toISOString().slice(0, 10)).replace(/[^a-zA-Z0-9]/g, "");
-  const docRef = `PRN-WS-${docDate}-${(data.shiftName || "SHIFT").toUpperCase().replace(/\s+/g, "")}`;
+  const docRef = `PRN-WS-${machineTag}-${docDate}-${(data.shiftName || "SHIFT").toUpperCase().replace(/\s+/g, "")}`;
   const genTimestamp = new Date().toLocaleString("en-IN", {
     day: "2-digit",
     month: "short",
@@ -54,14 +56,15 @@ export function PrintingWastagePrintModal({
     baseRef: docRef,
     sourceModule: "PRINTING",
     docType: "WASTAGE_REPORT",
-    title: `Printing Wastage Report (${data.date})`,
+    title: `Printing ${machineLabel} Wastage Report (${data.date})`,
     businessDate: data.date || null,
     shiftName: data.shiftName || null,
-    referenceTag: `${calc.totalWastageKg.toFixed(1)} Kg`,
-    sourceUrl: "/dashboard/production/printing/wastage",
+    referenceTag: `${machineLabel} • ${calc.totalWastageKg.toFixed(1)} Kg`,
+    sourceUrl: `/dashboard/production/printing/wastage?date=${encodeURIComponent(data.date)}&shift=${encodeURIComponent(data.shiftName)}&machine=${encodeURIComponent(data.machineNo || "Machine-1")}`,
     summarySnapshot: {
       date: data.date,
       shiftName: data.shiftName,
+      machineNo: data.machineNo || "Machine-1",
       status: data.status || "DRAFT",
       totalWastageKg: calc.totalWastageKg,
       totalWastagePct: calc.totalWastagePct,
@@ -168,6 +171,7 @@ export function PrintingWastagePrintModal({
               {/* Metadata strip */}
               <div className="mt-3 pt-2 border-t border-slate-200 flex flex-wrap items-center justify-between text-xs text-slate-600 font-medium">
                 <div>Doc Ref: <strong className="text-slate-900">{docRef}</strong></div>
+                <div>Machine: <strong className="text-slate-900">{machineLabel}</strong></div>
                 <div>Date: <strong className="text-slate-900">{data.date}</strong></div>
                 <div>Shift: <strong className="text-slate-900">{data.shiftName}</strong></div>
                 <div>Operator: <strong className="text-slate-900">{data.operatorName || "—"}</strong></div>

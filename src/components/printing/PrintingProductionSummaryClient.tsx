@@ -27,6 +27,7 @@ export function PrintingProductionSummaryClient() {
   const [dateFrom, setDateFrom] = useState<string>("");
   const [dateTo, setDateTo] = useState<string>("");
   const [shiftName, setShiftName] = useState<string>("ALL");
+  const [machineNo, setMachineNo] = useState<string>("ALL");
   const [customerSearch, setCustomerSearch] = useState<string>("");
   const [qualitySearch, setQualitySearch] = useState<string>("");
 
@@ -43,6 +44,7 @@ export function PrintingProductionSummaryClient() {
       if (dateFrom) params.set("dateFrom", dateFrom);
       if (dateTo) params.set("dateTo", dateTo);
       if (shiftName && shiftName !== "ALL") params.set("shiftName", shiftName);
+      if (machineNo && machineNo !== "ALL") params.set("machineNo", machineNo);
       if (customerSearch) params.set("companyName", customerSearch);
       if (qualitySearch) params.set("quality", qualitySearch);
 
@@ -58,7 +60,7 @@ export function PrintingProductionSummaryClient() {
     } finally {
       setLoading(false);
     }
-  }, [dateFrom, dateTo, shiftName, customerSearch, qualitySearch]);
+  }, [dateFrom, dateTo, shiftName, machineNo, customerSearch, qualitySearch]);
 
   useEffect(() => {
     fetchSummary();
@@ -101,6 +103,7 @@ export function PrintingProductionSummaryClient() {
     setDateFrom("");
     setDateTo("");
     setShiftName("ALL");
+    setMachineNo("ALL");
     setCustomerSearch("");
     setQualitySearch("");
   };
@@ -165,7 +168,7 @@ export function PrintingProductionSummaryClient() {
         </div>
 
         {/* Filter Bar */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 pt-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-3 pt-4">
           <div>
             <label className="block text-[11px] font-bold uppercase text-slate-600 mb-1">
               From Date
@@ -203,6 +206,21 @@ export function PrintingProductionSummaryClient() {
               <option value="Day Shift">Day Shift</option>
               <option value="Night Shift">Night Shift</option>
               <option value="General Shift">General Shift</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-bold uppercase text-slate-600 mb-1">
+              Machine
+            </label>
+            <select
+              value={machineNo}
+              onChange={(e) => setMachineNo(e.target.value)}
+              className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-md focus:ring-1 focus:ring-primary bg-white font-medium"
+            >
+              <option value="ALL">All Machines</option>
+              <option value="Machine-1">Machine 1</option>
+              <option value="Machine-2">Machine 2</option>
             </select>
           </div>
 

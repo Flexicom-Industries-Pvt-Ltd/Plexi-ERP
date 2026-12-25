@@ -77,8 +77,8 @@ export function PrintingDailyReportClient() {
   const { canWrite, canDelete } = useModulePermissions(["PRINTING", "PRODUCTION"]);
   const [date, setDate] = useState<string>(format(new Date(), "yyyy-MM-dd"));
   const [shiftName, setShiftName] = useState<string>("Day Shift");
-  // Machine No is removed from UI as requested, defaults to "Machine-1" under the hood
-  const machineNo = "Machine-1";
+  // Machine No is removed from UI as requested? No — Printing has 2 machines: Machine-1 and Machine-2
+  const [machineNo, setMachineNo] = useState<string>("Machine-1");
 
   const [operatorName, setOperatorName] = useState<string>("");
   const [supervisorName, setSupervisorName] = useState<string>("");
@@ -91,8 +91,10 @@ export function PrintingDailyReportClient() {
     const sp = new URLSearchParams(window.location.search);
     const d = sp.get("date");
     const s = sp.get("shift");
+    const m = sp.get("machine");
     if (d && /^\d{4}-\d{2}-\d{2}$/.test(d)) setDate(d);
     if (s) setShiftName(s);
+    if (m === "Machine-1" || m === "Machine-2") setMachineNo(m);
   }, []);
   const [remarks, setRemarks] = useState<string>("");
 
@@ -419,6 +421,22 @@ export function PrintingDailyReportClient() {
     markLocalEditRef.current?.();
     autoSave.markDirtyAndSchedule();
   }, [autoSave.markDirtyAndSchedule]);
+
+  const handleScopeSwitch = useCallback(
+    async (applyChange: () => void) => {
+      if (hasUnsavedLocalEditsRef.current || autoSave.isDirtyRef.current) {
+        await autoSave.flush();
+      } else {
+        autoSave.cancel();
+      }
+      activeFocusedCellRef.current = null;
+      lastSavedPayloadRef.current = "";
+      hasUnsavedLocalEditsRef.current = false;
+      deletedEntryIdsRef.current.clear();
+      applyChange();
+    },
+    [autoSave]
+  );
 
   useEffect(() => {
     isInitialLoadRef.current = true;
@@ -861,8 +879,8 @@ export function PrintingDailyReportClient() {
           </div>
         </div>
 
-        {/* Metadata Filter Strip (Machine Number removed as requested) */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-4 pt-4 border-t border-slate-100">
+        {/* Metadata Filter Strip (Date, Shift, Machine 1/2, Operator, Supervisor) */}
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 mt-4 pt-4 border-t border-slate-100">
           <div>
             <label className="flex items-center gap-1 text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-1">
               <CalendarIcon className="h-3 w-3" /> Date
@@ -870,7 +888,10 @@ export function PrintingDailyReportClient() {
             <input
               type="date"
               value={date}
-              onChange={(e) => setDate(e.target.value)}
+              onChange={(e) => {
+                const next = e.target.value;
+                void handleScopeSwitch(() => setDate(next));
+              }}
               className="w-full px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold text-slate-800 focus:bg-white focus:outline-none focus:ring-1 focus:ring-primary"
             />
           </div>
@@ -881,11 +902,39 @@ export function PrintingDailyReportClient() {
             </label>
             <UniversalShiftSelector
               value={shiftName}
-              onChange={(val) => setShiftName(val)}
+              onChange={(val) => {
+                void handleScopeSwitch(() => setShiftName(val));
+              }}
               mode="byName"
               showIcon={false}
               selectClassName="px-3 py-1.5 bg-slate-50 border-slate-200 font-semibold"
             />
+          </div>
+
+          <div>
+            <label className="flex items-center gap-1 text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-1">
+              <Printer className="h-3 w-3" /> Machine
+            </label>
+            <div className="grid grid-cols-2 gap-1 bg-slate-100 p-1 rounded-lg border border-slate-200 h-[34px]">
+              {(["Machine-1", "Machine-2"] as const).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => {
+                    if (machineNo !== m) {
+                      void handleScopeSwitch(() => setMachineNo(m));
+                    }
+                  }}
+                  className={`rounded-md text-[11px] font-bold transition-colors cursor-pointer ${
+                    machineNo === m
+                      ? "bg-slate-900 text-white shadow-2xs"
+                      : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  {m === "Machine-1" ? "Machine 1" : "Machine 2"}
+                </button>
+              ))}
+            </div>
           </div>
 
           <div>

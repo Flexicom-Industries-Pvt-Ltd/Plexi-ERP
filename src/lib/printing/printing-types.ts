@@ -1,3 +1,12 @@
+export const PRINTING_MACHINES = ["Machine-1", "Machine-2"] as const;
+export type PrintingMachineNo = (typeof PRINTING_MACHINES)[number];
+
+export function formatPrintingMachineLabel(machineNo?: string | null): string {
+  const raw = (machineNo || "Machine-1").trim();
+  if (/^all$/i.test(raw)) return "All Machines";
+  return raw.replace(/^Machine-(\d+)$/i, "Machine $1");
+}
+
 export interface PrintingReportItem {
   id?: string;
   sequence: number;
@@ -147,6 +156,7 @@ export interface PrintingRawMaterialReportData {
   id?: string;
   date: string;
   shiftName: string;
+  machineNo?: string;
   operatorName?: string;
   operatorId?: string;
   supervisorName?: string;
@@ -274,6 +284,7 @@ export interface PrintingWastageReportData {
   id?: string;
   date: string;
   shiftName: string;
+  machineNo?: string;
   operatorName?: string;
   operatorId?: string;
   supervisorName?: string;
@@ -353,6 +364,7 @@ export interface ShiftPrintingHistoryItem {
   id: string;
   date: string;
   shiftName: string;
+  machineNo?: string;
   operatorName?: string;
   supervisorName?: string;
   totalRolls: number;
@@ -366,6 +378,7 @@ export interface ShiftPrintingHistoryItem {
 export interface PrintingProductionSummaryResult {
   startDate: string;
   endDate: string;
+  machineNo?: string;
   overall: {
     totalReports: number;
     totalRolls: number;
