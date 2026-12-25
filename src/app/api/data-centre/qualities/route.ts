@@ -2,11 +2,17 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { requireApiAuth } from "@/lib/api-auth";
 import { Module } from "@/generated/prisma";
+import { resolveQualityFromCatalog } from "@/lib/master-data/quality-party-sync";
 
 export const dynamic = "force-dynamic";
 
 export interface UniversalQualityOption {
   code: string;
+  qualityId?: string;
+  qualityMasterId?: string;
+  aliases?: string[];
+  assignedLooms?: number[];
+  partyDestinations?: string[];
   label?: string;
   tapeType?: string;
   colour?: string;
@@ -15,7 +21,7 @@ export interface UniversalQualityOption {
   size?: string;
   recipeGroup?: string;
   remarks?: string;
-  source?: "recipe" | "loom_mapping" | "party_printing" | "production";
+  source?: "quality_master" | "recipe" | "loom_mapping" | "party_printing" | "production";
 }
 
 export async function GET(request: NextRequest) {
@@ -40,6 +46,7 @@ export async function GET(request: NextRequest) {
     const search = searchParams.get("search")?.trim().toLowerCase();
 
     const [
+      qualityMasters,
       recipes,
       mappings,
       partyDetails,
@@ -49,6 +56,22 @@ export async function GET(request: NextRequest) {
       convEntries,
       valvEntries,
     ] = await Promise.all([
+      db.qualityMaster.findMany({
+        where: { isActive: true },
+        include: {
+          loomMappings: {
+            where: { isActive: true },
+            select: { loomNumbers: true },
+          },
+          partyLinks: {
+            where: { isActive: true },
+            include: {
+              party: { select: { displayName: true } },
+            },
+          },
+        },
+        orderBy: { qualityId: "asc" },
+      }),
       db.tapePlantRecipe.findMany({
         where: { isActive: true },
         select: {
@@ -121,14 +144,29 @@ export async function GET(request: NextRequest) {
     const registerQuality = (item: UniversalQualityOption) => {
       const trimmed = (item.code || "").trim();
       if (!trimmed) return;
-      const key = trimmed.toUpperCase();
+
+      // Resolve variant spelling onto canonical QualityMaster if known
+      const masterMatch = resolveQualityFromCatalog(trimmed, qualityMasters);
+      const canonicalCode = masterMatch ? masterMatch.code : trimmed;
+      const key = canonicalCode.toUpperCase();
       const existing = qualityMap.get(key);
+
       if (!existing) {
-        qualityMap.set(key, { ...item, code: trimmed });
+        qualityMap.set(key, {
+          ...item,
+          code: canonicalCode,
+          qualityId: item.qualityId || masterMatch?.qualityId,
+          qualityMasterId: item.qualityMasterId || masterMatch?.id,
+          aliases: item.aliases || masterMatch?.aliases,
+        });
       } else {
-        // Merge enriched metadata
         qualityMap.set(key, {
           code: existing.code,
+          qualityId: item.qualityId || existing.qualityId,
+          qualityMasterId: item.qualityMasterId || existing.qualityMasterId,
+          aliases: item.aliases || existing.aliases,
+          assignedLooms: item.assignedLooms || existing.assignedLooms,
+          partyDestinations: item.partyDestinations || existing.partyDestinations,
           label: item.label || existing.label,
           tapeType: item.tapeType || existing.tapeType,
           colour: item.colour || existing.colour,
@@ -141,6 +179,36 @@ export async function GET(request: NextRequest) {
         });
       }
     };
+
+    // 0. Canonical QualityMaster (Authoritative ID Q001.., Looms, Parties)
+    qualityMasters.forEach((qm) => {
+      const looms = Array.from(
+        new Set(qm.loomMappings.flatMap((m) => m.loomNumbers || []))
+      ).sort((a, b) => a - b);
+      const partyDests = qm.partyLinks.map((l) => l.party.displayName);
+      registerQuality({
+        code: qm.code,
+        qualityId: qm.qualityId,
+        qualityMasterId: qm.id,
+        aliases: qm.aliases,
+        assignedLooms: looms,
+        partyDestinations: partyDests,
+        label: partyDests.length > 0 ? partyDests.slice(0, 2).join(", ") : undefined,
+        tapeType: qm.tapeType,
+        colour: qm.colour || undefined,
+        colorGroup: qm.colorGroup || undefined,
+        denier: qm.denier,
+        size: qm.reedSpaceCm
+          ? `${qm.reedSpaceCm} cm`
+          : qm.spacerSize
+            ? `${qm.spacerSize}`
+            : qm.tapeWidth
+              ? `${qm.tapeWidth}mm`
+              : undefined,
+        remarks: qm.remarks || undefined,
+        source: "quality_master",
+      });
+    });
 
     // 1. Floor production distinct entries
     loomRolls.forEach((r) => r.qualityType && registerQuality({ code: r.qualityType, source: "production" }));
@@ -199,6 +267,10 @@ export async function GET(request: NextRequest) {
       qualities = qualities.filter((q) => {
         return (
           q.code.toLowerCase().includes(search) ||
+          (q.qualityId && q.qualityId.toLowerCase().includes(search)) ||
+          (q.aliases && q.aliases.some((a) => a.toLowerCase().includes(search))) ||
+          (q.partyDestinations &&
+            q.partyDestinations.some((p) => p.toLowerCase().includes(search))) ||
           (q.label && q.label.toLowerCase().includes(search)) ||
           (q.tapeType && q.tapeType.toLowerCase().includes(search)) ||
           (q.colour && q.colour.toLowerCase().includes(search)) ||

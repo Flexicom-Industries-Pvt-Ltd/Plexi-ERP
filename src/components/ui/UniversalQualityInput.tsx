@@ -6,6 +6,11 @@ import { ChevronDown, X, Check, Sparkles, Loader2 } from "lucide-react";
 
 export interface UniversalQualityOption {
   code: string;
+  qualityId?: string | null;
+  qualityMasterId?: string | null;
+  aliases?: string[] | null;
+  assignedLooms?: number[] | null;
+  partyDestinations?: string[] | null;
   label?: string | null;
   tapeType?: string | null;
   colour?: string | null;
@@ -15,7 +20,7 @@ export interface UniversalQualityOption {
   reedSpaceCm?: number | null;
   recipeGroup?: string | null;
   remarks?: string | null;
-  source?: "recipe" | "loom_mapping" | "party_printing" | "production";
+  source?: "quality_master" | "recipe" | "loom_mapping" | "party_printing" | "production";
 }
 
 // Module-level cache to prevent multiple fetches across 50+ table rows
@@ -251,6 +256,9 @@ export function UniversalQualityInput({
     const q = searchQuery.trim().toLowerCase();
     return masterQualities.filter((item) => {
       const code = (item.code || "").toLowerCase();
+      const qId = (item.qualityId || "").toLowerCase();
+      const aliases = (item.aliases || []).join(" ").toLowerCase();
+      const parties = (item.partyDestinations || []).join(" ").toLowerCase();
       const label = (item.label || "").toLowerCase();
       const tapeType = (item.tapeType || "").toLowerCase();
       const colour = (item.colour || "").toLowerCase();
@@ -260,6 +268,9 @@ export function UniversalQualityInput({
       const recipeGroup = (item.recipeGroup || "").toLowerCase();
       return (
         code.includes(q) ||
+        qId.includes(q) ||
+        aliases.includes(q) ||
+        parties.includes(q) ||
         label.includes(q) ||
         tapeType.includes(q) ||
         colour.includes(q) ||
@@ -558,9 +569,22 @@ export function UniversalQualityInput({
                         <span className="w-3.5 shrink-0" />
                       )}
                       <div className="truncate">
-                        <span className="font-mono text-xs font-bold truncate">
-                          {opt.code}
-                        </span>
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          {opt.qualityId && (
+                            <span
+                              className={`shrink-0 px-1 py-0.5 rounded text-[9px] font-mono font-bold ${
+                                isSelected
+                                  ? "bg-sky-700 text-white"
+                                  : "bg-slate-200/80 text-slate-700"
+                              }`}
+                            >
+                              {opt.qualityId}
+                            </span>
+                          )}
+                          <span className="font-mono text-xs font-bold truncate">
+                            {opt.code}
+                          </span>
+                        </div>
                         {opt.label && (
                           <span
                             className={`block text-[10px] truncate ${
@@ -586,6 +610,9 @@ export function UniversalQualityInput({
                           opt.colour,
                           opt.denier ? `${opt.denier}D` : null,
                           opt.size,
+                          opt.assignedLooms && opt.assignedLooms.length > 0
+                            ? `${opt.assignedLooms.length}L`
+                            : null,
                         ]
                           .filter(Boolean)
                           .join(" • ")}

@@ -1916,9 +1916,87 @@ model TapePlantBobbinIssue {
   @@index([status])
 }
 
+model QualityMaster {
+  id                 String   @id @default(cuid())
+  qualityId          String   @unique // e.g. "Q001", "Q002"
+  code               String   @unique // Canonical quality code e.g. "AMB/PP/Y/500/76/S1"
+  aliases            String[] @default([]) // Known spelling variants mapped to this Quality
+  vendor             String?
+  tapeType           String   @default("PP") // "PP" | "LPP" | "HDPE" | "SCRAP"
+  denier             Float?
+  tapeWidth          Float?
+  strength           Float?
+  eloPercent         Float?
+  colour             String?
+  colorGroup         String?
+  bobbinMarking      String?
+  spacerSize         Float?
+  reedSpaceCm        Float?
+  mesh               String?
+  requiredAsh        Float?
+  permissibleFabAsh  Float?
+  permissibleTapeAsh Float?
+  remarks            String?
+  isActive           Boolean  @default(true)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  recipes              TapePlantRecipe[]
+  loomMappings         LoomMachineMapping[]
+  partyLinks           PartyQualityMapping[]
+  partyPrintingDetails PartyPrintingDetail[]
+
+  @@index([qualityId])
+  @@index([code])
+  @@index([tapeType])
+  @@index([isActive])
+}
+
+model PartyMaster {
+  id          String   @id @default(cuid())
+  partyCode   String   @unique // e.g. "PTY-001"
+  partyName   String   // e.g. "Ultratech"
+  destination String   // e.g. "Roorkee", "Jalandhar"
+  displayName String   // e.g. "Ultratech - Roorkee"
+  remarks     String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  qualityLinks    PartyQualityMapping[]
+  printingDetails PartyPrintingDetail[]
+
+  @@unique([partyName, destination])
+  @@index([partyName])
+  @@index([destination])
+  @@index([isActive])
+}
+
+model PartyQualityMapping {
+  id                   String        @id @default(cuid())
+  partyId              String
+  qualityMasterId      String
+  party                PartyMaster   @relation(fields: [partyId], references: [id], onDelete: Cascade)
+  qualityMaster        QualityMaster @relation(fields: [qualityMasterId], references: [id], onDelete: Cascade)
+  grade                String?
+  drumSize             String?
+  targetProductionMtrs Float?
+  remarks              String?
+  isActive             Boolean       @default(true)
+  createdAt            DateTime      @default(now())
+  updatedAt            DateTime      @updatedAt
+
+  @@unique([partyId, qualityMasterId])
+  @@index([partyId])
+  @@index([qualityMasterId])
+  @@index([isActive])
+}
+
 model TapePlantRecipe {
-  id                   String   @id @default(cuid())
-  code                 String   @unique // e.g. "AMB-NVCO/LPP/WHT/500/64/S1"
+  id                   String         @id @default(cuid())
+  qualityMasterId      String?
+  qualityMaster        QualityMaster? @relation(fields: [qualityMasterId], references: [id], onDelete: SetNull)
+  code                 String         @unique // e.g. "AMB-NVCO/LPP/WHT/500/64/S1"
   vendor               String?  // e.g. "ADANI", "CCI", "UTCL", "WONDER"
   tapeType             String   // "PP" | "LPP" | "HDPE"
   rpMode               String   @default("WITH_RP") // "WITH_RP" | "WITHOUT_RP"
@@ -1956,6 +2034,7 @@ model TapePlantRecipe {
   createdAt            DateTime @default(now())
   updatedAt            DateTime @updatedAt
 
+  @@index([qualityMasterId])
   @@index([code])
   @@index([vendor])
   @@index([tapeType])
@@ -1984,9 +2063,11 @@ model Operator {
 }
 
 model LoomMachineMapping {
-  id              String   @id @default(cuid())
-  qualityCode     String   @unique // Quality / Recipe code e.g. "wOND/LPP/WH/500/67/S1"
-  tapePlantRecipeId String? // Optional reference to TapePlantRecipe
+  id                String         @id @default(cuid())
+  qualityMasterId   String?
+  qualityMaster     QualityMaster? @relation(fields: [qualityMasterId], references: [id], onDelete: SetNull)
+  qualityCode       String         @unique // Quality / Recipe code e.g. "wOND/LPP/WH/500/67/S1"
+  tapePlantRecipeId String?        // Optional reference to TapePlantRecipe
   colorGroup      String?  // "Yellow" | "White" | "Light Green" | "Dark Green" | "Grey" | "Dark Blue" | "Light Blue"
   colour          String?  // e.g. "WHITE", "YELLOW", "MIX", "ORANGE", "WH+RED"
   denier          Float?   // e.g. 900, 850, 700, 840, 860
@@ -2004,6 +2085,7 @@ model LoomMachineMapping {
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
+  @@index([qualityMasterId])
   @@index([qualityCode])
   @@index([colorGroup])
   @@index([allocationDate])
@@ -2428,8 +2510,12 @@ model PrintingDailyReportEntry {
 }
 
 model PartyPrintingDetail {
-  id                   String   @id @default(cuid())
-  companyName          String   // Company / Party Name e.g. "Ambuja", "UltraTech"
+  id                   String         @id @default(cuid())
+  partyMasterId        String?
+  qualityMasterId      String?
+  partyMaster          PartyMaster?   @relation(fields: [partyMasterId], references: [id], onDelete: SetNull)
+  qualityMaster        QualityMaster? @relation(fields: [qualityMasterId], references: [id], onDelete: SetNull)
+  companyName          String         // Company / Party Name e.g. "Ambuja", "UltraTech"
   unitName             String?  // Unit Name e.g. "Ropar", "Unit-1"
   grade                String?  // Grade e.g. "PPC", "OPC"
   drumSize             String?  // Drum Size / Cut Length e.g. "20mm", "380mm"
@@ -2440,6 +2526,8 @@ model PartyPrintingDetail {
   createdAt            DateTime @default(now())
   updatedAt            DateTime @updatedAt
 
+  @@index([partyMasterId])
+  @@index([qualityMasterId])
   @@index([companyName])
   @@index([unitName])
   @@index([grade])

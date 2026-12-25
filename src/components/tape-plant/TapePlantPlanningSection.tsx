@@ -22,6 +22,7 @@ import {
 import dynamic from "next/dynamic";
 import { generateTapePlantPlanningExcel } from "@/lib/tape-plant/planning-export";
 import { parseRecipeQuality } from "@/lib/tape-plant/recipe-format";
+import { resolveQualityFromCatalog } from "@/lib/master-data/quality-utils";
 import { useModulePermissions } from "@/components/providers/PermissionsProvider";
 import {
   formatRpModeLabel,
@@ -584,9 +585,7 @@ export function TapePlantPlanningSection({ date, shiftId, shiftName, shifts }: T
 
   const handleRecipeCodeChange = (newCode: string) => {
     updateCurrentPlan({ recipeQuality: newCode });
-    const match = masterRecipes.find(
-      (r) => r.code?.toUpperCase() === newCode?.trim().toUpperCase()
-    );
+    const match = resolveQualityFromCatalog(newCode, masterRecipes);
     if (match) {
       applyRecipeMaster(match);
     }
@@ -762,10 +761,8 @@ export function TapePlantPlanningSection({ date, shiftId, shiftName, shifts }: T
   const totalActiveMaterialQty = currentPlan.materials.reduce((sum, m) => sum + (Number(m.quantity) || 0), 0);
   const totalActivePercentage = currentPlan.materials.reduce((sum, m) => sum + (Number(m.percentage) || 0), 0);
 
-  // Check if current recipe matches master catalog
-  const matchingMaster = masterRecipes.find(
-    (r) => r.code?.toUpperCase() === currentPlan.recipeQuality?.trim().toUpperCase()
-  );
+  // Check if current recipe matches master catalog (via exact code or QualityMaster alias)
+  const matchingMaster = resolveQualityFromCatalog(currentPlan.recipeQuality, masterRecipes);
 
   // Shift selection helper for individual rows
   const getRowShiftValue = (plan: RecipePlanItem) => {
@@ -923,9 +920,7 @@ export function TapePlantPlanningSection({ date, shiftId, shiftName, shifts }: T
     }
 
     updatePlanAt(index, { recipeQuality: newCode });
-    const match = masterRecipes.find(
-      (r) => r.code?.toUpperCase() === newCode?.trim().toUpperCase()
-    );
+    const match = resolveQualityFromCatalog(newCode, masterRecipes);
     if (match) {
       applyRecipeMasterForRow(index, match);
     }
@@ -943,9 +938,7 @@ export function TapePlantPlanningSection({ date, shiftId, shiftName, shifts }: T
   const handleRowRpModeChange = (index: number, nextMode: RecipeRpMode) => {
     const plan = recipePlans[index];
     const normalizedNext = normalizeRpMode(nextMode);
-    const match = masterRecipes.find(
-      (r) => r.code?.toUpperCase() === plan.recipeQuality?.trim().toUpperCase()
-    );
+    const match = resolveQualityFromCatalog(plan.recipeQuality, masterRecipes);
 
     if (!match) {
       updatePlanAt(index, { rpMode: normalizedNext });

@@ -7,6 +7,7 @@ import { emitProductionSync } from "@/lib/realtime/production-bus";
 import { triggerOpportunisticPhotoPrune } from "@/lib/production/photo-retention";
 import { approvedSheetLockedResponse, isSheetApproved } from "@/lib/production/approval-lock";
 import { getNormalizedShiftCandidates } from "@/lib/loom/reading-sheet-google-docs-sync";
+import { resolveQualityFromCatalog } from "@/lib/master-data/quality-utils";
 import {
   LoomRollCuttingEntryItem,
   computeRollMeters,
@@ -103,7 +104,7 @@ export async function GET(request: NextRequest) {
 
     // Fetch existing report, shifts, operators, contractors, supervisors, loom mappings, tape recipes, and last roll number concurrently
     // Fetch existing report, shifts, operators, contractors, supervisors, loom mappings, tape recipes, last roll number, and recent bobbin issues concurrently
-    const [shifts, operators, contractors, supervisors, mappings, tapeRecipes, existingReport, lastEntry, recentBobbinIssues, recentRollEntries] = await Promise.all([
+    const [shifts, operators, contractors, supervisors, mappings, qualityMasters, tapeRecipes, existingReport, lastEntry, recentBobbinIssues, recentRollEntries] = await Promise.all([
       db.shift.findMany({
         where: { isActive: true },
         orderBy: { name: "asc" },
@@ -123,6 +124,10 @@ export async function GET(request: NextRequest) {
       db.loomMachineMapping.findMany({
         where: { isActive: true },
         orderBy: [{ colorGroup: "asc" }, { qualityCode: "asc" }],
+      }),
+      db.qualityMaster.findMany({
+        where: { isActive: true },
+        select: { id: true, qualityId: true, code: true, aliases: true, denier: true, reedSpaceCm: true, colour: true, colorGroup: true },
       }),
       db.tapePlantRecipe.findMany({
         where: { isActive: true },
@@ -176,26 +181,42 @@ export async function GET(request: NextRequest) {
       size: string;
     }>();
 
+    qualityMasters.forEach((qm) => {
+      qualityMap.set(qm.code, {
+        code: qm.code,
+        colorGroup: qm.colorGroup || "Standard",
+        colour: qm.colour || "White",
+        denier: qm.denier ?? null,
+        reedSpaceCm: qm.reedSpaceCm ?? null,
+        size: qm.reedSpaceCm ? String(qm.reedSpaceCm * 10) : "",
+      });
+    });
+
     tapeRecipes.forEach((r) => {
-      qualityMap.set(r.code, {
-        code: r.code,
-        colorGroup: r.colorGroup || "Standard",
-        colour: r.colour || "White",
-        denier: r.denier ?? null,
-        reedSpaceCm: r.spacerSize ?? null,
-        size: r.spacerSize ? String(r.spacerSize * 10) : r.tapeWidth ? String(r.tapeWidth) : "",
+      const qm = resolveQualityFromCatalog(r.code, qualityMasters);
+      const targetCode = qm ? qm.code : r.code;
+      const prev = qualityMap.get(targetCode);
+      qualityMap.set(targetCode, {
+        code: targetCode,
+        colorGroup: r.colorGroup || prev?.colorGroup || "Standard",
+        colour: r.colour || prev?.colour || "White",
+        denier: r.denier ?? prev?.denier ?? null,
+        reedSpaceCm: prev?.reedSpaceCm ?? r.spacerSize ?? null,
+        size: prev?.size || (r.spacerSize ? String(r.spacerSize * 10) : r.tapeWidth ? String(r.tapeWidth) : ""),
       });
     });
 
     mappings.forEach((m) => {
-      const existing = qualityMap.get(m.qualityCode);
-      qualityMap.set(m.qualityCode, {
-        code: m.qualityCode,
+      const qm = resolveQualityFromCatalog(m.qualityCode, qualityMasters);
+      const targetCode = qm ? qm.code : m.qualityCode;
+      const existing = qualityMap.get(targetCode);
+      qualityMap.set(targetCode, {
+        code: targetCode,
         colorGroup: m.colorGroup || existing?.colorGroup || "Standard",
         colour: m.colour || existing?.colour || "White",
         denier: m.denier ?? existing?.denier ?? null,
         reedSpaceCm: m.reedSpaceCm ?? existing?.reedSpaceCm ?? null,
-        size: m.reedSpaceCm ? String(m.reedSpaceCm * 10) : m.tapeWidth ? String(m.tapeWidth) : existing?.size || "",
+        size: m.reedSpaceCm ? String(m.reedSpaceCm * 10) : existing?.size || (m.tapeWidth ? String(m.tapeWidth) : ""),
       });
     });
 

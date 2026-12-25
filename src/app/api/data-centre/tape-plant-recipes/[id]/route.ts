@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { requireApiAuth } from "@/lib/api-auth";
 import { Module } from "@/generated/prisma";
 import { logEvent } from "@/lib/logging";
+import { ensureQualityMasterForCode } from "@/lib/master-data/quality-party-sync";
 import { normalizeRpMode } from "@/lib/tape-plant/material-names";
 import {
   calculatePermissibleTapeAsh,
@@ -268,6 +269,32 @@ export async function PUT(
       },
     });
 
+    const qm = await ensureQualityMasterForCode({
+      code: updated.code,
+      vendor: updated.vendor,
+      tapeType: updated.tapeType,
+      denier: updated.denier,
+      tapeWidth: updated.tapeWidth,
+      strength: updated.strength,
+      eloPercent: updated.eloPercent,
+      bobbinMarking: updated.bobbinMarking,
+      colour: updated.colour,
+      colorGroup: updated.colorGroup,
+      spacerSize: updated.spacerSize,
+      requiredAsh: updated.requiredAsh,
+      permissibleFabAsh: updated.permissibleFabAsh,
+      permissibleTapeAsh: updated.permissibleTapeAsh,
+      remarks: updated.remarks,
+      isActive: updated.isActive,
+    });
+    if (qm && updated.qualityMasterId !== qm.id) {
+      await db.tapePlantRecipe.update({
+        where: { id: updated.id },
+        data: { qualityMasterId: qm.id },
+      });
+      updated.qualityMasterId = qm.id;
+    }
+
     try {
       const oldCode = existing.code;
       const newCode = updated.code;
@@ -287,6 +314,7 @@ export async function PUT(
           where: { id: existingMapping.id },
           data: {
             qualityCode: newCode,
+            qualityMasterId: qm?.id || updated.qualityMasterId || existingMapping.qualityMasterId,
             tapePlantRecipeId: updated.id,
             colorGroup: updated.colorGroup,
             colour: updated.colour,
@@ -301,6 +329,7 @@ export async function PUT(
         await db.loomMachineMapping.create({
           data: {
             qualityCode: newCode,
+            qualityMasterId: qm?.id || updated.qualityMasterId || null,
             tapePlantRecipeId: updated.id,
             colorGroup: updated.colorGroup,
             colour: updated.colour,
