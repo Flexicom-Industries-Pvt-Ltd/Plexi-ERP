@@ -35,6 +35,11 @@ import { exportValvomaticReportExcel } from "@/lib/valvomatic/valvomatic-export"
 import { UniversalQualityInput } from "@/components/ui/UniversalQualityInput";
 import { UniversalPersonnelInput } from "@/components/ui/UniversalPersonnelInput";
 import { UniversalShiftSelector } from "@/components/production/UniversalShiftSelector";
+import { ConversionRollSelector } from "@/components/production/ConversionRollSelector";
+import {
+  AvailableConversionRoll,
+  resolveConversionRollSelection,
+} from "@/lib/production/conversion-available-rolls";
 import { useProductionRealtime } from "@/hooks/useProductionRealtime";
 import { useDebouncedAutoSave } from "@/hooks/useDebouncedAutoSave";
 import { RealtimeSyncBadge } from "@/components/production/RealtimeSyncBadge";
@@ -109,10 +114,8 @@ export function ValvomaticDailyReportClient() {
   const [isPrintModalOpen, setIsPrintModalOpen] = useState<boolean>(false);
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
 
-  // Available roll autocomplete picker state
-  const [availableRolls, setAvailableRolls] = useState<any[]>([]);
-  const [activeRollSearchRow, setActiveRollSearchRow] = useState<number | null>(null);
-  const [rollSearchQuery, setRollSearchQuery] = useState<string>("");
+  // Available roll portal picker state
+  const [availableRolls, setAvailableRolls] = useState<AvailableConversionRoll[]>([]);
 
   const tableContainerRef = useRef<HTMLDivElement>(null);
   const lastUserEditTimeRef = useRef<number>(0);
@@ -184,7 +187,7 @@ export function ValvomaticDailyReportClient() {
   const fetchAvailableRolls = useCallback(async (query: string = "") => {
     try {
       const res = await fetch(
-        `/api/production/valvomatic/available-rolls?search=${encodeURIComponent(query)}`
+        `/api/production/valvomatic/available-rolls?limit=400&search=${encodeURIComponent(query)}`
       );
       if (res.ok) {
         const json = await res.json();
@@ -665,50 +668,40 @@ export function ValvomaticDailyReportClient() {
     [markDirtyAndTriggerAutoSave]
   );
 
-  // Fill from suggested roll
-  const handleSelectSuggestedRoll = useCallback(
-    (rowIndex: number, roll: any) => {
+  // Fill from portal roll selector with Printing-style auto-fetch (QualityMaster + PartyMaster)
+  const handleSelectRoll = useCallback(
+    (rowIndex: number, rollNumber: string, selectedRoll?: AvailableConversionRoll) => {
       setEntries((prev) => {
         const next = [...prev];
         const target = next[rowIndex];
-        const updated = calculateValvomaticRow({
-          ...target,
-          rollNumber: roll.rollNumber,
-          companyName: roll.companyName || target.companyName,
-          unitName: roll.unitName || target.unitName,
-          grade: roll.grade || target.grade,
-          quality: roll.quality || roll.partyName || target.quality,
-          partyName: roll.quality || roll.partyName || target.partyName,
-          loomNumber: roll.loomNumber || target.loomNumber,
-          rollMtr: Number(roll.rollMtr) || target.rollMtr,
-          netWeight: Number(roll.netWeight) || target.netWeight,
-          targetProductionPcs: Number(roll.targetProductionPcs) || target.targetProductionPcs,
-        });
-        next[rowIndex] = updated;
+        next[rowIndex] = calculateValvomaticRow(
+          resolveConversionRollSelection(target, rollNumber, selectedRoll)
+        );
         return next;
       });
-      setActiveRollSearchRow(null);
       markDirtyAndTriggerAutoSave();
+
+      if (selectedRoll) {
+        const tag = `${selectedRoll.laminationState}${selectedRoll.loomNumber ? ` • Loom #${selectedRoll.loomNumber}` : ""}`;
+        const partyDisplay = selectedRoll.companyName
+          ? selectedRoll.unitName
+            ? `${selectedRoll.companyName} - ${selectedRoll.unitName}`
+            : selectedRoll.companyName
+          : selectedRoll.linkedParties?.length === 1
+            ? selectedRoll.linkedParties[0].displayName
+            : "";
+        if (partyDisplay) {
+          toast.success(`Bound ${selectedRoll.rollNumber} (${tag}) → ${partyDisplay}`);
+        } else {
+          toast.success(`Bound ${selectedRoll.rollNumber} (${tag}, ${selectedRoll.quality})`);
+        }
+      }
     },
     [markDirtyAndTriggerAutoSave]
   );
 
   // Totals
   const totals = useMemo(() => computeValvomaticTotals(entries), [entries]);
-
-  // Filtered roll search suggestions
-  const filteredRollSuggestions = useMemo(() => {
-    if (!rollSearchQuery.trim()) return availableRolls.slice(0, 10);
-    const q = rollSearchQuery.toLowerCase();
-    return availableRolls
-      .filter(
-        (r) =>
-          r.rollNumber.toLowerCase().includes(q) ||
-          (r.quality && r.quality.toLowerCase().includes(q)) ||
-          (r.companyName && r.companyName.toLowerCase().includes(q))
-      )
-      .slice(0, 15);
-  }, [availableRolls, rollSearchQuery]);
 
   // Prepare full data for printing
   const currentReportData: ValvomaticDailyReportData = useMemo(() => {
@@ -1071,16 +1064,16 @@ export function ValvomaticDailyReportClient() {
             <thead className="bg-slate-900 text-white text-[11px] uppercase font-semibold tracking-wider sticky top-0 z-10">
               <tr>
                 <th className="py-2 px-2 border-r border-slate-800 text-center w-10">Sl. No.</th>
+                <th className="py-2 px-2 border-r border-slate-800 min-w-[190px] text-center">
+                  Roll No.
+                </th>
+                <th className="py-2 px-2 border-r border-slate-800 min-w-[190px] bg-slate-800 text-amber-300">
+                  Quality
+                </th>
                 <th className="py-2 px-2 border-r border-slate-800 min-w-[140px]">Company Name</th>
                 <th className="py-2 px-2 border-r border-slate-800 min-w-[90px]">Unit Name</th>
                 <th className="py-2 px-2 border-r border-slate-800 min-w-[80px] text-center">Grade</th>
                 <th className="py-2 px-2 border-r border-slate-800 min-w-[100px] text-right">Target (Pcs)</th>
-                <th className="py-2 px-2 border-r border-slate-800 min-w-[150px] bg-slate-800 text-amber-300">
-                  Quality
-                </th>
-                <th className="py-2 px-2 border-r border-slate-800 min-w-[130px] text-center">
-                  Roll No.
-                </th>
                 <th className="py-2 px-2 border-r border-slate-800 min-w-[80px] text-center">Loom No.</th>
                 <th className="py-2 px-2 border-r border-slate-800 min-w-[90px] text-right">Roll Mtr</th>
                 <th className="py-2 px-2 border-r border-slate-800 min-w-[90px] text-right">Net Wt (Kg)</th>
@@ -1117,6 +1110,37 @@ export function ValvomaticDailyReportClient() {
                     <tr key={index} className="hover:bg-slate-50/80 transition-colors group">
                       <td className="p-1 border-r border-slate-200 text-center font-bold text-slate-500 bg-slate-50/50">
                         {index + 1}
+                      </td>
+
+                      {/* Roll Number Portal Selector */}
+                      <td className="p-1 border-r border-slate-200 min-w-[190px] bg-slate-50/50">
+                        <ConversionRollSelector
+                          value={entry.rollNumber || ""}
+                          availableRolls={availableRolls}
+                          alreadySelectedRollNumbers={entries
+                            .map((e) => (e.rollNumber || "").trim())
+                            .filter(Boolean)}
+                          onChange={(rn, selectedRoll) =>
+                            handleSelectRoll(index, rn, selectedRoll)
+                          }
+                          disabled={isReadOnly}
+                        />
+                      </td>
+
+                      {/* Quality Name */}
+                      <td className="p-1 border-r border-slate-200 bg-amber-50/40 min-w-[200px]">
+                        <UniversalQualityInput
+                          value={entry.quality || entry.partyName || ""}
+                          onChange={(newVal) => {
+                            handleCellChange(index, "quality", newVal);
+                            handleCellChange(index, "partyName", newVal);
+                          }}
+                          onFocus={() => setFocusedCell(rowKey, "quality")}
+                          onBlur={() => clearFocusedCell(rowKey, "quality")}
+                          placeholder="— Quality —"
+                          compact={true}
+                          inputClassName="h-7 text-xs font-bold text-slate-900 border-amber-300"
+                        />
                       </td>
 
                       {/* Company Name */}
@@ -1172,84 +1196,6 @@ export function ValvomaticDailyReportClient() {
                           placeholder="0"
                           className="w-full px-2 py-1 text-xs border border-transparent hover:border-slate-300 focus:border-primary rounded focus:outline-hidden bg-transparent text-right font-mono"
                         />
-                      </td>
-
-                      {/* Quality Name */}
-                      <td className="p-1 border-r border-slate-200 bg-amber-50/40 min-w-[200px]">
-                        <UniversalQualityInput
-                          value={entry.quality || entry.partyName || ""}
-                          onChange={(newVal) => {
-                            handleCellChange(index, "quality", newVal);
-                            handleCellChange(index, "partyName", newVal);
-                          }}
-                          onFocus={() => setFocusedCell(rowKey, "quality")}
-                          onBlur={() => clearFocusedCell(rowKey, "quality")}
-                          placeholder="— Quality —"
-                          compact={true}
-                          inputClassName="h-7 text-xs font-bold text-slate-900 border-amber-300"
-                        />
-                      </td>
-
-                      {/* Roll Number with Autocomplete */}
-                      <td className="p-1 border-r border-slate-200 relative bg-slate-50/50">
-                        <div className="flex items-center">
-                          <input
-                            type="text"
-                            value={entry.rollNumber || ""}
-                            onChange={(e) => {
-                              handleCellChange(index, "rollNumber", e.target.value);
-                              setRollSearchQuery(e.target.value);
-                              setActiveRollSearchRow(index);
-                            }}
-                            onFocus={() => {
-                              setFocusedCell(rowKey, "rollNumber");
-                              setRollSearchQuery(entry.rollNumber || "");
-                              setActiveRollSearchRow(index);
-                            }}
-                            onBlur={() => clearFocusedCell(rowKey, "rollNumber")}
-                            placeholder="Roll #"
-                            className="w-full px-2 py-1 text-xs font-mono font-bold text-center border border-transparent hover:border-slate-300 focus:border-primary rounded focus:outline-hidden bg-transparent"
-                          />
-                        </div>
-
-                        {/* Autocomplete Suggestions Dropdown */}
-                        {activeRollSearchRow === index && (
-                          <>
-                            <div
-                              className="fixed inset-0 z-20"
-                              onClick={() => setActiveRollSearchRow(null)}
-                            />
-                            <div className="absolute left-0 top-full mt-1 w-64 bg-white border border-slate-300 rounded-lg shadow-xl z-30 max-h-52 overflow-y-auto">
-                              <div className="p-1.5 bg-slate-50 border-b border-slate-200 text-[10px] font-bold text-slate-500 uppercase flex items-center justify-between">
-                                <span>Available Printing Rolls</span>
-                                <span className="text-primary font-mono">{filteredRollSuggestions.length} found</span>
-                              </div>
-                              {filteredRollSuggestions.length > 0 ? (
-                                filteredRollSuggestions.map((roll) => (
-                                  <div
-                                    key={roll.id}
-                                    onClick={() => handleSelectSuggestedRoll(index, roll)}
-                                    className="p-2 text-xs hover:bg-primary/10 cursor-pointer border-b border-slate-100 last:border-0 transition-colors"
-                                  >
-                                    <div className="flex items-center justify-between font-bold font-mono text-slate-900">
-                                      <span>{roll.rollNumber}</span>
-                                      <span className="text-[10px] text-slate-500 font-sans font-normal">
-                                        {roll.netWeight} kg • {roll.rollMtr} m
-                                      </span>
-                                    </div>
-                                    <div className="text-[10.5px] text-slate-600 truncate mt-0.5">
-                                      {roll.quality || roll.companyName || "Standard Quality"}
-                                    </div>
-                                  </div>
-                                ))
-                              ) : (
-                                <div className="p-3 text-center text-xs text-slate-400 italic">
-                                  No matching rolls found
-                                </div>
-                              )}
-                            </div>
-                          </>
-                        )}
                       </td>
 
                       {/* Loom # */}
@@ -1451,16 +1397,13 @@ export function ValvomaticDailyReportClient() {
             <tfoot className="bg-slate-100 font-black text-slate-900 border-t-2 border-slate-400 text-xs">
               <tr>
                 <td className="p-2 border-r border-slate-300 text-center">Σ</td>
-                <td colSpan={3} className="p-2 border-r border-slate-300 uppercase">
-                  Shift Totals
+                <td colSpan={5} className="p-2 border-r border-slate-300 uppercase">
+                  Shift Totals <span className="text-slate-500 font-medium normal-case">({totals.totalRolls} Rolls)</span>
                 </td>
                 <td className="p-2 border-r border-slate-300 text-right font-mono text-blue-800">
                   {totals.totalTargetPcs.toLocaleString()}
                 </td>
-                <td className="p-2 border-r border-slate-300 text-center text-slate-600 font-medium">
-                  {totals.totalRolls} Rolls
-                </td>
-                <td colSpan={2} className="p-2 border-r border-slate-300"></td>
+                <td className="p-2 border-r border-slate-300"></td>
                 <td className="p-2 border-r border-slate-300 text-right font-mono text-sky-800">
                   {totals.totalRollMtr.toLocaleString()}
                 </td>
@@ -1597,84 +1540,41 @@ export function ValvomaticDailyReportClient() {
                   </div>
 
                   <div className="p-3.5 space-y-3 text-xs">
-                    {/* Quality & Company */}
-                    <div className="space-y-2">
+                    {/* 1. Roll & Quality Selection */}
+                    <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-100 space-y-2">
                       <div>
-                        <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                          Quality
+                        <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
+                          Roll Number (Printed / LAM / UNLAM)
                         </label>
-                        <UniversalQualityInput
-                          value={entry.quality || entry.partyName || ""}
-                          onChange={(newVal) => {
-                            handleCellChange(index, "quality", newVal);
-                            handleCellChange(index, "partyName", newVal);
-                          }}
-                          onFocus={() => setFocusedCell(rowKey, "quality")}
-                          onBlur={() => clearFocusedCell(rowKey, "quality")}
-                          placeholder="Select quality..."
-                          compact={false}
-                          inputClassName="h-9 text-xs font-semibold"
+                        <ConversionRollSelector
+                          value={entry.rollNumber || ""}
+                          availableRolls={availableRolls}
+                          alreadySelectedRollNumbers={entries
+                            .map((e) => (e.rollNumber || "").trim())
+                            .filter(Boolean)}
+                          onChange={(rn, selectedRoll) =>
+                            handleSelectRoll(index, rn, selectedRoll)
+                          }
+                          disabled={isReadOnly}
                         />
                       </div>
 
                       <div className="grid grid-cols-2 gap-2">
                         <div>
-                          <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
-                            Company Name
+                          <label className="block text-[10px] font-bold text-slate-700 mb-0.5">
+                            Quality
                           </label>
-                          <input
-                            type="text"
-                            value={entry.companyName || ""}
-                            onChange={(e) => handleCellChange(index, "companyName", e.target.value)}
-                            onFocus={() => setFocusedCell(rowKey, "companyName")}
-                            onBlur={() => clearFocusedCell(rowKey, "companyName")}
-                            placeholder=""
-                            className="w-full h-8 px-2.5 text-xs border border-slate-200 rounded-md focus:ring-1 focus:ring-primary"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
-                            Unit / Grade
-                          </label>
-                          <div className="grid grid-cols-2 gap-1">
-                            <input
-                              type="text"
-                              value={entry.unitName || ""}
-                              onChange={(e) => handleCellChange(index, "unitName", e.target.value)}
-                              onFocus={() => setFocusedCell(rowKey, "unitName")}
-                              onBlur={() => clearFocusedCell(rowKey, "unitName")}
-                              placeholder="Unit"
-                              className="w-full h-8 px-2 text-xs border border-slate-200 rounded-md focus:ring-1 focus:ring-primary"
-                            />
-                            <input
-                              type="text"
-                              value={entry.grade || ""}
-                              onChange={(e) => handleCellChange(index, "grade", e.target.value)}
-                              onFocus={() => setFocusedCell(rowKey, "grade")}
-                              onBlur={() => clearFocusedCell(rowKey, "grade")}
-                              placeholder="Grade"
-                              className="w-full h-8 px-2 text-xs border border-slate-200 rounded-md focus:ring-1 focus:ring-primary"
-                            />
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Roll No & Loom Details */}
-                    <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-100 space-y-2">
-                      <div className="grid grid-cols-2 gap-2">
-                        <div>
-                          <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
-                            Roll Number
-                          </label>
-                          <input
-                            type="text"
-                            value={entry.rollNumber}
-                            onChange={(e) => handleCellChange(index, "rollNumber", e.target.value)}
-                            onFocus={() => setFocusedCell(rowKey, "rollNumber")}
-                            onBlur={() => clearFocusedCell(rowKey, "rollNumber")}
-                            placeholder=""
-                            className="w-full h-8 px-2.5 text-xs font-mono font-bold border border-slate-200 rounded-md bg-white focus:ring-1 focus:ring-primary"
+                          <UniversalQualityInput
+                            value={entry.quality || entry.partyName || ""}
+                            onChange={(newVal) => {
+                              handleCellChange(index, "quality", newVal);
+                              handleCellChange(index, "partyName", newVal);
+                            }}
+                            onFocus={() => setFocusedCell(rowKey, "quality")}
+                            onBlur={() => clearFocusedCell(rowKey, "quality")}
+                            placeholder="Select quality..."
+                            compact={true}
+                            inputClassName="h-8 text-xs font-semibold"
                           />
                         </div>
                         <div>
@@ -1726,6 +1626,67 @@ export function ValvomaticDailyReportClient() {
                             {entry.avgWeight ? entry.avgWeight.toFixed(1) : "—"}
                           </div>
                         </div>
+                      </div>
+                    </div>
+
+                    {/* 2. Company & Order Details */}
+                    <div className="space-y-2">
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
+                            Company Name
+                          </label>
+                          <input
+                            type="text"
+                            value={entry.companyName || ""}
+                            onChange={(e) => handleCellChange(index, "companyName", e.target.value)}
+                            onFocus={() => setFocusedCell(rowKey, "companyName")}
+                            onBlur={() => clearFocusedCell(rowKey, "companyName")}
+                            placeholder=""
+                            className="w-full h-8 px-2.5 text-xs border border-slate-200 rounded-md focus:ring-1 focus:ring-primary"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
+                            Unit / Grade
+                          </label>
+                          <div className="grid grid-cols-2 gap-1">
+                            <input
+                              type="text"
+                              value={entry.unitName || ""}
+                              onChange={(e) => handleCellChange(index, "unitName", e.target.value)}
+                              onFocus={() => setFocusedCell(rowKey, "unitName")}
+                              onBlur={() => clearFocusedCell(rowKey, "unitName")}
+                              placeholder="Unit"
+                              className="w-full h-8 px-2 text-xs border border-slate-200 rounded-md focus:ring-1 focus:ring-primary"
+                            />
+                            <input
+                              type="text"
+                              value={entry.grade || ""}
+                              onChange={(e) => handleCellChange(index, "grade", e.target.value)}
+                              onFocus={() => setFocusedCell(rowKey, "grade")}
+                              onBlur={() => clearFocusedCell(rowKey, "grade")}
+                              placeholder="Grade"
+                              className="w-full h-8 px-2 text-xs border border-slate-200 rounded-md focus:ring-1 focus:ring-primary"
+                            />
+                          </div>
+                        </div>
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-semibold text-blue-700 mb-0.5">
+                          Target Production (Pcs)
+                        </label>
+                        <input
+                          type="number"
+                          value={entry.targetProductionPcs || ""}
+                          onChange={(e) =>
+                            handleCellChange(index, "targetProductionPcs", parseFloat(e.target.value) || 0)
+                          }
+                          onFocus={() => setFocusedCell(rowKey, "targetProductionPcs")}
+                          onBlur={() => clearFocusedCell(rowKey, "targetProductionPcs")}
+                          placeholder="0"
+                          className="w-full h-8 px-2.5 text-xs font-mono font-bold text-blue-700 border border-slate-200 rounded-md focus:ring-1 focus:ring-primary"
+                        />
                       </div>
                     </div>
 
