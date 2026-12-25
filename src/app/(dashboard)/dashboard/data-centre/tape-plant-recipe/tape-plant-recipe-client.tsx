@@ -41,6 +41,15 @@ import { useModulePermissions } from "@/components/providers/PermissionsProvider
 
 export interface TapePlantRecipeRecord {
   id: string;
+  qualityId?: string | null;
+  aliases?: string[];
+  assignedLooms?: number[];
+  partyDestinations?: Array<{
+    partyId: string;
+    partyCode: string;
+    displayName: string;
+    grade?: string | null;
+  }>;
   code: string;
   vendor: string | null;
   tapeType: string;
@@ -955,6 +964,11 @@ export function TapePlantRecipeClient() {
                       {/* Actual Quality */}
                       <td className="px-4 py-3">
                         <div className="font-mono font-bold text-slate-900 text-xs flex items-center gap-1.5">
+                          {r.qualityId && (
+                            <span className="px-1.5 py-0.5 rounded bg-slate-900 text-white text-[10px] font-mono font-bold">
+                              {r.qualityId}
+                            </span>
+                          )}
                           <span>{r.code}</span>
                           {!r.isActive && (
                             <span className="px-1.5 py-0.5 text-[9px] font-bold uppercase bg-slate-200 text-slate-600 rounded">
@@ -963,6 +977,23 @@ export function TapePlantRecipeClient() {
                           )}
                         </div>
                         <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                          {r.assignedLooms && r.assignedLooms.length > 0 && (
+                            <span
+                              className="inline-flex items-center px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 text-[10px] font-semibold"
+                              title={`Looms: #${r.assignedLooms.join(", #")}`}
+                            >
+                              {r.assignedLooms.length} Looms
+                            </span>
+                          )}
+                          {r.partyDestinations && r.partyDestinations.length > 0 && (
+                            <span
+                              className="inline-flex items-center px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-semibold"
+                              title={r.partyDestinations.map((p) => p.displayName).join(", ")}
+                            >
+                              {r.partyDestinations[0].displayName}
+                              {r.partyDestinations.length > 1 ? ` +${r.partyDestinations.length - 1}` : ""}
+                            </span>
+                          )}
                           {r.sharedQualities && r.sharedQualities.length > 0 && (
                             <button
                               type="button"

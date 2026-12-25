@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { requireApiAuth } from "@/lib/api-auth";
 import { Module } from "@/generated/prisma";
 import { logEvent } from "@/lib/logging";
+import { ensureQualityMasterForCode } from "@/lib/master-data/quality-party-sync";
 
 export const dynamic = "force-dynamic";
 
@@ -97,6 +98,11 @@ export async function GET(request: NextRequest) {
 
     const mappings = await db.loomMachineMapping.findMany({
       where,
+      include: {
+        qualityMaster: {
+          select: { id: true, qualityId: true, code: true, aliases: true },
+        },
+      },
       orderBy: [{ totalLooms: "desc" }, { colorGroup: "asc" }, { qualityCode: "asc" }],
     });
 
@@ -163,8 +169,22 @@ export async function POST(request: NextRequest) {
       ? Array.from(new Set(loomNumbers.map((n: any) => Number(n)).filter((n: number) => !isNaN(n) && n > 0))).sort((a: number, b: number) => a - b)
       : [];
 
+    const qm = await ensureQualityMasterForCode({
+      code: trimmedCode,
+      colorGroup: colorGroup ? String(colorGroup).trim() : null,
+      colour: colour ? String(colour).trim() : null,
+      denier: denier !== "" && denier !== null && denier !== undefined ? Number(denier) : null,
+      tapeWidth: tapeWidth !== "" && tapeWidth !== null && tapeWidth !== undefined ? Number(tapeWidth) : null,
+      bobbinMarking: bobbinMarking ? String(bobbinMarking).trim() : null,
+      reedSpaceCm: reedSpaceCm !== "" && reedSpaceCm !== null && reedSpaceCm !== undefined ? Number(reedSpaceCm) : null,
+      mesh: mesh ? String(mesh).trim() : null,
+      remarks: remarks ? String(remarks).trim() : null,
+      isActive: true,
+    });
+
     const mapping = await db.loomMachineMapping.create({
       data: {
+        qualityMasterId: qm?.id || null,
         qualityCode: trimmedCode,
         tapePlantRecipeId: tapePlantRecipeId || null,
         colorGroup: colorGroup ? String(colorGroup).trim() : null,

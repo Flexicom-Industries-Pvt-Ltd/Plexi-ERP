@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { PartyPrintingDetailItem } from "@/lib/printing/printing-types";
 import { useModulePermissions } from "@/components/providers/PermissionsProvider";
+import { UniversalQualityInput } from "@/components/ui/UniversalQualityInput";
 
 export function PartyPrintingClient() {
   const { canCreate, canUpdate, canDelete } = useModulePermissions([
@@ -301,6 +302,11 @@ export function PartyPrintingClient() {
                       <div className="flex items-center gap-2">
                         <Building className="h-4 w-4 text-primary shrink-0" />
                         <span>{item.companyName}</span>
+                        {item.partyMaster?.partyCode && (
+                          <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-mono text-[10px] font-semibold">
+                            {item.partyMaster.partyCode}
+                          </span>
+                        )}
                       </div>
                     </td>
                     <td className="py-3 px-4 text-slate-700 font-medium">
@@ -322,7 +328,18 @@ export function PartyPrintingClient() {
                       {item.targetProductionMtrs ? Number(item.targetProductionMtrs).toLocaleString() : <span className="text-slate-400 font-sans">—</span>}
                     </td>
                     <td className="py-3 px-4 text-slate-700">
-                      {item.quality || <span className="text-slate-400">—</span>}
+                      {item.quality ? (
+                        <div className="flex items-center gap-1.5">
+                          {item.qualityMaster?.qualityId && (
+                            <span className="px-1.5 py-0.5 rounded bg-slate-900 text-white font-mono text-[10px] font-bold">
+                              {item.qualityMaster.qualityId}
+                            </span>
+                          )}
+                          <span className="font-mono text-xs">{item.quality}</span>
+                        </div>
+                      ) : (
+                        <span className="text-slate-400">—</span>
+                      )}
                     </td>
                     <td className="py-3 px-4 text-center">
                       {item.isActive ? (
@@ -464,14 +481,12 @@ export function PartyPrintingClient() {
 
                 <div>
                   <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                    Default Quality
+                    Default Quality (Quality Master)
                   </label>
-                  <input
-                    type="text"
-                    placeholder="e.g. Ambuja, Ambuja PPC"
+                  <UniversalQualityInput
                     value={quality}
-                    onChange={(e) => setQuality(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary"
+                    onChange={(val) => setQuality(val)}
+                    placeholder="Select canonical quality..."
                   />
                 </div>
               </div>
