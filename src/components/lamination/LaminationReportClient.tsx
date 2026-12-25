@@ -408,6 +408,7 @@ export function LaminationReportClient() {
         date: current.date,
         shift: current.shiftName,
       });
+      void fetchAvailableRolls();
       return "saved";
     },
   });
@@ -618,6 +619,7 @@ export function LaminationReportClient() {
         date,
         shift: shiftName,
       });
+      void fetchAvailableRolls();
 
       toast.success("Lamination Production Report submitted successfully");
     } catch (err) {

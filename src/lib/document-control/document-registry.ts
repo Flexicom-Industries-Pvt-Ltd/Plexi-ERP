@@ -27,6 +27,7 @@ export const DOCUMENT_TYPES = [
   { value: "LOOM_READING_SHEET", label: "2-Hour Loom Reading Sheet" },
   { value: "LOOM_ROLL_CUTTING", label: "Loom Roll Cutting Report" },
   { value: "LOOM_ROLL_STOCK", label: "Loom Roll Stock Report" },
+  { value: "LAM_ROLL_STOCK", label: "Lam Roll Stock Report" },
   { value: "LOOM_PRODUCTION_REPORT", label: "Loom Production Report" },
   { value: "LOOM_SUMMARY", label: "Loom Summary Report" },
   { value: "DAILY_PRODUCTION", label: "Daily Production Report" },

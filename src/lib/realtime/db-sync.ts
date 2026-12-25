@@ -269,6 +269,22 @@ export async function getLatestDatabaseSheetUpdate(
               action: row.status || "UPDATE",
             };
           }
+        } else if (normSheet === "lam-roll-stock") {
+          const row = await db.laminationProductionEntry.findFirst({
+            where: { rollNumber: { not: "" } },
+            orderBy: { updatedAt: "desc" },
+            include: { report: { select: { operatorName: true, supervisorName: true, status: true } } },
+          });
+          if (row) {
+            result = {
+              timestamp: row.updatedAt.getTime(),
+              user: {
+                name: row.report?.operatorName || row.report?.supervisorName || "Lamination Operator",
+                role: "Operator",
+              },
+              action: row.report?.status || "SYNC",
+            };
+          }
         }
         break;
       }
