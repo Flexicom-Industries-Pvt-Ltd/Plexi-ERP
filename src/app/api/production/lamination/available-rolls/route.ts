@@ -7,7 +7,9 @@ import {
 } from "@/lib/lamination/lamination-types";
 import {
   getLoomRollsConsumedByLamination,
+  getRollsConsumedByPrinting,
   isLoomRollConsumed,
+  isRollConsumedByPrinting,
 } from "@/lib/lamination/roll-stock-sync";
 import {
   loadQualityPartyCatalog,
@@ -55,7 +57,7 @@ export async function GET(request: NextRequest) {
       ];
     }
 
-    const [cuttingEntries, consumedByLamination, catalog] = await Promise.all([
+    const [cuttingEntries, consumedByLamination, consumedByPrinting, catalog] = await Promise.all([
       db.loomRollCuttingEntry.findMany({
         where,
         include: {
@@ -74,11 +76,14 @@ export async function GET(request: NextRequest) {
         take: 500,
       }),
       getLoomRollsConsumedByLamination(),
+      getRollsConsumedByPrinting(),
       loadQualityPartyCatalog(),
     ]);
 
     const unlaminatedEntries = cuttingEntries.filter(
-      (e) => !isLoomRollConsumed({ id: e.id, rollNumber: e.rollNumber }, consumedByLamination)
+      (e) =>
+        !isLoomRollConsumed({ id: e.id, rollNumber: e.rollNumber }, consumedByLamination) &&
+        !isRollConsumedByPrinting(e.rollNumber, consumedByPrinting)
     );
 
     const rolls: AvailableLaminationRoll[] = unlaminatedEntries.map((e) => {

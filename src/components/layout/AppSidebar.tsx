@@ -91,6 +91,7 @@ const laminationItems = [
 const printingItems = [
   { title: "Daily Production Report", url: "/dashboard/production/printing" },
   { title: "Raw Material Entry", url: "/dashboard/production/printing/raw-materials" },
+  { title: "Printed Roll Stock", url: "/dashboard/production/printing/roll-stock" },
   { title: "Wastage Report", url: "/dashboard/production/printing/wastage" },
   { title: "Production Summary", url: "/dashboard/production/printing/summary" },
 ];

@@ -5,6 +5,10 @@ import {
   computeLamRollStockSummary,
   LamRollStockItem,
 } from "@/lib/lamination/lam-roll-stock-types";
+import {
+  getRollsConsumedByPrinting,
+  isRollConsumedByPrinting,
+} from "@/lib/lamination/roll-stock-sync";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -75,7 +79,7 @@ export async function GET(request: NextRequest) {
       ];
     }
 
-    const [entries, shifts, allQualitiesRaw] = await Promise.all([
+    const [entries, consumedByPrinting, shifts, allQualitiesRaw] = await Promise.all([
       db.laminationProductionEntry.findMany({
         where: whereCondition,
         include: {
@@ -98,6 +102,7 @@ export async function GET(request: NextRequest) {
         ],
         take: 1000,
       }),
+      getRollsConsumedByPrinting(),
       db.shift.findMany({
         where: { isActive: true },
         select: { id: true, name: true },
@@ -111,7 +116,11 @@ export async function GET(request: NextRequest) {
       }),
     ]);
 
-    const rolls: LamRollStockItem[] = entries.map((e) => {
+    const activeLamEntries = entries.filter(
+      (e) => !isRollConsumedByPrinting(e.rollNumber, consumedByPrinting)
+    );
+
+    const rolls: LamRollStockItem[] = activeLamEntries.map((e) => {
       const netBefore = Number(e.netWeightBefore) || 0;
       const netAfter = Number(e.netWeightAfter) || 0;
       const weightDiffKg =
