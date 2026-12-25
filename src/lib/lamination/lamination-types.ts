@@ -52,6 +52,9 @@ export interface AvailableLaminationRoll {
   loomNumber: number;
   size: string;
   qualityType: string;
+  qualityId?: string | null;
+  denier?: number | null;
+  colour?: string | null;
   meter: number;
   nettWeightKg: number;
   avgWeightPerMeter: number;

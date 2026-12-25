@@ -9,6 +9,10 @@ import {
   getLoomRollsConsumedByLamination,
   isLoomRollConsumed,
 } from "@/lib/lamination/roll-stock-sync";
+import {
+  loadQualityPartyCatalog,
+  resolveRollQualityAndParties,
+} from "@/lib/production/roll-quality-enrichment";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -51,7 +55,7 @@ export async function GET(request: NextRequest) {
       ];
     }
 
-    const [cuttingEntries, consumedByLamination] = await Promise.all([
+    const [cuttingEntries, consumedByLamination, catalog] = await Promise.all([
       db.loomRollCuttingEntry.findMany({
         where,
         include: {
@@ -70,6 +74,7 @@ export async function GET(request: NextRequest) {
         take: 500,
       }),
       getLoomRollsConsumedByLamination(),
+      loadQualityPartyCatalog(),
     ]);
 
     const unlaminatedEntries = cuttingEntries.filter(
@@ -83,13 +88,17 @@ export async function GET(request: NextRequest) {
         meter > 0 && nettWeightKg > 0
           ? Math.round(((nettWeightKg * 1000) / meter) * 10) / 10
           : Number(e.avgWeightPerMeter) || 0;
+      const resolved = resolveRollQualityAndParties(e.qualityType, catalog);
 
       return {
         id: e.id,
         rollNumber: e.rollNumber,
         loomNumber: e.loomNumber,
-        size: e.size || "500",
-        qualityType: (e.qualityType || "STANDARD").trim(),
+        size: e.size || resolved.resolvedSize || "—",
+        qualityType: resolved.canonicalQuality,
+        qualityId: resolved.qualityId,
+        denier: resolved.denier,
+        colour: resolved.colour,
         meter,
         nettWeightKg,
         avgWeightPerMeter: avg,
