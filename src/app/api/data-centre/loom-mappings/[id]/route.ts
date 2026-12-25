@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { requireApiAuth } from "@/lib/api-auth";
 import { Module } from "@/generated/prisma";
 import { logEvent } from "@/lib/logging";
+import { ensureQualityMasterForCode } from "@/lib/master-data/quality-party-sync";
 
 export const dynamic = "force-dynamic";
 
@@ -106,6 +107,25 @@ export async function PUT(
         ...(isActive !== undefined && { isActive: Boolean(isActive) }),
       },
     });
+
+    const qm = await ensureQualityMasterForCode({
+      code: updated.qualityCode,
+      colorGroup: updated.colorGroup,
+      colour: updated.colour,
+      denier: updated.denier,
+      tapeWidth: updated.tapeWidth,
+      bobbinMarking: updated.bobbinMarking,
+      reedSpaceCm: updated.reedSpaceCm,
+      mesh: updated.mesh,
+      remarks: updated.remarks,
+      isActive: updated.isActive,
+    });
+    if (qm && updated.qualityMasterId !== qm.id) {
+      await db.loomMachineMapping.update({
+        where: { id: updated.id },
+        data: { qualityMasterId: qm.id },
+      });
+    }
 
     await logEvent({
       action: "UPDATE_LOOM_MAPPING",

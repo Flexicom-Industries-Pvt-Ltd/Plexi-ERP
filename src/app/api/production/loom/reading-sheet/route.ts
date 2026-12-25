@@ -10,6 +10,7 @@ import { triggerOpportunisticPhotoPrune } from "@/lib/production/photo-retention
 import { approvedSheetLockedResponse, isSheetApproved } from "@/lib/production/approval-lock";
 import { getNormalizedShiftCandidates } from "@/lib/loom/reading-sheet-google-docs-sync";
 import { getTotalFactoryLooms } from "@/lib/loom/loom-config";
+import { resolveQualityFromCatalog } from "@/lib/master-data/quality-utils";
 import {
   LoomReadingEntryItem,
   IntervalKpiSummary,
@@ -52,8 +53,8 @@ export async function GET(request: NextRequest) {
     const TOTAL_FACTORY_LOOMS = await getTotalFactoryLooms();
     const candidateShiftNames = getNormalizedShiftCandidates(shiftNameParam);
 
-    // 1. Fetch available shifts, operators, active loom mappings, tape recipes, and existing sheet concurrently
-    const [shifts, operators, mappings, tapeRecipes, existingSheet] = await Promise.all([
+    // 1. Fetch available shifts, operators, active loom mappings, QualityMaster, tape recipes, and existing sheet concurrently
+    const [shifts, operators, mappings, qualityMasters, tapeRecipes, existingSheet] = await Promise.all([
       db.shift.findMany({
         where: { isActive: true },
         orderBy: { name: "asc" },
@@ -65,6 +66,10 @@ export async function GET(request: NextRequest) {
       db.loomMachineMapping.findMany({
         where: { isActive: true },
         orderBy: [{ colorGroup: "asc" }, { qualityCode: "asc" }],
+      }),
+      db.qualityMaster.findMany({
+        where: { isActive: true },
+        select: { id: true, qualityId: true, code: true, aliases: true, denier: true, reedSpaceCm: true },
       }),
       db.tapePlantRecipe.findMany({
         where: { isActive: true },
@@ -90,17 +95,36 @@ export async function GET(request: NextRequest) {
       size: string;
     }>();
 
-    // Map recipes by code for spec lookup
+    // Map recipes by code for spec lookup (resolving aliases via QualityMaster)
     const recipeSpecMap = new Map<string, typeof tapeRecipes[0]>();
     tapeRecipes.forEach((r) => {
       recipeSpecMap.set(r.code.toLowerCase().trim(), r);
     });
 
     for (const mapping of mappings) {
-      const spec = recipeSpecMap.get(mapping.qualityCode.toLowerCase().trim());
+      const qm = resolveQualityFromCatalog(mapping.qualityCode, qualityMasters);
+      const spec =
+        recipeSpecMap.get(mapping.qualityCode.toLowerCase().trim()) ||
+        (qm ? recipeSpecMap.get(qm.code.toLowerCase().trim()) : undefined);
       for (const num of mapping.loomNumbers) {
-        const resolvedDenier = mapping.denier ? String(mapping.denier) : spec?.denier ? String(spec.denier) : "";
-        const resolvedSize = mapping.reedSpaceCm ? String(mapping.reedSpaceCm * 10) : mapping.tapeWidth ? String(mapping.tapeWidth) : spec?.spacerSize ? String(spec.spacerSize * 10) : spec?.tapeWidth ? String(spec.tapeWidth) : "";
+        const resolvedDenier = mapping.denier
+          ? String(mapping.denier)
+          : spec?.denier
+            ? String(spec.denier)
+            : qm?.denier
+              ? String(qm.denier)
+              : "";
+        const resolvedSize = mapping.reedSpaceCm
+          ? String(mapping.reedSpaceCm * 10)
+          : qm?.reedSpaceCm
+            ? String(qm.reedSpaceCm * 10)
+            : mapping.tapeWidth
+              ? String(mapping.tapeWidth)
+              : spec?.spacerSize
+                ? String(spec.spacerSize * 10)
+                : spec?.tapeWidth
+                  ? String(spec.tapeWidth)
+                  : "";
 
         loomAllocationMap.set(num, {
           qualityCode: mapping.qualityCode,

@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { requireApiAuth } from "@/lib/api-auth";
 import { Module } from "@/generated/prisma";
 import { logEvent } from "@/lib/logging";
+import { ensureQualityMasterForCode } from "@/lib/master-data/quality-party-sync";
 import { inferRpModeFromComposition, normalizeRpMode } from "@/lib/tape-plant/material-names";
 import {
   calculatePermissibleTapeAsh,
@@ -81,6 +82,30 @@ export async function GET(request: NextRequest) {
 
     const recipes = await db.tapePlantRecipe.findMany({
       where,
+      include: {
+        qualityMaster: {
+          include: {
+            loomMappings: {
+              where: { isActive: true },
+              select: { loomNumbers: true, totalLooms: true },
+            },
+            partyLinks: {
+              where: { isActive: true },
+              include: {
+                party: {
+                  select: {
+                    id: true,
+                    partyCode: true,
+                    partyName: true,
+                    destination: true,
+                    displayName: true,
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
       orderBy: [{ vendor: "asc" }, { tapeType: "asc" }, { code: "asc" }],
     });
 
@@ -104,8 +129,27 @@ export async function GET(request: NextRequest) {
           )
           .map((item) => item.code);
       }
+      const assignedLooms = Array.from(
+        new Set(
+          (r.qualityMaster?.loomMappings || []).flatMap((m) => m.loomNumbers || [])
+        )
+      ).sort((a, b) => a - b);
+
+      const partyDestinations = (r.qualityMaster?.partyLinks || []).map((p) => ({
+        partyId: p.party.id,
+        partyCode: p.party.partyCode,
+        displayName: p.party.displayName,
+        partyName: p.party.partyName,
+        destination: p.party.destination,
+        grade: p.grade,
+      }));
+
       return {
         ...r,
+        qualityId: r.qualityMaster?.qualityId || null,
+        aliases: r.qualityMaster?.aliases || [],
+        assignedLooms,
+        partyDestinations,
         sharedQualities: sharedCodes,
       };
     });
@@ -241,8 +285,28 @@ export async function POST(request: NextRequest) {
       resolvedRpMode
     );
 
+    const qm = await ensureQualityMasterForCode({
+      code: trimmedCode,
+      vendor: vendor ? String(vendor).trim().toUpperCase() : null,
+      tapeType: resolvedType,
+      denier: toNullableNumber(denier),
+      tapeWidth: toNullableNumber(tapeWidth),
+      strength: toNullableNumber(strength),
+      eloPercent: toNullableNumber(eloPercent),
+      bobbinMarking: bobbinMarking ? String(bobbinMarking).trim() : null,
+      colour: colour ? String(colour).trim() : null,
+      colorGroup: colorGroup ? String(colorGroup).trim() : null,
+      spacerSize: toNullableNumber(spacerSize),
+      requiredAsh: toNullableNumber(requiredAsh) ?? tapeAshNum,
+      permissibleFabAsh: fabAshNum,
+      permissibleTapeAsh: tapeAshNum,
+      remarks: remarks ? String(remarks).trim() : null,
+      isActive: true,
+    });
+
     const recipe = await db.tapePlantRecipe.create({
       data: {
+        qualityMasterId: qm?.id || null,
         code: trimmedCode,
         vendor: vendor ? String(vendor).trim().toUpperCase() : null,
         tapeType: resolvedType,
@@ -286,6 +350,7 @@ export async function POST(request: NextRequest) {
       await db.loomMachineMapping.upsert({
         where: { qualityCode: recipe.code },
         update: {
+          qualityMasterId: qm?.id || recipe.qualityMasterId || null,
           tapePlantRecipeId: recipe.id,
           colorGroup: recipe.colorGroup,
           colour: recipe.colour,
@@ -297,6 +362,7 @@ export async function POST(request: NextRequest) {
         },
         create: {
           qualityCode: recipe.code,
+          qualityMasterId: qm?.id || recipe.qualityMasterId || null,
           tapePlantRecipeId: recipe.id,
           colorGroup: recipe.colorGroup,
           colour: recipe.colour,

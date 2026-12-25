@@ -18,6 +18,23 @@ export interface PrintingReportItem {
 
 export interface PartyPrintingDetailItem {
   id: string;
+  partyMasterId?: string | null;
+  qualityMasterId?: string | null;
+  partyMaster?: {
+    id: string;
+    partyCode: string;
+    partyName: string;
+    destination: string;
+    displayName: string;
+  } | null;
+  qualityMaster?: {
+    id: string;
+    qualityId: string;
+    code: string;
+    tapeType?: string;
+    colour?: string | null;
+    denier?: number | null;
+  } | null;
   companyName: string;
   unitName?: string | null;
   grade?: string | null;
