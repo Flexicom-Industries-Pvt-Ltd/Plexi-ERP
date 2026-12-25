@@ -7,6 +7,11 @@ import {
   AvailableConversionRoll,
   resolveConversionRollSelection,
 } from "../conversion-roll-selection";
+import {
+  computeConversionProductionStockSummary,
+  ConversionStockRawEntry,
+  VALVOMATIC_MACHINES,
+} from "../conversion-stock-types";
 
 const SAMPLE_CATALOG: QualityMasterCatalogEntry[] = [
   {
@@ -137,5 +142,66 @@ describe("resolveRollQualityAndParties", () => {
     expect(populated.unitName).toBe("Roorkee");
     expect(populated.grade).toBe("OPC / S1");
     expect(populated.targetProductionPcs).toBe(7000);
+  });
+
+  it("aggregates Quality-Wise and Party-Wise conversion production stock in Pieces and Kg", () => {
+    const entries: ConversionStockRawEntry[] = [
+      {
+        id: "e1",
+        rollNumber: "ROL-1",
+        quality: "UTCL/PP/Y/490/76/S1",
+        qualityId: "Q001",
+        companyName: "Ultratech",
+        unitName: "Roorkee",
+        partyDisplayName: "Ultratech - Roorkee",
+        productionPcs: 5000,
+        productionKg: 450,
+        date: "2026-12-25",
+        shiftName: "Day Shift",
+        machineNo: "Valvomatic-4",
+      },
+      {
+        id: "e2",
+        rollNumber: "ROL-2",
+        quality: "UTCL/PP/Y/490/76/S1",
+        qualityId: "Q001",
+        companyName: "Ultratech",
+        unitName: "Jalandhar",
+        partyDisplayName: "Ultratech - Jalandhar",
+        productionPcs: 3000,
+        productionKg: 270,
+        date: "2026-12-25",
+        shiftName: "Night Shift",
+        machineNo: "Valvomatic-1",
+      },
+      {
+        id: "e3",
+        rollNumber: "ROL-3",
+        quality: "AMB/PP/WHT/500/76/S1",
+        qualityId: "Q002",
+        companyName: "Ultratech",
+        unitName: "Roorkee",
+        partyDisplayName: "Ultratech - Roorkee",
+        productionPcs: 2000,
+        productionKg: 280,
+        date: "2026-12-25",
+        shiftName: "Day Shift",
+        machineNo: "Convertex-1",
+      },
+    ];
+
+    const summary = computeConversionProductionStockSummary(entries);
+    expect(VALVOMATIC_MACHINES).toHaveLength(4);
+    expect(summary.totalRolls).toBe(3);
+    expect(summary.totalPieces).toBe(10000);
+    expect(summary.totalKg).toBe(1000);
+    expect(summary.uniqueQualitiesCount).toBe(2);
+    expect(summary.uniquePartiesCount).toBe(2);
+    expect(summary.byQuality[0].qualityId).toBe("Q001");
+    expect(summary.byQuality[0].totalPieces).toBe(8000);
+    expect(summary.byQuality[0].totalKg).toBe(720);
+    expect(summary.byParty[0].partyDisplayName).toBe("Ultratech - Roorkee");
+    expect(summary.byParty[0].totalPieces).toBe(7000);
+    expect(summary.byParty[0].totalKg).toBe(730);
   });
 });

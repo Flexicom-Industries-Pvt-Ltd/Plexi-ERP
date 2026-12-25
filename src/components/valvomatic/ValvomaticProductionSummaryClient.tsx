@@ -303,6 +303,7 @@ export function ValvomaticProductionSummaryClient() {
               <option value="Valvomatic-1">Valvomatic-1</option>
               <option value="Valvomatic-2">Valvomatic-2</option>
               <option value="Valvomatic-3">Valvomatic-3</option>
+              <option value="Valvomatic-4">Valvomatic-4</option>
             </select>
           </div>
 

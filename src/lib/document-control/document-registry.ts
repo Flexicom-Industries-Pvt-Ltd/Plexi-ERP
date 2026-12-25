@@ -30,6 +30,7 @@ export const DOCUMENT_TYPES = [
   { value: "LOOM_ROLL_STOCK", label: "Loom Roll Stock Report" },
   { value: "LAM_ROLL_STOCK", label: "Lam Roll Stock Report" },
   { value: "PRINTED_ROLL_STOCK", label: "Printed Roll Stock Report" },
+  { value: "PRODUCTION_STOCK", label: "Production Stock Report" },
   { value: "LOOM_PRODUCTION_REPORT", label: "Loom Production Report" },
   { value: "LOOM_SUMMARY", label: "Loom Summary Report" },
   { value: "DAILY_PRODUCTION", label: "Daily Production Report" },
