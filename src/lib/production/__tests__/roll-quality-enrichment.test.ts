@@ -3,6 +3,10 @@ import {
   QualityMasterCatalogEntry,
   resolveRollQualityAndParties,
 } from "../roll-quality-enrichment";
+import {
+  AvailableConversionRoll,
+  resolveConversionRollSelection,
+} from "../conversion-available-rolls";
 
 const SAMPLE_CATALOG: QualityMasterCatalogEntry[] = [
   {
@@ -70,5 +74,68 @@ describe("resolveRollQualityAndParties", () => {
     expect(resolved.qualityId).toBeNull();
     expect(resolved.canonicalQuality).toBe("CUSTOM/DEMO/500");
     expect(resolved.linkedParties).toEqual([]);
+  });
+
+  it("auto-populates Quality, Loom, Length, Weight, Avg, and Party specs when selecting a conversion roll", () => {
+    const roll: AvailableConversionRoll = {
+      id: "prn_1",
+      rollNumber: "ROL-202612-00116",
+      laminationState: "LAM",
+      quality: "UTCL/PP/Y/490/76/S1",
+      qualityId: "Q001",
+      denier: 490,
+      colour: "Yellow",
+      size: "760",
+      linkedParties: [
+        {
+          partyId: "p_1",
+          partyCode: "PTY-004",
+          companyName: "Ultratech",
+          unitName: "Roorkee",
+          displayName: "Ultratech - Roorkee",
+          grade: "OPC / S1",
+          drumSize: "620mm",
+          targetProductionMtrs: 4200,
+        },
+      ],
+      companyName: "",
+      unitName: "",
+      grade: "",
+      targetProductionPcs: null,
+      partyName: "UTCL/PP/Y/490/76/S1",
+      loomNumber: "74 S1",
+      rollMtr: 5700,
+      netWeight: 515,
+      avgWeight: 90.4,
+      source: "PRINTING",
+      sourceDate: "2026-12-25",
+      sourceShift: "Day Shift",
+      sourceMachine: "Machine-1",
+    };
+
+    const blankRow = {
+      rollNumber: "",
+      companyName: "",
+      unitName: "",
+      grade: "",
+      targetProductionPcs: 0,
+      quality: "",
+      partyName: "",
+      loomNumber: "",
+      rollMtr: 0,
+      netWeight: 0,
+      avgWeight: 0,
+    };
+
+    const populated = resolveConversionRollSelection(blankRow, roll.rollNumber, roll);
+    expect(populated.rollNumber).toBe("ROL-202612-00116");
+    expect(populated.quality).toBe("UTCL/PP/Y/490/76/S1");
+    expect(populated.loomNumber).toBe("74 S1");
+    expect(populated.rollMtr).toBe(5700);
+    expect(populated.netWeight).toBe(515);
+    expect(populated.companyName).toBe("Ultratech");
+    expect(populated.unitName).toBe("Roorkee");
+    expect(populated.grade).toBe("OPC / S1");
+    expect(populated.targetProductionPcs).toBe(7000);
   });
 });
