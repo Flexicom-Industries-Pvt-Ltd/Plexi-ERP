@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
 import {
   QUALITY_ALIAS_TO_CANONICAL,
+  buildStructuredQualityCode,
   canonicalizeQualityCode,
   getKnownAliasesForCanonical,
   inferTapeTypeFromCode,
@@ -14,6 +15,7 @@ import {
 
 export {
   QUALITY_ALIAS_TO_CANONICAL,
+  buildStructuredQualityCode,
   canonicalizeQualityCode,
   getKnownAliasesForCanonical,
   inferTapeTypeFromCode,
@@ -25,6 +27,10 @@ export {
   type QualityLike,
 };
 
+/**
+ * Generates the next guaranteed collision-free sequential Quality ID (`Q001`, `Q002`, ...)
+ * mirroring server-side monotonic Roll Number allocation.
+ */
 export async function generateNextQualityId(tx: any = db): Promise<string> {
   const existing = await tx.qualityMaster.findMany({
     select: { qualityId: true },
@@ -37,7 +43,18 @@ export async function generateNextQualityId(tx: any = db): Promise<string> {
       if (n > maxNum) maxNum = n;
     }
   }
-  return formatSequentialCode("Q", maxNum + 1, 3);
+  let seq = maxNum + 1;
+  let candidate = formatSequentialCode("Q", seq, 3);
+  while (true) {
+    const conflict = await tx.qualityMaster.findUnique({
+      where: { qualityId: candidate },
+      select: { id: true },
+    });
+    if (!conflict) break;
+    seq += 1;
+    candidate = formatSequentialCode("Q", seq, 3);
+  }
+  return candidate;
 }
 
 export async function generateNextPartyCode(tx: any = db): Promise<string> {

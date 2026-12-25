@@ -4,8 +4,10 @@ import { requireApiAuth } from "@/lib/api-auth";
 import { Module } from "@/generated/prisma";
 import { logEvent } from "@/lib/logging";
 import {
+  buildStructuredQualityCode,
   canonicalizeQualityCode,
   ensureQualityMasterForCode,
+  generateNextQualityId,
   inferTapeTypeFromCode,
 } from "@/lib/master-data/quality-party-sync";
 import { emitProductionSync } from "@/lib/realtime/production-bus";
@@ -58,9 +60,26 @@ export async function GET(request: NextRequest) {
   if (!auth.ok) return auth.response;
 
   const { searchParams } = new URL(request.url);
+  const action = searchParams.get("action")?.trim();
   const search = searchParams.get("search")?.trim().toLowerCase();
   const tapeType = searchParams.get("tapeType")?.trim().toUpperCase();
   const activeOnly = searchParams.get("activeOnly") !== "false";
+
+  if (action === "next-code") {
+    try {
+      const nextQualityId = await generateNextQualityId();
+      return NextResponse.json(
+        { success: true, nextQualityId },
+        { headers: { "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0" } }
+      );
+    } catch (error) {
+      console.error("Failed to generate next quality code:", error);
+      return NextResponse.json(
+        { error: "Failed to generate next quality code" },
+        { status: 500 }
+      );
+    }
+  }
 
   try {
     const where: any = {};
@@ -193,12 +212,17 @@ export async function POST(request: NextRequest) {
 
   try {
     const body = await request.json();
-    const rawCode = String(body.code || "").trim();
+    let rawCode = String(body.code || "").trim();
     if (!rawCode) {
-      return NextResponse.json(
-        { error: "Canonical Quality Code is required" },
-        { status: 400 }
-      );
+      const composed = buildStructuredQualityCode({
+        vendor: body.vendor,
+        tapeType: body.tapeType,
+        colour: body.colour,
+        denier: body.denier,
+        reedSpaceCm: body.reedSpaceCm,
+        grade: body.grade,
+      });
+      rawCode = composed || (await generateNextQualityId());
     }
 
     const canonicalCode = canonicalizeQualityCode(rawCode);

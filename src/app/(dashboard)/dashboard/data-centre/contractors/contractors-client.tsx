@@ -21,6 +21,7 @@ import {
   Briefcase,
   FileText,
 } from "lucide-react";
+import { DataCentreExportActions } from "@/components/data-centre/DataCentreExportActions";
 
 export interface ContractorItem {
   id: string;
@@ -286,7 +287,31 @@ export function ContractorsClient() {
           </label>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <DataCentreExportActions
+            disabled={loading}
+            getConfig={() => ({
+              moduleKey: "CONTRACTORS",
+              title: "Production Contractors Directory",
+              subtitle: "Registered Labour & Shift Agencies Across Factory Sections",
+              filtersSummary: sectionFilter !== "ALL" ? `Section: ${sectionFilter}` : undefined,
+              summaryStats: [
+                { label: "Total Registered", value: contractors.length },
+                { label: "Active", value: activeCount },
+                { label: "Showing", value: filteredContractors.length },
+              ],
+              columns: [
+                { key: "code", label: "Code", getValue: (c) => c.code || "—" },
+                { key: "name", label: "Contractor Name", getValue: (c) => c.name },
+                { key: "contactPerson", label: "Contact Person", getValue: (c) => c.contactPerson || "—" },
+                { key: "section", label: "Section", getValue: (c) => c.section },
+                { key: "phone", label: "Phone", getValue: (c) => c.phone || "—" },
+                { key: "email", label: "Email", getValue: (c) => c.email || "—" },
+                { key: "status", label: "Status", align: "center", getValue: (c) => (c.isActive ? "Active" : "Inactive") },
+              ],
+              rows: filteredContractors,
+            })}
+          />
           <button
             onClick={() => fetchContractors()}
             className="p-2 rounded-lg border bg-card hover:bg-muted text-foreground transition-colors cursor-pointer"

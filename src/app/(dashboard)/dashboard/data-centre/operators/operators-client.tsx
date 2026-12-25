@@ -23,6 +23,7 @@ import {
   Clock,
   Building,
 } from "lucide-react";
+import { DataCentreExportActions } from "@/components/data-centre/DataCentreExportActions";
 
 export interface OperatorItem {
   id: string;
@@ -39,18 +40,19 @@ export interface OperatorItem {
   updatedAt: string;
 }
 
+const MONO_SECTION_BADGE = "bg-slate-100 text-slate-700 border-slate-200";
 export const PLANT_SECTIONS = [
-  { value: "ALL", label: "All Sections", badgeColor: "bg-slate-100 text-slate-800 border-slate-200" },
-  { value: "TAPE_PLANT", label: "Tape Plant", badgeColor: "bg-emerald-100 text-emerald-800 border-emerald-200" },
-  { value: "LOOM", label: "Circular Loom", badgeColor: "bg-blue-100 text-blue-800 border-blue-200" },
-  { value: "LAMINATION", label: "Extrusion Lamination", badgeColor: "bg-cyan-100 text-cyan-800 border-cyan-200" },
-  { value: "PRINTING", label: "Flexo Printing", badgeColor: "bg-purple-100 text-purple-800 border-purple-200" },
-  { value: "CUTTING", label: "Cutting & Stitching", badgeColor: "bg-amber-100 text-amber-800 border-amber-200" },
-  { value: "QUALITY_CONTROL", label: "Quality Control", badgeColor: "bg-rose-100 text-rose-800 border-rose-200" },
-  { value: "RECYCLING_PLANT", label: "Recycling Plant", badgeColor: "bg-teal-100 text-teal-800 border-teal-200" },
-  { value: "MAINTENANCE", label: "Maintenance", badgeColor: "bg-orange-100 text-orange-800 border-orange-200" },
-  { value: "SECURITY_GATE", label: "Security & Gate", badgeColor: "bg-indigo-100 text-indigo-800 border-indigo-200" },
-  { value: "DISPATCH", label: "Dispatch & Warehouse", badgeColor: "bg-violet-100 text-violet-800 border-violet-200" },
+  { value: "ALL", label: "All Sections", badgeColor: MONO_SECTION_BADGE },
+  { value: "TAPE_PLANT", label: "Tape Plant", badgeColor: MONO_SECTION_BADGE },
+  { value: "LOOM", label: "Circular Loom", badgeColor: MONO_SECTION_BADGE },
+  { value: "LAMINATION", label: "Extrusion Lamination", badgeColor: MONO_SECTION_BADGE },
+  { value: "PRINTING", label: "Flexo Printing", badgeColor: MONO_SECTION_BADGE },
+  { value: "CUTTING", label: "Cutting & Stitching", badgeColor: MONO_SECTION_BADGE },
+  { value: "QUALITY_CONTROL", label: "Quality Control", badgeColor: MONO_SECTION_BADGE },
+  { value: "RECYCLING_PLANT", label: "Recycling Plant", badgeColor: MONO_SECTION_BADGE },
+  { value: "MAINTENANCE", label: "Maintenance", badgeColor: MONO_SECTION_BADGE },
+  { value: "SECURITY_GATE", label: "Security & Gate", badgeColor: MONO_SECTION_BADGE },
+  { value: "DISPATCH", label: "Dispatch & Warehouse", badgeColor: MONO_SECTION_BADGE },
 ];
 
 export function getSectionMeta(sectionValue: string) {
@@ -263,7 +265,7 @@ export function OperatorsClient() {
         </div>
 
         <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs flex items-center gap-3">
-          <div className="p-2.5 rounded-lg bg-emerald-50 text-emerald-700">
+          <div className="p-2.5 rounded-lg bg-slate-100 text-slate-700">
             <Layers className="h-5 w-5" />
           </div>
           <div>
@@ -275,7 +277,7 @@ export function OperatorsClient() {
         </div>
 
         <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs flex items-center gap-3">
-          <div className="p-2.5 rounded-lg bg-blue-50 text-blue-700">
+          <div className="p-2.5 rounded-lg bg-slate-100 text-slate-700">
             <Briefcase className="h-5 w-5" />
           </div>
           <div>
@@ -287,7 +289,7 @@ export function OperatorsClient() {
         </div>
 
         <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs flex items-center gap-3">
-          <div className="p-2.5 rounded-lg bg-purple-50 text-purple-700">
+          <div className="p-2.5 rounded-lg bg-slate-100 text-slate-700">
             <Building className="h-5 w-5" />
           </div>
           <div>
@@ -339,7 +341,32 @@ export function OperatorsClient() {
           </div>
 
           {/* Action Buttons */}
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <DataCentreExportActions
+              disabled={loading}
+              getConfig={() => ({
+                moduleKey: "OPERATORS",
+                title: "Production Operators Directory",
+                subtitle: "Authorized Floor Operators Across Plant Sections",
+                filtersSummary: activeSection !== "ALL" ? `Section: ${activeSection}` : undefined,
+                summaryStats: [
+                  { label: "Total Operators", value: metrics.total },
+                  { label: "Active", value: metrics.active },
+                  { label: "Tape Plant", value: metrics.tapePlant },
+                  { label: "Circular Loom", value: metrics.loom },
+                ],
+                columns: [
+                  { key: "code", label: "Code", getValue: (o) => o.code || "—" },
+                  { key: "name", label: "Operator Name", getValue: (o) => o.name },
+                  { key: "section", label: "Section", getValue: (o) => getSectionMeta(o.section).label },
+                  { key: "designation", label: "Designation", getValue: (o) => o.designation || "—" },
+                  { key: "shift", label: "Shift Pref.", getValue: (o) => o.shiftPreference || "—" },
+                  { key: "phone", label: "Phone", getValue: (o) => o.phone || "—" },
+                  { key: "status", label: "Status", align: "center", getValue: (o) => (o.isActive ? "Active" : "Inactive") },
+                ],
+                rows: operators,
+              })}
+            />
             {seedPerm.canCreate && (
               <button
                 type="button"

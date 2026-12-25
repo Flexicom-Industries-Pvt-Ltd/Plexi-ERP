@@ -21,9 +21,10 @@ import {
   Info,
   Palette,
   Building2,
-  Download,
   AlertTriangle,
 } from "lucide-react";
+import { DataCentreExportActions } from "@/components/data-centre/DataCentreExportActions";
+import { buildStructuredQualityCode } from "@/lib/master-data/quality-utils";
 import {
   normalizeRpMode,
   RecipeRpMode,
@@ -91,14 +92,14 @@ export interface TapePlantRecipeRecord {
 }
 
 const COLOR_GROUPS = [
-  { id: "ALL", label: "All Colors", dot: "bg-slate-400", border: "border-slate-300", bg: "bg-slate-50" },
-  { id: "Yellow", label: "Yellow", dot: "bg-amber-400", border: "border-amber-300", bg: "bg-amber-50 text-amber-900" },
-  { id: "White", label: "White", dot: "bg-slate-200 border border-slate-400", border: "border-slate-300", bg: "bg-slate-100 text-slate-800" },
-  { id: "Light Green", label: "Light Green (860D)", dot: "bg-emerald-400", border: "border-emerald-300", bg: "bg-emerald-50 text-emerald-900" },
-  { id: "Dark Green", label: "Dark Green", dot: "bg-emerald-700", border: "border-emerald-600", bg: "bg-emerald-100 text-emerald-950" },
-  { id: "Grey", label: "Grey (Transition)", dot: "bg-slate-500", border: "border-slate-400", bg: "bg-slate-200 text-slate-900" },
-  { id: "Light Blue", label: "Light Blue", dot: "bg-sky-400", border: "border-sky-300", bg: "bg-sky-50 text-sky-900" },
-  { id: "Dark Blue", label: "Dark Blue", dot: "bg-blue-700", border: "border-blue-600", bg: "bg-blue-100 text-blue-950" },
+  { id: "ALL", label: "All Colors", dot: "bg-slate-400", border: "border-slate-200", bg: "bg-white text-slate-700" },
+  { id: "Yellow", label: "Yellow", dot: "bg-amber-400", border: "border-slate-200", bg: "bg-white text-slate-700" },
+  { id: "White", label: "White", dot: "bg-slate-200 border border-slate-400", border: "border-slate-200", bg: "bg-white text-slate-700" },
+  { id: "Light Green", label: "Light Green (860D)", dot: "bg-emerald-400", border: "border-slate-200", bg: "bg-white text-slate-700" },
+  { id: "Dark Green", label: "Dark Green", dot: "bg-emerald-700", border: "border-slate-200", bg: "bg-white text-slate-700" },
+  { id: "Grey", label: "Grey (Transition)", dot: "bg-slate-500", border: "border-slate-200", bg: "bg-white text-slate-700" },
+  { id: "Light Blue", label: "Light Blue", dot: "bg-sky-400", border: "border-slate-200", bg: "bg-white text-slate-700" },
+  { id: "Dark Blue", label: "Dark Blue", dot: "bg-blue-700", border: "border-slate-200", bg: "bg-white text-slate-700" },
 ];
 
 type RecipeFormState = Omit<
@@ -176,22 +177,23 @@ function buildInitialForm(): RecipeFormState {
 }
 
 function renderBlendChips(profile: RecipeBlendProfile) {
+  const monoCls = "bg-slate-50 text-slate-700 border-slate-200";
   const chips = [
-    { label: "PP", val: profile.ppPercent, cls: "bg-blue-50 text-blue-700 border-blue-200" },
-    { label: "CC", val: profile.ccPercent, cls: "bg-amber-50 text-amber-700 border-amber-200" },
-    { label: "LDPE 040", val: profile.ldpePercent, cls: "bg-cyan-50 text-cyan-700 border-cyan-200" },
-    { label: "MB", val: profile.mbPercent, cls: "bg-purple-50 text-purple-700 border-purple-200" },
-    { label: "RP White", val: profile.rp1Percent, cls: "bg-emerald-50 text-emerald-700 border-emerald-200" },
-    { label: "RP Yellow", val: profile.rp2Percent, cls: "bg-yellow-50 text-yellow-800 border-yellow-300" },
-    { label: "Mixed RP", val: profile.hdrpPercent, cls: "bg-rose-50 text-rose-700 border-rose-200" },
-    { label: "Natural RP", val: profile.tptPercent, cls: "bg-slate-100 text-slate-700 border-slate-300" },
-    { label: "TPT Filler", val: profile.tptFillerPercent, cls: "bg-stone-100 text-stone-700 border-stone-300" },
+    { label: "PP", val: profile.ppPercent, cls: monoCls },
+    { label: "CC", val: profile.ccPercent, cls: monoCls },
+    { label: "LDPE 040", val: profile.ldpePercent, cls: monoCls },
+    { label: "MB", val: profile.mbPercent, cls: monoCls },
+    { label: "RP White", val: profile.rp1Percent, cls: monoCls },
+    { label: "RP Yellow", val: profile.rp2Percent, cls: monoCls },
+    { label: "Mixed RP", val: profile.hdrpPercent, cls: monoCls },
+    { label: "Natural RP", val: profile.tptPercent, cls: monoCls },
+    { label: "TPT Filler", val: profile.tptFillerPercent, cls: monoCls },
   ].filter((c) => c.val !== null && c.val !== undefined && Number(c.val) > 0);
 
   if (chips.length === 0) {
     return (
-      <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-amber-50 text-amber-800 border border-amber-200 rounded text-[10px] font-bold">
-        <Info className="h-3 w-3 text-amber-600" />
+      <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-slate-100 text-slate-600 border border-slate-200 rounded text-[10px] font-semibold">
+        <Info className="h-3 w-3 text-slate-500" />
         Pending Formulation
       </span>
     );
@@ -241,6 +243,7 @@ export function TapePlantRecipeClient() {
   const [activeModalTab, setActiveModalTab] = useState<RecipeRpMode>("WITH_RP");
   const [formSaving, setFormSaving] = useState(false);
   const [cloneSourceCode, setCloneSourceCode] = useState<string>("");
+  const [nextAutoQualityId, setNextAutoQualityId] = useState<string>("Q001");
 
   // Shared Qualities Modal State
   const [activeSharedModal, setActiveSharedModal] = useState<TapePlantRecipeRecord | null>(null);
@@ -289,11 +292,24 @@ export function TapePlantRecipeClient() {
     }
   };
 
+  const fetchNextQualityCode = () => {
+    setNextAutoQualityId("Allocating...");
+    fetch(`/api/data-centre/tape-plant-recipes?action=next-code&_t=${Date.now()}`, {
+      cache: "no-store",
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        if (j?.nextQualityId) setNextAutoQualityId(j.nextQualityId);
+      })
+      .catch(() => {});
+  };
+
   const handleOpenAddModal = () => {
     setEditingId(null);
     setCloneSourceCode("");
     setActiveModalTab("WITH_RP");
     setFormData(buildInitialForm());
+    fetchNextQualityCode();
     setIsModalOpen(true);
   };
 
@@ -355,6 +371,7 @@ export function TapePlantRecipeClient() {
     setEditingId(null);
     setCloneSourceCode(sourceRecipe.code);
     setActiveModalTab("WITH_RP");
+    fetchNextQualityCode();
     setFormData(
       toModalStateFromRecord(sourceRecipe, {
         code: "",
@@ -457,11 +474,6 @@ export function TapePlantRecipeClient() {
 
   const handleSaveRecipe = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formData.code.trim()) {
-      toast.error("Recipe code / quality is required");
-      return;
-    }
-
     setFormSaving(true);
     try {
       const activeProfile =
@@ -618,7 +630,7 @@ export function TapePlantRecipeClient() {
       {/* Metric Cards */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
         <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex items-center gap-3.5">
-          <div className="p-3 bg-blue-50 text-blue-600 rounded-xl border border-blue-100">
+          <div className="p-3 bg-slate-100 text-slate-700 rounded-xl border border-slate-200">
             <FlaskConical className="h-5 w-5" />
           </div>
           <div>
@@ -628,7 +640,7 @@ export function TapePlantRecipeClient() {
         </div>
 
         <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex items-center gap-3.5">
-          <div className="p-3 bg-emerald-50 text-emerald-600 rounded-xl border border-emerald-100">
+          <div className="p-3 bg-slate-100 text-slate-700 rounded-xl border border-slate-200">
             <Layers className="h-5 w-5" />
           </div>
           <div>
@@ -638,7 +650,7 @@ export function TapePlantRecipeClient() {
         </div>
 
         <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex items-center gap-3.5">
-          <div className="p-3 bg-indigo-50 text-indigo-600 rounded-xl border border-indigo-100">
+          <div className="p-3 bg-slate-100 text-slate-700 rounded-xl border border-slate-200">
             <Database className="h-5 w-5" />
           </div>
           <div>
@@ -648,7 +660,7 @@ export function TapePlantRecipeClient() {
         </div>
 
         <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex items-center gap-3.5">
-          <div className="p-3 bg-purple-50 text-purple-600 rounded-xl border border-purple-100">
+          <div className="p-3 bg-slate-100 text-slate-700 rounded-xl border border-slate-200">
             <Building2 className="h-5 w-5" />
           </div>
           <div>
@@ -842,34 +854,98 @@ export function TapePlantRecipeClient() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => {
+          <DataCentreExportActions
+            disabled={loading || filteredRecipes.length === 0}
+            onCustomExcelExport={() => {
               exportTapelineMasterExcel(filteredRecipes);
               toast.success(`Exported ${filteredRecipes.length} recipes to Excel`);
             }}
-            disabled={filteredRecipes.length === 0}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 rounded-lg border border-slate-200 transition-all active:scale-95 disabled:opacity-50"
-            title="Download dual-block Tapeline Master Excel"
-          >
-            <Download className="h-3.5 w-3.5 text-slate-600" />
-            Export .xlsx
-          </button>
+            getConfig={() => ({
+              moduleKey: "TAPE-PLANT-RECIPE",
+              title: "Tape Plant Recipe Master (Dual Formulations)",
+              subtitle: "Canonical Quality IDs, Ash Specs & With/Without RP Blends",
+              orientation: "landscape",
+              filtersSummary: [
+                vendorFilter !== "ALL" ? `Vendor: ${vendorFilter}` : null,
+                tapeTypeFilter !== "ALL" ? `Type: ${tapeTypeFilter}` : null,
+                colorGroupFilter !== "ALL" ? `Color: ${colorGroupFilter}` : null,
+              ]
+                .filter(Boolean)
+                .join(" | "),
+              summaryStats: [
+                { label: "Active Recipes", value: activeCatalog.length },
+                { label: "PP Recipes", value: ppCount },
+                { label: "LPP Recipes", value: lppCount },
+                { label: "Showing", value: filteredRecipes.length },
+              ],
+              columns: [
+                { key: "qualityId", label: "ID", getValue: (r) => r.qualityId || "—" },
+                { key: "vendor", label: "Vendor", getValue: (r) => r.vendor || "—" },
+                { key: "code", label: "Actual Quality", getValue: (r) => r.code },
+                { key: "tapeType", label: "Type", align: "center", getValue: (r) => r.tapeType },
+                { key: "colour", label: "Colour", getValue: (r) => r.colour || "—" },
+                { key: "denier", label: "Denier", align: "right", getValue: (r) => r.denier },
+                {
+                  key: "tapeAsh",
+                  label: "Tape Ash %",
+                  align: "right",
+                  getValue: (r) =>
+                    r.permissibleTapeAsh ??
+                    calculatePermissibleTapeAsh(r.tapeType, r.permissibleFabAsh) ??
+                    r.requiredAsh,
+                },
+                {
+                  key: "withoutRp",
+                  label: "Without RP Blend",
+                  getValue: (r) => {
+                    const p = resolveRecipeProfileForMode(r, "WITHOUT_RP");
+                    return [
+                      p.ppPercent ? `PP:${p.ppPercent}%` : null,
+                      p.ccPercent ? `CC:${p.ccPercent}%` : null,
+                      p.ldpePercent ? `LDPE:${p.ldpePercent}%` : null,
+                      p.mbPercent ? `MB:${p.mbPercent}%` : null,
+                    ]
+                      .filter(Boolean)
+                      .join(", ");
+                  },
+                },
+                {
+                  key: "withRp",
+                  label: "With RP Blend",
+                  getValue: (r) => {
+                    const p = resolveRecipeProfileForMode(r, "WITH_RP");
+                    return [
+                      p.ppPercent ? `PP:${p.ppPercent}%` : null,
+                      p.ccPercent ? `CC:${p.ccPercent}%` : null,
+                      p.ldpePercent ? `LDPE:${p.ldpePercent}%` : null,
+                      p.mbPercent ? `MB:${p.mbPercent}%` : null,
+                      p.rp1Percent ? `RP1:${p.rp1Percent}%` : null,
+                      p.rp2Percent ? `RP2:${p.rp2Percent}%` : null,
+                      p.hdrpPercent ? `HDRP:${p.hdrpPercent}%` : null,
+                    ]
+                      .filter(Boolean)
+                      .join(", ");
+                  },
+                },
+              ],
+              rows: filteredRecipes,
+            })}
+          />
 
           {canCreate && (
             <button
               type="button"
               onClick={handleSeedDefaults}
               disabled={seeding}
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg border border-slate-200 transition-all active:scale-95 disabled:opacity-50"
-              title="Sync all 27 canonical Tapeline Master qualities and blends"
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-slate-50 hover:bg-slate-100 rounded-lg border border-slate-200 transition-all cursor-pointer disabled:opacity-50"
+              title="Sync canonical Tapeline Master qualities and blends"
             >
               {seeding ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
               ) : (
-                <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" />
+                <FileSpreadsheet className="h-3.5 w-3.5 text-slate-600" />
               )}
-              Sync Master Qualities
+              Sync Master
             </button>
           )}
 
@@ -877,7 +953,7 @@ export function TapePlantRecipeClient() {
             <button
               type="button"
               onClick={handleOpenAddModal}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-primary hover:bg-primary/90 rounded-lg shadow-sm transition-all active:scale-95"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-all cursor-pointer"
             >
               <Plus className="h-3.5 w-3.5" />
               Add Quality / Recipe
@@ -909,19 +985,19 @@ export function TapePlantRecipeClient() {
               <thead className="bg-slate-100/95 sticky top-0 z-10 backdrop-blur-sm border-b border-slate-200 text-slate-700 font-bold uppercase tracking-wider text-[11px]">
                 <tr>
                   <th className="px-3 py-3">Vendor</th>
-                  <th className="px-4 py-3">Actual Quality</th>
+                  <th className="px-3 py-3 min-w-[230px]">Actual Quality</th>
                   <th className="px-3 py-3">Colour / Specs</th>
                   <th className="px-3 py-3 text-center">Type</th>
-                  <th className="px-3 py-3 text-right">Perm. Ash (Fab / Tape)</th>
+                  <th className="px-3 py-3 text-right">Perm. Ash</th>
                   <th className="px-3 py-3 text-right">Actual Ash</th>
-                  <th className="px-4 py-3">
+                  <th className="px-3 py-3 min-w-[260px]">
                     {blendViewMode === "BOTH"
                       ? "Dual Composition (Without RP & With RP)"
                       : blendViewMode === "WITHOUT_RP"
                       ? "Without RP Formulation (%)"
                       : "With RP Formulation (%)"}
                   </th>
-                  <th className="px-4 py-3 text-center">Actions</th>
+                  <th className="px-3 py-3 text-center sticky right-0 bg-slate-100 border-l border-slate-200 w-24">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-slate-700">
@@ -962,10 +1038,10 @@ export function TapePlantRecipeClient() {
                       </td>
 
                       {/* Actual Quality */}
-                      <td className="px-4 py-3">
-                        <div className="font-mono font-bold text-slate-900 text-xs flex items-center gap-1.5">
+                      <td className="px-3 py-3">
+                        <div className="font-mono font-bold text-slate-900 text-xs flex items-center gap-1.5 whitespace-nowrap">
                           {r.qualityId && (
-                            <span className="px-1.5 py-0.5 rounded bg-slate-900 text-white text-[10px] font-mono font-bold">
+                            <span className="shrink-0 px-1.5 py-0.5 rounded bg-slate-900 text-white text-[10px] font-mono font-bold">
                               {r.qualityId}
                             </span>
                           )}
@@ -976,10 +1052,10 @@ export function TapePlantRecipeClient() {
                             </span>
                           )}
                         </div>
-                        <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                        <div className="flex flex-wrap items-center gap-1 mt-1">
                           {r.assignedLooms && r.assignedLooms.length > 0 && (
                             <span
-                              className="inline-flex items-center px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 text-[10px] font-semibold"
+                              className="inline-flex items-center px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200 text-[10px] font-medium"
                               title={`Looms: #${r.assignedLooms.join(", #")}`}
                             >
                               {r.assignedLooms.length} Looms
@@ -987,7 +1063,7 @@ export function TapePlantRecipeClient() {
                           )}
                           {r.partyDestinations && r.partyDestinations.length > 0 && (
                             <span
-                              className="inline-flex items-center px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-semibold"
+                              className="inline-flex items-center px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200 text-[10px] font-medium"
                               title={r.partyDestinations.map((p) => p.displayName).join(", ")}
                             >
                               {r.partyDestinations[0].displayName}
@@ -998,10 +1074,10 @@ export function TapePlantRecipeClient() {
                             <button
                               type="button"
                               onClick={() => setActiveSharedModal(r)}
-                              className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 px-1.5 py-0.5 rounded border border-emerald-200 transition-colors"
+                              className="inline-flex items-center gap-1 text-[10px] font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 px-1.5 py-0.5 rounded border border-slate-200 transition-colors cursor-pointer"
                               title="View all qualities sharing this recipe"
                             >
-                              <Users className="h-3 w-3" />
+                              <Users className="h-3 w-3 text-slate-500" />
                               Family ({r.sharedQualities.length + 1})
                             </button>
                           )}
@@ -1015,7 +1091,7 @@ export function TapePlantRecipeClient() {
                           {r.colour || "—"}
                         </div>
                         {(r.denier || r.tapeWidth || r.bobbinMarking) && (
-                          <div className="text-[10px] text-slate-400 mt-0.5 whitespace-nowrap">
+                          <div className="text-[10px] text-slate-500 mt-0.5 whitespace-nowrap">
                             {[
                               r.denier ? `${r.denier}D` : null,
                               r.tapeWidth ? `${r.tapeWidth}mm` : null,
@@ -1029,15 +1105,7 @@ export function TapePlantRecipeClient() {
 
                       {/* Type */}
                       <td className="px-3 py-3 text-center">
-                        <span
-                          className={`inline-block px-2 py-0.5 font-bold text-[10px] rounded uppercase ${
-                            r.tapeType === "PP"
-                              ? "bg-emerald-100 text-emerald-800"
-                              : r.tapeType === "LPP"
-                              ? "bg-indigo-100 text-indigo-800"
-                              : "bg-slate-100 text-slate-800"
-                          }`}
-                        >
+                        <span className="inline-block px-2 py-0.5 font-bold text-[10px] rounded uppercase bg-slate-100 text-slate-800 border border-slate-200">
                           {r.tapeType}
                         </span>
                       </td>
@@ -1060,10 +1128,10 @@ export function TapePlantRecipeClient() {
                       <td className="px-3 py-3 text-right whitespace-nowrap font-mono">
                         {blendViewMode === "BOTH" ? (
                           <div className="space-y-0.5 text-[11px]">
-                            <div className="font-semibold text-amber-800">
+                            <div className="font-semibold text-slate-600">
                               No RP: {withoutAsh}%
                             </div>
-                            <div className="font-bold text-sky-800">
+                            <div className="font-bold text-slate-900">
                               With RP: {withAsh}%
                             </div>
                           </div>
@@ -1087,17 +1155,17 @@ export function TapePlantRecipeClient() {
                       </td>
 
                       {/* Composition */}
-                      <td className="px-4 py-3 min-w-[290px]">
+                      <td className="px-3 py-3 min-w-[260px]">
                         {blendViewMode === "BOTH" ? (
                           <div className="space-y-1.5">
                             <div className="flex items-start gap-1.5">
-                              <span className="shrink-0 px-1.5 py-0.5 text-[9px] font-bold uppercase rounded bg-amber-50 text-amber-800 border border-amber-200">
+                              <span className="shrink-0 px-1.5 py-0.5 text-[9px] font-bold uppercase rounded bg-slate-100 text-slate-700 border border-slate-300">
                                 Without RP
                               </span>
                               {renderBlendChips(withoutProfile)}
                             </div>
                             <div className="flex items-start gap-1.5">
-                              <span className="shrink-0 px-1.5 py-0.5 text-[9px] font-bold uppercase rounded bg-sky-50 text-sky-800 border border-sky-200">
+                              <span className="shrink-0 px-1.5 py-0.5 text-[9px] font-bold uppercase rounded bg-slate-900 text-white border border-slate-900">
                                 With RP
                               </span>
                               {renderBlendChips(withProfile)}
@@ -1109,13 +1177,13 @@ export function TapePlantRecipeClient() {
                       </td>
 
                       {/* Actions */}
-                      <td className="px-4 py-3 text-center">
+                      <td className="px-3 py-3 text-center sticky right-0 bg-white border-l border-slate-100">
                         <div className="flex items-center justify-center gap-1">
                           {canCreate && (
                             <button
                               type="button"
                               onClick={() => handleCopyRecipeToNew(r)}
-                              className="p-1.5 text-slate-500 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors"
+                              className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
                               title="Copy Dual Formulation to New Quality"
                             >
                               <Copy className="h-3.5 w-3.5" />
@@ -1125,7 +1193,7 @@ export function TapePlantRecipeClient() {
                             <button
                               type="button"
                               onClick={() => handleOpenEditModal(r)}
-                              className="p-1.5 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
+                              className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
                               title="Edit Quality / Dual Formulations"
                             >
                               <Edit2 className="h-3.5 w-3.5" />
@@ -1138,7 +1206,7 @@ export function TapePlantRecipeClient() {
                                 setDeletingId(r.id);
                                 setDeleteConfirmOpen(true);
                               }}
-                              className="p-1.5 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
+                              className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
                               title="Delete Quality"
                             >
                               <Trash2 className="h-3.5 w-3.5" />
@@ -1289,20 +1357,47 @@ export function TapePlantRecipeClient() {
 
               {/* Section 1: Identification & Ash Spec */}
               <div className="space-y-3">
-                <h4 className="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
-                  <Layers className="h-3.5 w-3.5 text-primary" /> Quality Identification & Ash Spec
-                </h4>
+                <div className="flex items-center justify-between gap-2">
+                  <h4 className="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
+                    <Layers className="h-3.5 w-3.5 text-slate-700" /> Quality Identification & Ash Spec
+                  </h4>
+                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-slate-100 border border-slate-200 text-[11px] font-mono">
+                    <span className="text-slate-500 font-semibold">Auto ID:</span>
+                    <span className="font-bold text-slate-900">
+                      {editingId ? formData.qualityId || "LINKED" : nextAutoQualityId}
+                    </span>
+                  </div>
+                </div>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
                   <div>
-                    <label className="text-xs font-semibold text-slate-700 block mb-1">
-                      Actual Quality Code <span className="text-rose-500">*</span>
-                    </label>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="text-xs font-semibold text-slate-700">
+                        Actual Quality Code
+                      </label>
+                      {!editingId && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const built = buildStructuredQualityCode({
+                              vendor: formData.vendor,
+                              tapeType: formData.tapeType,
+                              colour: formData.colour,
+                              denier: formData.denier,
+                              reedSpaceCm: formData.spacerSize,
+                            });
+                            if (built) setFormData({ ...formData, code: built });
+                          }}
+                          className="text-[10px] font-semibold text-slate-600 hover:text-slate-900 cursor-pointer"
+                        >
+                          Auto-fill from specs
+                        </button>
+                      )}
+                    </div>
                     <input
                       type="text"
-                      required
                       value={formData.code}
                       onChange={(e) => setFormData({ ...formData, code: e.target.value })}
-                      placeholder="e.g. AMB-NVCO/LPP/WHT/500/64/S1"
+                      placeholder="Leave blank to auto-generate or type spec"
                       className="w-full px-3 py-2 text-xs font-mono font-bold border border-slate-200 rounded-lg bg-white"
                     />
                   </div>

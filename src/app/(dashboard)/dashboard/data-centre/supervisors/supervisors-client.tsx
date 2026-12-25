@@ -23,6 +23,7 @@ import {
   Clock,
   Shield,
 } from "lucide-react";
+import { DataCentreExportActions } from "@/components/data-centre/DataCentreExportActions";
 
 export interface SupervisorItem {
   id: string;
@@ -332,7 +333,32 @@ export function SupervisorsClient() {
           </label>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <DataCentreExportActions
+            disabled={loading}
+            getConfig={() => ({
+              moduleKey: "SUPERVISORS",
+              title: "Floor Supervisors Directory",
+              subtitle: "Department In-Charges & Shift Supervisors",
+              filtersSummary: deptFilter !== "ALL" ? `Department: ${deptFilter}` : undefined,
+              summaryStats: [
+                { label: "Total", value: kpis.total },
+                { label: "Active", value: kpis.active },
+                { label: "Loom Dept", value: kpis.loom },
+                { label: "Inactive", value: kpis.inactive },
+              ],
+              columns: [
+                { key: "code", label: "Code", getValue: (s) => s.code || "—" },
+                { key: "name", label: "Name", getValue: (s) => s.name },
+                { key: "department", label: "Department", getValue: (s) => s.department },
+                { key: "shift", label: "Shift", getValue: (s) => s.shiftPreference || "—" },
+                { key: "phone", label: "Phone", getValue: (s) => s.phone || "—" },
+                { key: "email", label: "Email", getValue: (s) => s.email || "—" },
+                { key: "status", label: "Status", align: "center", getValue: (s) => (s.isActive ? "Active" : "Inactive") },
+              ],
+              rows: supervisors,
+            })}
+          />
           <button
             onClick={() => fetchSupervisors()}
             disabled={loading}
