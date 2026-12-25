@@ -72,7 +72,7 @@ describe("Printed Roll Stock & Printing Roll Consumption Sync", () => {
         coatingGsm: null,
         date: "2026-12-25",
         shiftName: "Night Shift",
-        machineNo: "Machine-1",
+        machineNo: "Machine-2",
         operatorName: "Op2",
         supervisorName: "Sup2",
         reportId: "rep2",
@@ -85,6 +85,8 @@ describe("Printed Roll Stock & Printing Roll Consumption Sync", () => {
     expect(summary.totalRolls).toBe(2);
     expect(summary.lamRollsCount).toBe(1);
     expect(summary.unlamRollsCount).toBe(1);
+    expect(summary.machine1RollsCount).toBe(1);
+    expect(summary.machine2RollsCount).toBe(1);
     expect(summary.totalPrintMeters).toBe(10050);
     expect(summary.totalNetWeightKg).toBe(1000);
     expect(summary.uniqueQualitiesCount).toBe(2);

@@ -52,6 +52,8 @@ export interface PrintedRollStockSummary {
   totalRolls: number;
   lamRollsCount: number;
   unlamRollsCount: number;
+  machine1RollsCount: number;
+  machine2RollsCount: number;
   totalFabricMeters: number;
   totalPrintMeters: number;
   totalVarianceMeters: number;
@@ -69,6 +71,7 @@ export interface PrintedRollStockApiResponse {
   availableQualities: Array<{ code: string }>;
   availableShifts: Array<{ id: string; name: string }>;
   availableCompanies: string[];
+  availableMachines?: string[];
 }
 
 function round2(n: number): number {
@@ -85,6 +88,8 @@ export function computePrintedRollStockSummary(
   const totalRolls = rolls.length;
   const lamRollsCount = rolls.filter((r) => r.stockType === "LAM").length;
   const unlamRollsCount = rolls.filter((r) => r.stockType === "UNLAM").length;
+  const machine1RollsCount = rolls.filter((r) => (r.machineNo || "Machine-1") !== "Machine-2").length;
+  const machine2RollsCount = rolls.filter((r) => (r.machineNo || "Machine-1") === "Machine-2").length;
   const totalFabricMeters = round2(
     rolls.reduce((s, r) => s + (Number(r.productionMeter) || 0), 0)
   );
@@ -169,6 +174,8 @@ export function computePrintedRollStockSummary(
     totalRolls,
     lamRollsCount,
     unlamRollsCount,
+    machine1RollsCount,
+    machine2RollsCount,
     totalFabricMeters,
     totalPrintMeters,
     totalVarianceMeters,

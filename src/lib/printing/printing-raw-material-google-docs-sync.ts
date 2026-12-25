@@ -151,6 +151,7 @@ export function serializePrintingRawMaterialPayload(
   header: {
     date: string;
     shiftName: string;
+    machineNo?: string;
     operatorName?: string | null;
     supervisorName?: string | null;
     totalPrintMtrs: number;
@@ -162,6 +163,7 @@ export function serializePrintingRawMaterialPayload(
   const normHeader = {
     date: header.date,
     shiftName: header.shiftName,
+    machineNo: header.machineNo || "Machine-1",
     operatorName: header.operatorName?.trim() || "",
     supervisorName: header.supervisorName?.trim() || "",
     totalPrintMtrs: Number(header.totalPrintMtrs) || 0,
