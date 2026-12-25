@@ -8,7 +8,7 @@ import Image from "next/image";
 import { isMobileOrIos, isElectron } from "@/lib/pwa/pwa-utils";
 
 interface DesktopDownloadButtonProps {
-  variant?: "sidebar" | "header" | "button";
+  variant?: "sidebar" | "header" | "button" | "minimal";
   className?: string;
 }
 
@@ -186,6 +186,18 @@ export function DesktopDownloadButton({ variant = "sidebar", className = "" }: D
           <Download className="h-3.5 w-3.5" />
           <span>Download for Windows</span>
         </Button>
+      )}
+
+      {variant === "minimal" && (
+        <button
+          type="button"
+          onClick={handleDownloadClick}
+          className={`hidden lg:inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50/80 hover:bg-slate-100 hover:border-slate-300 px-3 py-1 text-xs font-medium text-slate-700 hover:text-slate-900 transition-colors cursor-pointer ${className}`}
+          title="Install Plexi ERP Desktop App for Windows"
+        >
+          <Monitor className="h-3.5 w-3.5 text-slate-600" />
+          <span>Install Now</span>
+        </button>
       )}
 
       {/* Render modal directly in document.body via Portal to escape all stacking contexts */}
