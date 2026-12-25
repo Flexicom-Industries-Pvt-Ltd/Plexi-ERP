@@ -5,6 +5,10 @@ import {
   LoomRollStockItem,
   computeRollStockSummary,
 } from "@/lib/loom/loom-roll-stock-types";
+import {
+  getLoomRollsConsumedByLamination,
+  isLoomRollConsumed,
+} from "@/lib/lamination/roll-stock-sync";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -82,7 +86,7 @@ export async function GET(request: NextRequest) {
     }
 
     // Concurrent DB fetching
-    const [entries, shifts, tapeRecipes, loomMappings] = await Promise.all([
+    const [entries, consumedByLamination, shifts, tapeRecipes, loomMappings] = await Promise.all([
       db.loomRollCuttingEntry.findMany({
         where: whereCondition,
         include: {
@@ -102,6 +106,7 @@ export async function GET(request: NextRequest) {
         ],
         take: 1000,
       }),
+      getLoomRollsConsumedByLamination(),
       db.shift.findMany({
         where: { isActive: true },
         select: { id: true, name: true },
@@ -138,8 +143,12 @@ export async function GET(request: NextRequest) {
       }
     });
 
-    // Transform entries into clean LoomRollStockItem objects
-    const rolls: LoomRollStockItem[] = entries.map((e) => {
+    // Exclude rolls already laminated (moved to Lam Roll Stock) and map remaining stock
+    const activeLoomEntries = entries.filter(
+      (e) => !isLoomRollConsumed({ id: e.id, rollNumber: e.rollNumber }, consumedByLamination)
+    );
+
+    const rolls: LoomRollStockItem[] = activeLoomEntries.map((e) => {
       // Ensure quality in map
       if (e.qualityType && !qualityMap.has(e.qualityType)) {
         qualityMap.set(e.qualityType, {
