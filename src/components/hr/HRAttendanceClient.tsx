@@ -26,7 +26,6 @@ import { Card } from "@/components/ui/card";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -42,7 +41,6 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { AttendanceImportModal } from "./AttendanceImportModal";
 import { BiometricTerminalControl } from "./BiometricTerminalControl";
-import { HrSubNav } from "./HrSubNav";
 import { toast } from "sonner";
 import { useModulePermissions } from "@/components/providers/PermissionsProvider";
 
@@ -408,8 +406,6 @@ export function HRAttendanceClient() {
 
   return (
     <div className="space-y-4">
-      <HrSubNav />
-
       {/* Clean Top Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="min-w-0">
@@ -1053,54 +1049,51 @@ export function HRAttendanceClient() {
 
       {/* Regularize Dialog */}
       <Dialog open={regOpen} onOpenChange={setRegOpen}>
-        <DialogContent className="max-w-md">
-          <DialogHeader>
-            <DialogTitle className="text-sm">
+        <DialogContent className="sm:max-w-2xl w-[95vw] p-6">
+          <DialogHeader className="pb-2 border-b border-border/60">
+            <DialogTitle className="text-base font-bold">
               Regularize Attendance — {selectedDate}
             </DialogTitle>
-            <DialogDescription className="text-xs">
-              Correct missing punches, late marks, or mark field/on-duty status.
-            </DialogDescription>
           </DialogHeader>
 
-          <form onSubmit={handleRegularizeSubmit} className="space-y-3 text-xs">
-            <div className="grid grid-cols-2 gap-3">
+          <form onSubmit={handleRegularizeSubmit} className="space-y-4 text-xs pt-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block font-medium text-foreground mb-1">Employee ID *</label>
+                <label className="block font-medium text-foreground mb-1.5">Employee ID *</label>
                 <Input
                   value={regCode}
                   onChange={(e) => setRegCode(e.target.value)}
-                  placeholder="e.g. 900 or OP-01"
+                  placeholder="e.g. S-7160"
                   required
-                  className="h-8 text-xs font-mono"
+                  className="h-9 text-xs font-mono"
                 />
               </div>
               <div>
-                <label className="block font-medium text-foreground mb-1">Name</label>
+                <label className="block font-medium text-foreground mb-1.5">Name</label>
                 <Input
                   value={regName}
                   onChange={(e) => setRegName(e.target.value)}
                   placeholder="Employee Name"
-                  className="h-8 text-xs"
+                  className="h-9 text-xs"
                 />
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block font-medium text-foreground mb-1">Department</label>
+                <label className="block font-medium text-foreground mb-1.5">Department</label>
                 <Input
                   value={regDept}
                   onChange={(e) => setRegDept(e.target.value)}
-                  className="h-8 text-xs"
+                  className="h-9 text-xs"
                 />
               </div>
               <div>
-                <label className="block font-medium text-foreground mb-1">Shift</label>
+                <label className="block font-medium text-foreground mb-1.5">Shift</label>
                 <select
                   value={regShift}
                   onChange={(e) => setRegShift(e.target.value)}
-                  className="w-full h-8 px-2.5 border border-border rounded-md text-xs bg-background"
+                  className="w-full h-9 px-3 border border-border rounded-md text-xs bg-background"
                 >
                   <option value="DAY">DAY</option>
                   <option value="NIGHT">NIGHT</option>
@@ -1115,52 +1108,52 @@ export function HRAttendanceClient() {
               </div>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               <div>
-                <label className="block font-medium text-foreground mb-1">In (IST)</label>
+                <label className="block font-medium text-foreground mb-1.5">In (IST)</label>
                 <Input
                   type="time"
                   value={regIn}
                   onChange={(e) => setRegIn(e.target.value)}
-                  className="h-8 text-xs font-mono"
+                  className="h-9 text-xs font-mono"
                 />
               </div>
               <div>
-                <label className="block font-medium text-foreground mb-1">Lunch Out</label>
+                <label className="block font-medium text-foreground mb-1.5">Lunch Out</label>
                 <Input
                   type="time"
                   value={regLunchOut}
                   onChange={(e) => setRegLunchOut(e.target.value)}
-                  className="h-8 text-xs font-mono"
+                  className="h-9 text-xs font-mono"
                 />
               </div>
               <div>
-                <label className="block font-medium text-foreground mb-1">Lunch In</label>
+                <label className="block font-medium text-foreground mb-1.5">Lunch In</label>
                 <Input
                   type="time"
                   value={regLunchIn}
                   onChange={(e) => setRegLunchIn(e.target.value)}
-                  className="h-8 text-xs font-mono"
+                  className="h-9 text-xs font-mono"
                 />
               </div>
               <div>
-                <label className="block font-medium text-foreground mb-1">Out (IST)</label>
+                <label className="block font-medium text-foreground mb-1.5">Out (IST)</label>
                 <Input
                   type="time"
                   value={regOut}
                   onChange={(e) => setRegOut(e.target.value)}
-                  className="h-8 text-xs font-mono"
+                  className="h-9 text-xs font-mono"
                 />
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block font-medium text-foreground mb-1">Status *</label>
+                <label className="block font-medium text-foreground mb-1.5">Status *</label>
                 <select
                   value={regStatus}
                   onChange={(e) => setRegStatus(e.target.value as AttendanceRecord["status"])}
-                  className="w-full h-8 px-2 border border-border rounded-md text-xs bg-background"
+                  className="w-full h-9 px-3 border border-border rounded-md text-xs bg-background"
                 >
                   <option value="PRESENT">Present</option>
                   <option value="ON_DUTY">On Duty</option>
@@ -1171,11 +1164,11 @@ export function HRAttendanceClient() {
                 </select>
               </div>
               <div>
-                <label className="block font-medium text-foreground mb-1">Marking Code</label>
+                <label className="block font-medium text-foreground mb-1.5">Marking Code</label>
                 <select
                   value={regAttCode}
                   onChange={(e) => setRegAttCode(e.target.value)}
-                  className="w-full h-8 px-2 border border-border rounded-md text-xs bg-background"
+                  className="w-full h-9 px-3 border border-border rounded-md text-xs bg-background"
                 >
                   <option value="A">A (Day)</option>
                   <option value="B">B (Night)</option>
@@ -1191,21 +1184,21 @@ export function HRAttendanceClient() {
             </div>
 
             <div>
-              <label className="block font-medium text-foreground mb-1">Reason / Remark *</label>
+              <label className="block font-medium text-foreground mb-1.5">Reason / Remark *</label>
               <Input
                 value={regNote}
                 onChange={(e) => setRegNote(e.target.value)}
                 placeholder="e.g. Missed evening punch / Field visit"
                 required
-                className="h-8 text-xs"
+                className="h-9 text-xs"
               />
             </div>
 
-            <DialogFooter className="pt-2">
-              <Button type="button" variant="outline" size="sm" onClick={() => setRegOpen(false)}>
+            <DialogFooter className="pt-3 border-t border-border/60 gap-2">
+              <Button type="button" variant="outline" onClick={() => setRegOpen(false)} className="h-9 px-4">
                 Cancel
               </Button>
-              <Button type="submit" size="sm" disabled={regSaving}>
+              <Button type="submit" disabled={regSaving} className="h-9 px-5 bg-slate-900 text-white hover:bg-slate-800">
                 {regSaving ? "Saving..." : "Save"}
               </Button>
             </DialogFooter>

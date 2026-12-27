@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { CalendarDays, Download, FileDown, Printer, RefreshCw, Search } from "lucide-react";
+import { CalendarDays, Download, FileDown, Maximize2, Minimize2, Printer, RefreshCw, Search } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -9,13 +9,11 @@ import { Card } from "@/components/ui/card";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
 import { useModulePermissions } from "@/components/providers/PermissionsProvider";
-import { HrSubNav } from "./HrSubNav";
 import { exportHrExcel, generateHrReportHtml, printOrSaveHrHtml } from "@/lib/hr/hr-export-print";
 
 interface DayCell {
@@ -83,6 +81,7 @@ export function HrCombinedClient() {
   const [daysInMonth, setDaysInMonth] = useState(31);
   const [rows, setRows] = useState<CombinedRow[]>([]);
   const [loading, setLoading] = useState(true);
+  const [expanded, setExpanded] = useState(false);
 
   // Quick-edit cell modal
   const [editOpen, setEditOpen] = useState(false);
@@ -201,18 +200,13 @@ export function HrCombinedClient() {
   };
 
   return (
-    <div className="space-y-4">
-      <HrSubNav />
-
+    <div className={expanded ? "fixed inset-0 z-50 bg-background p-4 overflow-auto space-y-3" : "space-y-4"}>
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold tracking-tight flex items-center gap-2">
             <CalendarDays className="h-5 w-5 text-slate-700" />
             Combined &amp; Marking Sheet ({month})
           </h1>
-          <p className="text-xs text-muted-foreground mt-0.5">
-            12-hour shift basis • Yellow = -PM manual override • Red = ABIR/ABNOR • Click any day cell to mark.
-          </p>
         </div>
 
         <div className="flex items-center gap-1.5 flex-wrap">
@@ -236,6 +230,10 @@ export function HrCombinedClient() {
               With Hours
             </button>
           </div>
+          <Button variant="outline" size="sm" onClick={() => setExpanded((v) => !v)} className="h-8 text-xs">
+            {expanded ? <Minimize2 className="h-3.5 w-3.5 mr-1" /> : <Maximize2 className="h-3.5 w-3.5 mr-1" />}
+            {expanded ? "Exit Full" : "Expand"}
+          </Button>
           <Button variant="outline" size="sm" onClick={() => exportHrExcel(buildExportOpts())} className="h-8 text-xs">
             <Download className="h-3.5 w-3.5 mr-1" /> Excel
           </Button>
@@ -363,56 +361,66 @@ export function HrCombinedClient() {
       </Card>
 
       <Dialog open={editOpen} onOpenChange={setEditOpen}>
-        <DialogContent className="max-w-sm">
-          <DialogHeader>
-            <DialogTitle className="text-sm">
-              Mark Attendance — {editRow?.name} ({editRow?.employeeCode})
+        <DialogContent className="sm:max-w-lg w-[95vw] p-6">
+          <DialogHeader className="pb-2 border-b border-border/60">
+            <DialogTitle className="text-base font-bold">
+              {editRow?.name} ({editRow?.employeeCode}) — {month}-{String(editDay).padStart(2, "0")}
             </DialogTitle>
-            <DialogDescription className="text-xs">
-              Date: {month}-{String(editDay).padStart(2, "0")}
-            </DialogDescription>
           </DialogHeader>
-          <form onSubmit={handleSaveCell} className="space-y-3 text-xs">
+          <form onSubmit={handleSaveCell} className="space-y-4 text-xs pt-2">
             <div>
-              <label className="block font-medium mb-1">Attendance / Marking Code</label>
-              <select
-                value={editCode}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setEditCode(val);
-                  if (val === "ABIR" || val === "ABNOR" || val === "LEAVE") setEditHours("0");
-                  else setEditHours(String(editRow?.shiftHours || 12));
-                }}
-                className="w-full h-8 px-2 border border-border rounded-md bg-background"
-              >
-                {ATT_CODES.map((c) => (
-                  <option key={c} value={c}>{c}</option>
-                ))}
-              </select>
+              <label className="block font-medium text-foreground mb-2">Quick Mark Code</label>
+              <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
+                {ATT_CODES.map((c) => {
+                  const selected = editCode === c;
+                  return (
+                    <button
+                      key={c}
+                      type="button"
+                      onClick={() => {
+                        setEditCode(c);
+                        if (c === "ABIR" || c === "ABNOR" || c === "LEAVE") setEditHours("0");
+                        else setEditHours(String(editRow?.shiftHours || 12));
+                      }}
+                      className={`h-9 rounded-md border text-xs font-bold transition-all ${
+                        selected
+                          ? "ring-2 ring-slate-900 border-slate-900 scale-[1.02] " + getCodeStyle(c)
+                          : "border-border bg-background hover:bg-muted/50"
+                      }`}
+                    >
+                      {c}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-            <div>
-              <label className="block font-medium mb-1">Worked Hours (12h = 1.0 Present Day)</label>
-              <Input
-                type="number"
-                step="0.25"
-                value={editHours}
-                onChange={(e) => setEditHours(e.target.value)}
-                disabled={editCode === "ABIR" || editCode === "ABNOR" || editCode === "LEAVE"}
-                className="h-8 text-xs font-mono"
-              />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block font-medium text-foreground mb-1.5">Hours Worked</label>
+                <Input
+                  type="number"
+                  step="0.25"
+                  value={editHours}
+                  onChange={(e) => setEditHours(e.target.value)}
+                  disabled={editCode === "ABIR" || editCode === "ABNOR" || editCode === "LEAVE"}
+                  className="h-9 text-xs font-mono"
+                />
+              </div>
+              <div>
+                <label className="block font-medium text-foreground mb-1.5">Remark</label>
+                <Input
+                  value={editNote}
+                  onChange={(e) => setEditNote(e.target.value)}
+                  placeholder="Optional remark"
+                  className="h-9 text-xs"
+                />
+              </div>
             </div>
-            <div>
-              <label className="block font-medium mb-1">Remark</label>
-              <Input
-                value={editNote}
-                onChange={(e) => setEditNote(e.target.value)}
-                placeholder="Optional note / reason"
-                className="h-8 text-xs"
-              />
-            </div>
-            <DialogFooter>
-              <Button type="button" variant="outline" size="sm" onClick={() => setEditOpen(false)}>Cancel</Button>
-              <Button type="submit" size="sm" disabled={saving}>{saving ? "Saving..." : "Save Mark"}</Button>
+            <DialogFooter className="pt-3 border-t border-border/60 gap-2">
+              <Button type="button" variant="outline" onClick={() => setEditOpen(false)} className="h-9 px-4">Cancel</Button>
+              <Button type="submit" disabled={saving} className="h-9 px-5 bg-slate-900 text-white hover:bg-slate-800">
+                {saving ? "Saving..." : "Save Mark"}
+              </Button>
             </DialogFooter>
           </form>
         </DialogContent>
