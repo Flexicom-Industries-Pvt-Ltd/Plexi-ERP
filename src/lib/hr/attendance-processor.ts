@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
 import { AttendanceStatus } from "@/generated/prisma";
 import { getIstDateKey, getIstDayBounds, getIstTimeParts } from "./ist-time";
+import { computePresentDayCredit, extractFourPunches } from "./payroll-engine";
 
 export interface ProcessedDailyRecord {
   date: Date;
@@ -10,9 +11,13 @@ export interface ProcessedDailyRecord {
   shiftId?: string;
   shiftName: string;
   firstIn?: Date;
+  lunchOut?: Date;
+  lunchIn?: Date;
   lastOut?: Date;
   workHours: number;
   overtimeHours: number;
+  presentDayCredit: number;
+  attendanceCode: string;
   status: AttendanceStatus;
   isLate: boolean;
 }
@@ -119,8 +124,8 @@ export function computeEmployeeDailySummary(params: {
       ]
     : eligibleToday;
 
-  const lastOut =
-    shiftPunches.length > 1 ? shiftPunches[shiftPunches.length - 1].punchTime : undefined;
+  const fourPunches = extractFourPunches(shiftPunches.map((p) => p.punchTime));
+  const lastOut = fourPunches.lastOut;
 
   const gracePeriod = assignedShift?.gracePeriodMinutes ?? 15;
   const halfDayReq = assignedShift?.halfDayHours ?? 4.0;
@@ -148,6 +153,7 @@ export function computeEmployeeDailySummary(params: {
   }
 
   const overtimeHours = Math.max(0, parseFloat((workHours - fullDayReq).toFixed(2)));
+  const presentDayCredit = computePresentDayCredit(workHours);
 
   let status: AttendanceStatus = AttendanceStatus.PRESENT;
   if (workHours === 0) {
@@ -158,15 +164,26 @@ export function computeEmployeeDailySummary(params: {
     status = AttendanceStatus.LATE;
   }
 
+  const attendanceCode =
+    status === AttendanceStatus.ABSENT
+      ? "ABNOR"
+      : startedNightShift
+      ? "B"
+      : "A";
+
   return {
     employeeName: meta?.name || sorted.find((p) => p.employeeName)?.employeeName || "Unknown",
     department: meta?.department || "GENERAL",
     shiftId: assignedShift?.id,
     shiftName: assignedShift?.name || (startedNightShift ? "NIGHT" : "DAY"),
     firstIn,
+    lunchOut: fourPunches.lunchOut,
+    lunchIn: fourPunches.lunchIn,
     lastOut,
     workHours,
     overtimeHours,
+    presentDayCredit,
+    attendanceCode,
     status,
     isLate,
   };
@@ -281,7 +298,7 @@ export class AttendanceProcessor {
     const windowStart = new Date(istStartUtc.getTime() - 7 * 60 * 60 * 1000);
     const windowEnd = new Date(istEndUtc.getTime() + 12 * 60 * 60 * 1000 + 1);
 
-    const [punches, existingRegularized, operators, supervisors, users] = await Promise.all([
+    const [punches, existingRegularized, hrEmployees, operators, supervisors, users] = await Promise.all([
       db.attendancePunch.findMany({
         where: { punchTime: { gte: windowStart, lte: windowEnd } },
         orderBy: { punchTime: "asc" },
@@ -290,6 +307,7 @@ export class AttendanceProcessor {
         where: { date: dbDate, isRegularized: true },
         select: { employeeCode: true },
       }),
+      db.hrEmployee.findMany({ select: { employeeCode: true, name: true, department: true } }),
       db.operator.findMany({ select: { code: true, name: true, section: true } }),
       db.supervisor.findMany({ select: { code: true, name: true, department: true } }),
       db.user.findMany({ select: { employeeId: true, name: true } }),
@@ -306,14 +324,17 @@ export class AttendanceProcessor {
     }
 
     const employeeMetaMap = new Map<string, { name: string; department: string }>();
+    users.forEach((u) => {
+      if (u.employeeId) employeeMetaMap.set(u.employeeId.trim(), { name: u.name || u.employeeId, department: "ADMIN" });
+    });
     operators.forEach((o) => {
       if (o.code) employeeMetaMap.set(o.code.trim(), { name: o.name, department: o.section || "PRODUCTION" });
     });
     supervisors.forEach((s) => {
       if (s.code) employeeMetaMap.set(s.code.trim(), { name: s.name, department: s.department || "MANAGEMENT" });
     });
-    users.forEach((u) => {
-      if (u.employeeId) employeeMetaMap.set(u.employeeId.trim(), { name: u.name || u.employeeId, department: "ADMIN" });
+    hrEmployees.forEach((e) => {
+      if (e.employeeCode) employeeMetaMap.set(e.employeeCode.trim(), { name: e.name, department: e.department || "Floor Staff" });
     });
 
     for (const [code, empPunches] of employeePunchMap.entries()) {
@@ -347,9 +368,13 @@ export class AttendanceProcessor {
           shiftId: summary.shiftId,
           shiftName: summary.shiftName,
           firstIn: summary.firstIn,
+          lunchOut: summary.lunchOut,
+          lunchIn: summary.lunchIn,
           lastOut: summary.lastOut,
           workHours: summary.workHours,
           overtimeHours: summary.overtimeHours,
+          presentDayCredit: summary.presentDayCredit,
+          attendanceCode: summary.attendanceCode,
           status: summary.status,
           isLate: summary.isLate,
         },
@@ -361,9 +386,13 @@ export class AttendanceProcessor {
           shiftId: summary.shiftId,
           shiftName: summary.shiftName,
           firstIn: summary.firstIn,
+          lunchOut: summary.lunchOut,
+          lunchIn: summary.lunchIn,
           lastOut: summary.lastOut,
           workHours: summary.workHours,
           overtimeHours: summary.overtimeHours,
+          presentDayCredit: summary.presentDayCredit,
+          attendanceCode: summary.attendanceCode,
           status: summary.status,
           isLate: summary.isLate,
         },
