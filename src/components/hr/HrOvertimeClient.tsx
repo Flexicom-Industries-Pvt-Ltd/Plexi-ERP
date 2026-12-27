@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Timer, Download, FileDown, Printer, RefreshCw, Search } from "lucide-react";
+import { Timer, Download, FileDown, Maximize2, Minimize2, Printer, RefreshCw, Search } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -9,13 +9,11 @@ import { Card } from "@/components/ui/card";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
 import { useModulePermissions } from "@/components/providers/PermissionsProvider";
-import { HrSubNav } from "./HrSubNav";
 import { exportHrExcel, generateHrReportHtml, printOrSaveHrHtml } from "@/lib/hr/hr-export-print";
 
 interface OtDayCell {
@@ -65,6 +63,7 @@ export function HrOvertimeClient() {
   const [rows, setRows] = useState<OtRow[]>([]);
   const [kpis, setKpis] = useState({ employeesWithOt: 0, totalOtHours: 0, totalOtSalary: 0 });
   const [loading, setLoading] = useState(true);
+  const [expanded, setExpanded] = useState(false);
 
   const [editOpen, setEditOpen] = useState(false);
   const [editRow, setEditRow] = useState<OtRow | null>(null);
@@ -191,21 +190,20 @@ export function HrOvertimeClient() {
   };
 
   return (
-    <div className="space-y-4">
-      <HrSubNav />
-
+    <div className={expanded ? "fixed inset-0 z-50 bg-background p-4 overflow-auto space-y-3" : "space-y-4"}>
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold tracking-tight flex items-center gap-2">
             <Timer className="h-5 w-5 text-slate-700" />
             Overtime Register ({month})
           </h1>
-          <p className="text-xs text-muted-foreground mt-0.5">
-            Track daily OT hours + DAY+NIGHT (+12h) double shifts • Auto-computes Per Hour Rate &amp; OT Salary.
-          </p>
         </div>
 
         <div className="flex items-center gap-1.5 flex-wrap">
+          <Button variant="outline" size="sm" onClick={() => setExpanded((v) => !v)} className="h-8 text-xs">
+            {expanded ? <Minimize2 className="h-3.5 w-3.5 mr-1" /> : <Maximize2 className="h-3.5 w-3.5 mr-1" />}
+            {expanded ? "Exit Full" : "Expand"}
+          </Button>
           <Button variant="outline" size="sm" onClick={() => exportHrExcel(buildExportOpts())} className="h-8 text-xs">
             <Download className="h-3.5 w-3.5 mr-1" /> Excel
           </Button>
@@ -313,44 +311,76 @@ export function HrOvertimeClient() {
       </Card>
 
       <Dialog open={editOpen} onOpenChange={setEditOpen}>
-        <DialogContent className="max-w-sm">
-          <DialogHeader>
-            <DialogTitle className="text-sm">Log Overtime — {editRow?.name} ({editRow?.employeeCode})</DialogTitle>
-            <DialogDescription className="text-xs">Date: {month}-{String(editDay).padStart(2, "0")}</DialogDescription>
+        <DialogContent className="sm:max-w-lg w-[95vw] p-6">
+          <DialogHeader className="pb-2 border-b border-border/60">
+            <DialogTitle className="text-base font-bold">
+              {editRow?.name} ({editRow?.employeeCode}) — {month}-{String(editDay).padStart(2, "0")}
+            </DialogTitle>
           </DialogHeader>
-          <form onSubmit={handleSave} className="space-y-3 text-xs">
+          <form onSubmit={handleSave} className="space-y-4 text-xs pt-2">
             <div>
-              <label className="block font-medium mb-1">Regular Extra Hours (e.g. 2, 4, 4.8, 9)</label>
-              <Input type="number" step="0.1" min="0" max="24" value={regularHours} onChange={(e) => setRegularHours(e.target.value)} className="h-8 text-xs font-mono" />
+              <label className="block font-medium text-foreground mb-2">Quick Hour Presets</label>
+              <div className="flex flex-wrap gap-2">
+                {["0", "2", "4", "4.8", "6", "9"].map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => setRegularHours(preset)}
+                    className={`h-8 px-3 rounded-md border font-mono font-semibold transition-colors ${
+                      regularHours === preset
+                        ? "bg-slate-900 text-white border-slate-900"
+                        : "bg-background border-border hover:bg-muted/50"
+                    }`}
+                  >
+                    {preset}h
+                  </button>
+                ))}
+              </div>
             </div>
-            <div className="flex items-center gap-2 p-2.5 rounded-md border border-amber-200 bg-amber-50/60">
-              <input id="dayNightCheck" type="checkbox" checked={isDayNight} onChange={(e) => setIsDayNight(e.target.checked)} />
-              <label htmlFor="dayNightCheck" className="font-semibold text-amber-950">
-                DAY + NIGHT Double Shift (+12.0 hrs)
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block font-medium text-foreground mb-1.5">Extra Hours</label>
+                <Input
+                  type="number"
+                  step="0.1"
+                  min="0"
+                  max="24"
+                  value={regularHours}
+                  onChange={(e) => setRegularHours(e.target.value)}
+                  className="h-9 text-xs font-mono"
+                />
+              </div>
+              <div>
+                <label className="block font-medium text-foreground mb-1.5">Approval Status</label>
+                <select
+                  value={approvalStatus}
+                  onChange={(e) => setApprovalStatus(e.target.value as "APPROVED" | "PENDING" | "NOT_CONFIRMED")}
+                  className="w-full h-9 px-3 border border-border rounded-md bg-background text-xs"
+                >
+                  <option value="APPROVED">Approved</option>
+                  <option value="PENDING">Pending</option>
+                  <option value="NOT_CONFIRMED">Not Confirmed</option>
+                </select>
+              </div>
+            </div>
+            <div className="flex items-center justify-between p-3 rounded-lg border border-amber-300 bg-amber-50/70">
+              <label htmlFor="dayNightCheck" className="flex items-center gap-2.5 font-semibold text-amber-950 cursor-pointer">
+                <input id="dayNightCheck" type="checkbox" checked={isDayNight} onChange={(e) => setIsDayNight(e.target.checked)} />
+                DAY + NIGHT Double Shift (+12h)
               </label>
-            </div>
-            <div className="text-xs text-muted-foreground font-mono">
-              Total OT Hours: <strong>{(Number(regularHours || 0) + (isDayNight ? 12 : 0)).toFixed(1)}h</strong>
-            </div>
-            <div>
-              <label className="block font-medium mb-1">Confirmation Status</label>
-              <select
-                value={approvalStatus}
-                onChange={(e) => setApprovalStatus(e.target.value as "APPROVED" | "PENDING" | "NOT_CONFIRMED")}
-                className="w-full h-8 px-2 border border-border rounded-md bg-background"
-              >
-                <option value="APPROVED">Approved / Confirmed</option>
-                <option value="PENDING">Pending Verification</option>
-                <option value="NOT_CONFIRMED">Not Confirmed (Exclude from OT Pay)</option>
-              </select>
+              <span className="font-mono font-bold text-sm text-amber-950">
+                Total: {(Number(regularHours || 0) + (isDayNight ? 12 : 0)).toFixed(1)}h
+              </span>
             </div>
             <div>
-              <label className="block font-medium mb-1">Remarks</label>
-              <Input value={remarks} onChange={(e) => setRemarks(e.target.value)} placeholder="e.g. DAY+NIGHT" className="h-8 text-xs" />
+              <label className="block font-medium text-foreground mb-1.5">Remarks</label>
+              <Input value={remarks} onChange={(e) => setRemarks(e.target.value)} placeholder="Optional remark" className="h-9 text-xs" />
             </div>
-            <DialogFooter>
-              <Button type="button" variant="outline" size="sm" onClick={() => setEditOpen(false)}>Cancel</Button>
-              <Button type="submit" size="sm" disabled={saving}>{saving ? "Saving..." : "Save OT"}</Button>
+            <DialogFooter className="pt-3 border-t border-border/60 gap-2">
+              <Button type="button" variant="outline" onClick={() => setEditOpen(false)} className="h-9 px-4">Cancel</Button>
+              <Button type="submit" disabled={saving} className="h-9 px-5 bg-slate-900 text-white hover:bg-slate-800">
+                {saving ? "Saving..." : "Save OT"}
+              </Button>
             </DialogFooter>
           </form>
         </DialogContent>
