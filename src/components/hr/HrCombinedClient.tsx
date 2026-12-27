@@ -61,13 +61,13 @@ const ATT_CODES = ["A", "B", "A-PM", "B-PM", "PH", "OD", "ABIR", "ABNOR", "LEAVE
 
 function getCodeStyle(code?: string): string {
   const c = (code || "").toUpperCase();
-  if (c === "A-PM" || c === "B-PM") return "bg-yellow-200 text-slate-900 font-bold border-yellow-400";
-  if (c === "ABIR" || c === "ABNOR") return "bg-rose-600 text-white font-bold";
-  if (c === "OD" || c === "PH") return "bg-indigo-100 text-indigo-800 font-semibold";
+  if (c === "A-PM" || c === "B-PM") return "bg-amber-100 text-amber-950 font-semibold";
+  if (c === "ABIR" || c === "ABNOR") return "bg-rose-600 text-white font-semibold";
+  if (c === "OD" || c === "PH") return "bg-indigo-50 text-indigo-700 font-semibold";
   if (c === "A") return "bg-emerald-50 text-emerald-800 font-semibold";
   if (c === "B") return "bg-sky-50 text-sky-800 font-semibold";
-  if (c === "LEAVE" || c === "LEFT") return "bg-slate-200 text-slate-700";
-  return "text-muted-foreground";
+  if (c === "LEAVE" || c === "LEFT") return "bg-slate-100 text-slate-600 font-medium";
+  return "";
 }
 
 export function HrCombinedClient() {
@@ -78,6 +78,7 @@ export function HrCombinedClient() {
   const [category, setCategory] = useState("ALL");
   const [search, setSearch] = useState("");
   const [viewMode, setViewMode] = useState<"COMBINED" | "MARKING">("MARKING");
+  const [quickBrush, setQuickBrush] = useState<string | null>(null);
   const [daysInMonth, setDaysInMonth] = useState(31);
   const [rows, setRows] = useState<CombinedRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -91,6 +92,17 @@ export function HrCombinedClient() {
   const [editHours, setEditHours] = useState<string>("12");
   const [editNote, setEditNote] = useState<string>("");
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!expanded) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !editOpen) {
+        setExpanded(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [expanded, editOpen]);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -117,8 +129,78 @@ export function HrCombinedClient() {
     loadData();
   }, [loadData]);
 
-  const openCellEditor = (row: CombinedRow, day: number) => {
+  const saveCell = async (row: CombinedRow, day: number, code: string, hours: number, note?: string) => {
+    const dateStr = `${month}-${String(day).padStart(2, "0")}`;
+    const isAbsent = code === "ABIR" || code === "ABNOR" || code === "LEAVE";
+    const finalHours = isAbsent ? 0 : hours;
+
+    setRows((prev) =>
+      prev.map((r) => {
+        if (r.employeeCode !== row.employeeCode) return r;
+        const nextDays = {
+          ...r.days,
+          [day]: {
+            code,
+            shiftName: code.startsWith("B") ? "Night" : "Day",
+            workHours: finalHours,
+            overtimeHours: r.days[day]?.overtimeHours ?? 0,
+            presentDayCredit: Number((finalHours / 12).toFixed(4)),
+            isPunchMissing: code.endsWith("-PM"),
+            isRegularized: true,
+          },
+        };
+        let totalHrs = 0;
+        let present = 0;
+        let marked = 0;
+        Object.values(nextDays).forEach((c) => {
+          totalHrs += c.workHours;
+          present += c.presentDayCredit;
+          if (["A", "B", "PH", "OD", "A-PM", "B-PM"].includes(c.code)) marked += 1;
+        });
+        const roundedP = Number(present.toFixed(2));
+        return {
+          ...r,
+          days: nextDays,
+          totalWorkHours: Number(totalHrs.toFixed(2)),
+          presentDays: roundedP,
+          markedDaysCount: marked,
+          checkDiff: Number((marked - roundedP).toFixed(2)),
+        };
+      })
+    );
+
+    const res = await fetch("/api/hr/combined", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        date: dateStr,
+        employeeCode: row.employeeCode,
+        attendanceCode: code,
+        workHours: finalHours,
+        note: note || undefined,
+      }),
+    });
+    const json = await res.json();
+    if (!res.ok || json?.error) {
+      await loadData();
+      throw new Error(json?.error?.message || json?.error || "Save failed");
+    }
+  };
+
+  const handleCellClick = async (row: CombinedRow, day: number) => {
     if (!canUpdate) return;
+    if (quickBrush) {
+      try {
+        const hrs =
+          quickBrush === "ABIR" || quickBrush === "ABNOR" || quickBrush === "LEAVE"
+            ? 0
+            : row.shiftHours || 12;
+        await saveCell(row, day, quickBrush, hrs);
+      } catch (err: any) {
+        toast.error(err?.message || "Failed to mark cell");
+      }
+      return;
+    }
     const existing = row.days[day];
     setEditRow(row);
     setEditDay(day);
@@ -128,31 +210,18 @@ export function HrCombinedClient() {
     setEditOpen(true);
   };
 
-  const handleSaveCell = async (e: React.FormEvent) => {
+  const handleSaveModal = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editRow) return;
     setSaving(true);
     try {
-      const dateStr = `${month}-${String(editDay).padStart(2, "0")}`;
-      const isAbsent = editCode === "ABIR" || editCode === "ABNOR" || editCode === "LEAVE";
-      const res = await fetch("/api/hr/combined", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          date: dateStr,
-          employeeCode: editRow.employeeCode,
-          attendanceCode: editCode,
-          workHours: isAbsent ? 0 : Number(editHours) || editRow.shiftHours || 12,
-          note: editNote.trim() || undefined,
-        }),
-      });
-      const json = await res.json();
-      if (!res.ok || json?.error) {
-        throw new Error(json?.error?.message || json?.error || "Save failed");
-      }
-      toast.success(`Saved ${editCode} on ${dateStr} for ${editRow.name}`);
+      const hrs =
+        editCode === "ABIR" || editCode === "ABNOR" || editCode === "LEAVE"
+          ? 0
+          : Number(editHours) || editRow.shiftHours || 12;
+      await saveCell(editRow, editDay, editCode, hrs, editNote.trim());
+      toast.success(`Marked ${editCode} for ${editRow.name}`);
       setEditOpen(false);
-      await loadData();
     } catch (err: any) {
       toast.error(err?.message || "Failed to save cell");
     } finally {
@@ -200,39 +269,54 @@ export function HrCombinedClient() {
   };
 
   return (
-    <div className={expanded ? "fixed inset-0 z-50 bg-background p-4 overflow-auto space-y-3" : "space-y-4"}>
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-bold tracking-tight flex items-center gap-2">
-            <CalendarDays className="h-5 w-5 text-slate-700" />
-            Combined &amp; Marking Sheet ({month})
+    <div
+      className={
+        expanded
+          ? "fixed top-[var(--titlebar-height,0px)] inset-x-0 bottom-0 z-50 bg-slate-50 flex flex-col p-4 gap-3 overflow-hidden"
+          : "space-y-3"
+      }
+    >
+      {/* Top Toolbar */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shrink-0">
+        <div className="flex items-center gap-2.5">
+          <CalendarDays className="h-5 w-5 text-slate-700" />
+          <h1 className="text-lg sm:text-xl font-semibold tracking-tight text-slate-900">
+            Combined &amp; Marking Sheet
           </h1>
+          <span className="text-xs font-mono text-slate-500 bg-slate-100 px-2 py-0.5 rounded-md">
+            {rows.length} staff
+          </span>
         </div>
 
         <div className="flex items-center gap-1.5 flex-wrap">
-          <div className="inline-flex rounded-md border border-border p-0.5 bg-muted/40">
+          <div className="inline-flex rounded-lg border border-slate-200 p-0.5 bg-slate-100/80">
             <button
               type="button"
               onClick={() => setViewMode("MARKING")}
-              className={`px-2.5 py-1 text-xs rounded font-medium ${
-                viewMode === "MARKING" ? "bg-background shadow-2xs text-foreground" : "text-muted-foreground"
+              className={`px-2.5 py-1 text-xs rounded-md font-medium transition-colors ${
+                viewMode === "MARKING" ? "bg-white shadow-2xs text-slate-900" : "text-slate-600 hover:text-slate-900"
               }`}
             >
-              Marking Sheet
+              Marking
             </button>
             <button
               type="button"
               onClick={() => setViewMode("COMBINED")}
-              className={`px-2.5 py-1 text-xs rounded font-medium ${
-                viewMode === "COMBINED" ? "bg-background shadow-2xs text-foreground" : "text-muted-foreground"
+              className={`px-2.5 py-1 text-xs rounded-md font-medium transition-colors ${
+                viewMode === "COMBINED" ? "bg-white shadow-2xs text-slate-900" : "text-slate-600 hover:text-slate-900"
               }`}
             >
-              With Hours
+              Hours
             </button>
           </div>
-          <Button variant="outline" size="sm" onClick={() => setExpanded((v) => !v)} className="h-8 text-xs">
-            {expanded ? <Minimize2 className="h-3.5 w-3.5 mr-1" /> : <Maximize2 className="h-3.5 w-3.5 mr-1" />}
-            {expanded ? "Exit Full" : "Expand"}
+          <Button
+            variant={expanded ? "default" : "outline"}
+            size="sm"
+            onClick={() => setExpanded((v) => !v)}
+            className={`h-8 text-xs ${expanded ? "bg-slate-900 text-white hover:bg-slate-800" : ""}`}
+          >
+            {expanded ? <Minimize2 className="h-3.5 w-3.5 mr-1.5" /> : <Maximize2 className="h-3.5 w-3.5 mr-1.5" />}
+            {expanded ? "Exit Fullscreen (Esc)" : "Expand"}
           </Button>
           <Button variant="outline" size="sm" onClick={() => exportHrExcel(buildExportOpts())} className="h-8 text-xs">
             <Download className="h-3.5 w-3.5 mr-1" /> Excel
@@ -246,112 +330,160 @@ export function HrCombinedClient() {
         </div>
       </div>
 
-      {/* Filters */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
-        <div className="flex items-center gap-1 overflow-x-auto pb-1">
-          {CATEGORIES.map((c) => (
+      {/* Filters + Quick-Mark Brush */}
+      <div className="flex flex-col gap-2 shrink-0">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2">
+          <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
+            {CATEGORIES.map((c) => (
+              <button
+                key={c.key}
+                type="button"
+                onClick={() => setCategory(c.key)}
+                className={`px-2.5 py-1 rounded-md text-xs font-medium whitespace-nowrap transition-colors ${
+                  category === c.key
+                    ? "bg-slate-900 text-white"
+                    : "bg-white border border-slate-200/80 text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                }`}
+              >
+                {c.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <Input
+              type="month"
+              value={month}
+              onChange={(e) => setMonth(e.target.value)}
+              className="h-8 w-44 text-xs bg-white"
+            />
+            <div className="relative w-48">
+              <Search className="absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400" />
+              <Input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search ID or name..."
+                className="pl-8 h-8 text-xs bg-white"
+              />
+            </div>
+            <Button variant="outline" size="icon" onClick={loadData} className="h-8 w-8 bg-white">
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+            </Button>
+          </div>
+        </div>
+
+        {canUpdate && (
+          <div className="flex items-center gap-1.5 overflow-x-auto py-1 px-2 rounded-lg bg-white border border-slate-200/80">
+            <span className="text-[11px] font-medium text-slate-500 mr-1 shrink-0">Quick Mark:</span>
             <button
-              key={c.key}
               type="button"
-              onClick={() => setCategory(c.key)}
-              className={`px-2.5 py-1 rounded-md text-xs font-medium whitespace-nowrap ${
-                category === c.key ? "bg-slate-900 text-white" : "bg-muted/60 text-muted-foreground hover:text-foreground"
+              onClick={() => setQuickBrush(null)}
+              className={`px-2 py-0.5 rounded text-[11px] font-medium whitespace-nowrap transition-colors ${
+                quickBrush === null ? "bg-slate-900 text-white" : "text-slate-600 hover:bg-slate-100"
               }`}
             >
-              {c.label}
+              Popup Mode
             </button>
-          ))}
-        </div>
-
-        <div className="flex items-center gap-2">
-          <Input
-            type="month"
-            value={month}
-            onChange={(e) => setMonth(e.target.value)}
-            className="h-8 w-36 text-xs"
-          />
-          <div className="relative w-48">
-            <Search className="absolute left-2.5 top-2 h-3.5 w-3.5 text-muted-foreground" />
-            <Input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search ID / name"
-              className="pl-8 h-8 text-xs"
-            />
+            {ATT_CODES.map((c) => (
+              <button
+                key={c}
+                type="button"
+                onClick={() => setQuickBrush(quickBrush === c ? null : c)}
+                className={`px-2 py-0.5 rounded text-[11px] font-semibold whitespace-nowrap border transition-all ${
+                  quickBrush === c
+                    ? "ring-2 ring-slate-900 border-slate-900 " + getCodeStyle(c)
+                    : "border-slate-200 bg-slate-50/70 hover:bg-slate-100 text-slate-700"
+                }`}
+              >
+                {c}
+              </button>
+            ))}
           </div>
-          <Button variant="outline" size="icon" onClick={loadData} className="h-8 w-8">
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
-          </Button>
-        </div>
+        )}
       </div>
 
-      <Card className="border-border/60 overflow-hidden">
+      {/* Clean Minimalist Matrix */}
+      <Card className={`${expanded ? "flex-1 min-h-0" : "max-h-[68vh]"} border-slate-200/80 bg-white rounded-xl overflow-hidden flex flex-col shadow-2xs`}>
         {loading ? (
-          <div className="p-10 text-center text-xs text-muted-foreground">Loading monthly attendance grid...</div>
+          <div className="p-12 text-center text-xs text-slate-500">Loading attendance matrix...</div>
         ) : rows.length === 0 ? (
-          <div className="p-10 text-center text-xs text-muted-foreground">No employees found for selected filter.</div>
+          <div className="p-12 text-center text-xs text-slate-500">No employees found.</div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-[11px] border-collapse">
-              <thead className="bg-muted/50 text-muted-foreground border-b border-border/60">
+          <div className="flex-1 overflow-auto">
+            <table className="w-full text-left text-[11px] border-separate border-spacing-0">
+              <thead className="sticky top-0 z-20 bg-slate-50 text-slate-600">
                 <tr>
-                  <th className="sticky left-0 z-10 bg-muted/95 px-2.5 py-2 border-r border-border/50 min-w-[76px]">ID</th>
-                  <th className="sticky left-[76px] z-10 bg-muted/95 px-2.5 py-2 border-r border-border/50 min-w-[150px]">Employee</th>
+                  <th className="sticky left-0 z-30 bg-slate-50 px-2.5 py-2 font-semibold border-b border-r border-slate-200 min-w-[74px]">
+                    ID
+                  </th>
+                  <th className="sticky left-[74px] z-30 bg-slate-50 px-2.5 py-2 font-semibold border-b border-r border-slate-200 min-w-[155px]">
+                    Employee
+                  </th>
                   {dayNumbers.map((d) => (
-                    <th key={d} className="px-1 py-2 text-center border-r border-border/40 min-w-[36px] tabular-nums">
+                    <th key={d} className="px-1 py-2 text-center font-medium border-b border-r border-slate-200/80 min-w-[34px] tabular-nums">
                       {d}
                     </th>
                   ))}
-                  <th className="px-2 py-2 text-right font-bold border-l border-border/60 bg-slate-50">Present</th>
-                  <th className="px-2 py-2 text-right font-bold bg-slate-50">Days</th>
-                  <th className="px-2 py-2 text-right font-bold bg-slate-50">Diff</th>
-                  <th className="px-2 py-2 text-right font-bold bg-slate-50">Hrs</th>
+                  <th className="px-2 py-2 text-right font-semibold border-b border-l border-r border-slate-200 bg-slate-100/80 min-w-[56px]">
+                    Pres.
+                  </th>
+                  <th className="px-2 py-2 text-right font-semibold border-b border-r border-slate-200 bg-slate-100/80 min-w-[46px]">
+                    Days
+                  </th>
+                  <th className="px-2 py-2 text-right font-semibold border-b border-r border-slate-200 bg-slate-100/80 min-w-[48px]">
+                    Diff
+                  </th>
+                  <th className="px-2 py-2 text-right font-semibold border-b border-slate-200 bg-slate-100/80 min-w-[52px]">
+                    Hrs
+                  </th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-border/50">
+              <tbody>
                 {rows.map((r) => (
-                  <tr key={r.employeeCode} className="hover:bg-muted/20">
-                    <td className="sticky left-0 z-10 bg-card px-2.5 py-1.5 font-mono font-semibold border-r border-border/50">
+                  <tr key={r.employeeCode} className="group hover:bg-slate-50/70">
+                    <td className="sticky left-0 z-10 bg-white group-hover:bg-slate-50 px-2.5 py-1.5 font-mono font-semibold text-slate-800 border-b border-r border-slate-200/80">
                       {r.employeeCode}
                     </td>
-                    <td className="sticky left-[76px] z-10 bg-card px-2.5 py-1.5 border-r border-border/50">
-                      <div className="font-semibold truncate max-w-[145px]">{r.name}</div>
-                      <div className="text-[10px] text-muted-foreground truncate max-w-[145px]">{r.designation}</div>
+                    <td className="sticky left-[74px] z-10 bg-white group-hover:bg-slate-50 px-2.5 py-1.5 border-b border-r border-slate-200/80">
+                      <div className="font-medium text-slate-900 truncate max-w-[150px]">{r.name}</div>
+                      <div className="text-[10px] text-slate-400 truncate max-w-[150px]">{r.designation}</div>
                     </td>
                     {dayNumbers.map((d) => {
                       const cell = r.days[d];
                       return (
                         <td
                           key={d}
-                          onClick={() => openCellEditor(r, d)}
+                          onClick={() => void handleCellClick(r, d)}
                           title={cell ? `${cell.code} • ${cell.workHours}h (${cell.presentDayCredit}d)` : "Click to mark"}
-                          className={`px-0.5 py-1 text-center border-r border-border/40 select-none ${
-                            canUpdate ? "cursor-pointer hover:ring-1 hover:ring-slate-900" : ""
+                          className={`px-0.5 py-1 text-center border-b border-r border-slate-100 select-none transition-colors ${
+                            canUpdate ? "cursor-pointer hover:bg-slate-100" : ""
                           } ${getCodeStyle(cell?.code)}`}
                         >
                           {cell ? (
-                            <div>
-                              <div className="leading-tight">{cell.code}</div>
+                            <div className="leading-tight">
+                              <div>{cell.code}</div>
                               {viewMode === "COMBINED" && cell.workHours > 0 && (
-                                <div className="text-[9px] opacity-80 font-mono">{cell.workHours}h</div>
+                                <div className="text-[9px] opacity-75 font-mono">{cell.workHours}h</div>
                               )}
                             </div>
-                          ) : (
-                            <span className="opacity-30">·</span>
-                          )}
+                          ) : null}
                         </td>
                       );
                     })}
-                    <td className="px-2 py-1.5 text-right font-mono font-bold border-l border-border/60 bg-slate-50/70 tabular-nums">
+                    <td className="px-2 py-1.5 text-right font-mono font-semibold text-slate-900 border-b border-l border-r border-slate-200/80 bg-slate-50/50 tabular-nums">
                       {r.presentDays.toFixed(2)}
                     </td>
-                    <td className="px-2 py-1.5 text-right font-mono bg-slate-50/70 tabular-nums">{r.markedDaysCount}</td>
-                    <td className="px-2 py-1.5 text-right font-mono bg-slate-50/70 tabular-nums">
-                      <span className={Math.abs(r.checkDiff) > 0.05 ? "text-amber-700 font-semibold" : "text-muted-foreground"}>
+                    <td className="px-2 py-1.5 text-right font-mono text-slate-700 border-b border-r border-slate-200/80 bg-slate-50/50 tabular-nums">
+                      {r.markedDaysCount}
+                    </td>
+                    <td className="px-2 py-1.5 text-right font-mono border-b border-r border-slate-200/80 bg-slate-50/50 tabular-nums">
+                      <span className={Math.abs(r.checkDiff) > 0.05 ? "text-amber-700 font-semibold" : "text-slate-400"}>
                         {r.checkDiff.toFixed(2)}
                       </span>
                     </td>
-                    <td className="px-2 py-1.5 text-right font-mono bg-slate-50/70 tabular-nums">{r.totalWorkHours.toFixed(1)}</td>
+                    <td className="px-2 py-1.5 text-right font-mono text-slate-700 border-b border-slate-200/80 bg-slate-50/50 tabular-nums">
+                      {r.totalWorkHours.toFixed(1)}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -362,41 +494,38 @@ export function HrCombinedClient() {
 
       <Dialog open={editOpen} onOpenChange={setEditOpen}>
         <DialogContent className="sm:max-w-lg w-[95vw] p-6">
-          <DialogHeader className="pb-2 border-b border-border/60">
-            <DialogTitle className="text-base font-bold">
+          <DialogHeader className="pb-3 border-b border-slate-200">
+            <DialogTitle className="text-base font-semibold">
               {editRow?.name} ({editRow?.employeeCode}) — {month}-{String(editDay).padStart(2, "0")}
             </DialogTitle>
           </DialogHeader>
-          <form onSubmit={handleSaveCell} className="space-y-4 text-xs pt-2">
+          <form onSubmit={handleSaveModal} className="space-y-4 text-xs pt-2">
             <div>
-              <label className="block font-medium text-foreground mb-2">Quick Mark Code</label>
+              <label className="block font-medium text-slate-700 mb-2">Attendance Code</label>
               <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
-                {ATT_CODES.map((c) => {
-                  const selected = editCode === c;
-                  return (
-                    <button
-                      key={c}
-                      type="button"
-                      onClick={() => {
-                        setEditCode(c);
-                        if (c === "ABIR" || c === "ABNOR" || c === "LEAVE") setEditHours("0");
-                        else setEditHours(String(editRow?.shiftHours || 12));
-                      }}
-                      className={`h-9 rounded-md border text-xs font-bold transition-all ${
-                        selected
-                          ? "ring-2 ring-slate-900 border-slate-900 scale-[1.02] " + getCodeStyle(c)
-                          : "border-border bg-background hover:bg-muted/50"
-                      }`}
-                    >
-                      {c}
-                    </button>
-                  );
-                })}
+                {ATT_CODES.map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    onClick={() => {
+                      setEditCode(c);
+                      if (c === "ABIR" || c === "ABNOR" || c === "LEAVE") setEditHours("0");
+                      else setEditHours(String(editRow?.shiftHours || 12));
+                    }}
+                    className={`h-9 rounded-md border text-xs font-semibold transition-all ${
+                      editCode === c
+                        ? "ring-2 ring-slate-900 border-slate-900 " + getCodeStyle(c)
+                        : "border-slate-200 bg-white hover:bg-slate-50 text-slate-700"
+                    }`}
+                  >
+                    {c}
+                  </button>
+                ))}
               </div>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block font-medium text-foreground mb-1.5">Hours Worked</label>
+                <label className="block font-medium text-slate-700 mb-1.5">Hours Worked</label>
                 <Input
                   type="number"
                   step="0.25"
@@ -407,7 +536,7 @@ export function HrCombinedClient() {
                 />
               </div>
               <div>
-                <label className="block font-medium text-foreground mb-1.5">Remark</label>
+                <label className="block font-medium text-slate-700 mb-1.5">Remark</label>
                 <Input
                   value={editNote}
                   onChange={(e) => setEditNote(e.target.value)}
@@ -416,8 +545,10 @@ export function HrCombinedClient() {
                 />
               </div>
             </div>
-            <DialogFooter className="pt-3 border-t border-border/60 gap-2">
-              <Button type="button" variant="outline" onClick={() => setEditOpen(false)} className="h-9 px-4">Cancel</Button>
+            <DialogFooter className="pt-3 border-t border-slate-200 gap-2">
+              <Button type="button" variant="outline" onClick={() => setEditOpen(false)} className="h-9 px-4">
+                Cancel
+              </Button>
               <Button type="submit" disabled={saving} className="h-9 px-5 bg-slate-900 text-white hover:bg-slate-800">
                 {saving ? "Saving..." : "Save Mark"}
               </Button>

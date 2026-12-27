@@ -12,6 +12,8 @@ import {
   RefreshCw,
   Search,
   Unlock,
+  Maximize2,
+  Minimize2,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -104,8 +106,18 @@ export function HrPayrollClient() {
   });
   const [loading, setLoading] = useState(true);
   const [computing, setComputing] = useState(false);
+  const [expanded, setExpanded] = useState(false);
 
   const [editOpen, setEditOpen] = useState(false);
+
+  useEffect(() => {
+    if (!expanded) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !editOpen) setExpanded(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [expanded, editOpen]);
   const [activeRow, setActiveRow] = useState<PayrollRow | null>(null);
   const [saving, setSaving] = useState(false);
   const [editForm, setEditForm] = useState({
@@ -309,16 +321,34 @@ export function HrPayrollClient() {
   };
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-bold tracking-tight flex items-center gap-2">
-            <Banknote className="h-5 w-5 text-slate-700" />
-            Monthly Payroll ({month})
+    <div
+      className={
+        expanded
+          ? "fixed top-[var(--titlebar-height,0px)] inset-x-0 bottom-0 z-50 bg-slate-50 flex flex-col p-4 gap-3 overflow-hidden"
+          : "space-y-3"
+      }
+    >
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shrink-0">
+        <div className="flex items-center gap-2.5">
+          <Banknote className="h-5 w-5 text-slate-700" />
+          <h1 className="text-lg sm:text-xl font-semibold tracking-tight text-slate-900">
+            Monthly Payroll
           </h1>
+          <span className="text-xs font-mono text-slate-500 bg-slate-100 px-2 py-0.5 rounded-md">
+            {kpis.headcount} staff
+          </span>
         </div>
 
         <div className="flex items-center gap-1.5 flex-wrap">
+          <Button
+            variant={expanded ? "default" : "outline"}
+            size="sm"
+            onClick={() => setExpanded((v) => !v)}
+            className={`h-8 text-xs ${expanded ? "bg-slate-900 text-white hover:bg-slate-800" : ""}`}
+          >
+            {expanded ? <Minimize2 className="h-3.5 w-3.5 mr-1.5" /> : <Maximize2 className="h-3.5 w-3.5 mr-1.5" />}
+            {expanded ? "Exit Fullscreen (Esc)" : "Expand"}
+          </Button>
           <Button variant="outline" size="sm" onClick={() => exportHrExcel(buildExportOpts())} className="h-8 text-xs">
             <Download className="h-3.5 w-3.5 mr-1" /> Excel
           </Button>
@@ -338,29 +368,33 @@ export function HrPayrollClient() {
       </div>
 
       {/* KPIs */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
-        <Card className="p-3 border-border/60"><p className="text-[11px] text-muted-foreground">Employees</p><p className="text-lg font-bold tabular-nums">{kpis.headcount}</p></Card>
-        <Card className="p-3 border-border/60"><p className="text-[11px] text-muted-foreground">Gross Payable</p><p className="text-lg font-bold tabular-nums">Rs {kpis.totalGrossPayable.toLocaleString("en-IN")}</p></Card>
-        <Card className="p-3 border-border/60"><p className="text-[11px] text-muted-foreground">OT Salary</p><p className="text-lg font-bold text-sky-700 tabular-nums">Rs {kpis.totalOtSalary.toLocaleString("en-IN")}</p></Card>
-        <Card className="p-3 border-border/60"><p className="text-[11px] text-muted-foreground">Deductions</p><p className="text-lg font-bold text-rose-700 tabular-nums">Rs {kpis.totalDeductions.toLocaleString("en-IN")}</p></Card>
-        <Card className="p-3 border-border/60"><p className="text-[11px] text-muted-foreground">Net Payable</p><p className="text-lg font-bold text-emerald-700 tabular-nums">Rs {kpis.totalNetPayable.toLocaleString("en-IN")}</p></Card>
-        <Card className="p-3 border-border/60">
-          <p className="text-[11px] text-muted-foreground">Bank / Cash</p>
-          <p className="text-xs font-mono font-bold tabular-nums">B: Rs {kpis.bankNet.toLocaleString("en-IN")}</p>
-          <p className="text-xs font-mono font-semibold text-muted-foreground tabular-nums">C: Rs {kpis.cashNet.toLocaleString("en-IN")}</p>
-        </Card>
-      </div>
+      {!expanded && (
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 shrink-0">
+          <Card className="p-3 border-slate-200/80 bg-white shadow-2xs"><p className="text-[11px] font-medium text-slate-500">Employees</p><p className="text-lg font-semibold tabular-nums">{kpis.headcount}</p></Card>
+          <Card className="p-3 border-slate-200/80 bg-white shadow-2xs"><p className="text-[11px] font-medium text-slate-500">Gross Payable</p><p className="text-lg font-semibold tabular-nums">Rs {kpis.totalGrossPayable.toLocaleString("en-IN")}</p></Card>
+          <Card className="p-3 border-slate-200/80 bg-white shadow-2xs"><p className="text-[11px] font-medium text-slate-500">OT Salary</p><p className="text-lg font-semibold text-sky-700 tabular-nums">Rs {kpis.totalOtSalary.toLocaleString("en-IN")}</p></Card>
+          <Card className="p-3 border-slate-200/80 bg-white shadow-2xs"><p className="text-[11px] font-medium text-slate-500">Deductions</p><p className="text-lg font-semibold text-rose-700 tabular-nums">Rs {kpis.totalDeductions.toLocaleString("en-IN")}</p></Card>
+          <Card className="p-3 border-slate-200/80 bg-white shadow-2xs"><p className="text-[11px] font-medium text-slate-500">Net Payable</p><p className="text-lg font-semibold text-emerald-700 tabular-nums">Rs {kpis.totalNetPayable.toLocaleString("en-IN")}</p></Card>
+          <Card className="p-3 border-slate-200/80 bg-white shadow-2xs">
+            <p className="text-[11px] font-medium text-slate-500">Bank / Cash</p>
+            <p className="text-xs font-mono font-semibold tabular-nums">B: Rs {kpis.bankNet.toLocaleString("en-IN")}</p>
+            <p className="text-xs font-mono text-slate-500 tabular-nums">C: Rs {kpis.cashNet.toLocaleString("en-IN")}</p>
+          </Card>
+        </div>
+      )}
 
       {/* Filters */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
-        <div className="flex items-center gap-1 overflow-x-auto pb-1">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2 shrink-0">
+        <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
           {CATEGORIES.map((c) => (
             <button
               key={c.key}
               type="button"
               onClick={() => setCategory(c.key)}
-              className={`px-2.5 py-1 rounded-md text-xs font-medium whitespace-nowrap ${
-                category === c.key ? "bg-slate-900 text-white" : "bg-muted/60 text-muted-foreground hover:text-foreground"
+              className={`px-2.5 py-1 rounded-md text-xs font-medium whitespace-nowrap transition-colors ${
+                category === c.key
+                  ? "bg-slate-900 text-white"
+                  : "bg-white border border-slate-200/80 text-slate-600 hover:bg-slate-100 hover:text-slate-900"
               }`}
             >
               {c.label}
@@ -368,47 +402,47 @@ export function HrPayrollClient() {
           ))}
         </div>
 
-        <div className="flex items-center gap-2 flex-wrap">
-          <Input type="month" value={month} onChange={(e) => setMonth(e.target.value)} className="h-8 w-36 text-xs" />
-          <select value={paymentMode} onChange={(e) => setPaymentMode(e.target.value)} className="h-8 px-2 border border-border rounded-md text-xs bg-background">
+        <div className="flex items-center gap-2 flex-wrap shrink-0">
+          <Input type="month" value={month} onChange={(e) => setMonth(e.target.value)} className="h-8 w-44 text-xs bg-white" />
+          <select value={paymentMode} onChange={(e) => setPaymentMode(e.target.value)} className="h-8 px-2 border border-slate-200 rounded-md text-xs bg-white">
             <option value="ALL">All Payout Modes</option>
             <option value="BANK">Bank Only</option>
             <option value="CASH">Cash Only</option>
             <option value="CHEQUE">Cheque Only</option>
           </select>
           <div className="relative w-44">
-            <Search className="absolute left-2.5 top-2 h-3.5 w-3.5 text-muted-foreground" />
-            <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search ID / name" className="pl-8 h-8 text-xs" />
+            <Search className="absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400" />
+            <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search ID / name" className="pl-8 h-8 text-xs bg-white" />
           </div>
-          <Button variant="outline" size="icon" onClick={loadData} className="h-8 w-8">
+          <Button variant="outline" size="icon" onClick={loadData} className="h-8 w-8 bg-white">
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
           </Button>
         </div>
       </div>
 
       {/* Payroll Table */}
-      <Card className="border-border/60 overflow-hidden">
+      <Card className={`${expanded ? "flex-1 min-h-0" : "max-h-[64vh]"} border-slate-200/80 bg-white rounded-xl overflow-hidden flex flex-col shadow-2xs`}>
         {loading ? (
-          <div className="p-10 text-center text-xs text-muted-foreground">Loading payroll sheet...</div>
+          <div className="p-10 text-center text-xs text-slate-500">Loading payroll sheet...</div>
         ) : records.length === 0 ? (
-          <div className="p-10 text-center text-xs text-muted-foreground">
-            No payroll generated for {month} yet. Click &ldquo;Compute / Sync Month&rdquo; to generate from Attendance, OT &amp; Advances.
+          <div className="p-10 text-center text-xs text-slate-500">
+            No payroll generated for {month} yet. Click &ldquo;Compute / Sync Month&rdquo; to generate.
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-muted/40 text-muted-foreground border-b border-border/60">
+          <div className="flex-1 overflow-auto">
+            <table className="w-full text-left text-xs border-separate border-spacing-0">
+              <thead className="sticky top-0 z-10 bg-slate-50 text-slate-600">
                 <tr>
-                  <th className="px-3 py-2.5">Employee</th>
-                  <th className="px-3 py-2.5 text-right">Rate / Base</th>
-                  <th className="px-3 py-2.5 text-right">Days (Hrs)</th>
-                  <th className="px-3 py-2.5 text-right">Gross Payable</th>
-                  <th className="px-3 py-2.5 text-right">OT</th>
-                  <th className="px-3 py-2.5 text-right">PF / ESI</th>
-                  <th className="px-3 py-2.5 text-right">Adv / Mess</th>
-                  <th className="px-3 py-2.5 text-right">Net Payable</th>
-                  <th className="px-3 py-2.5">Mode / Status</th>
-                  {canUpdate && <th className="px-3 py-2.5 text-right">Actions</th>}
+                  <th className="px-3 py-2.5 border-b border-slate-200 font-semibold">Employee</th>
+                  <th className="px-3 py-2.5 border-b border-slate-200 text-right font-semibold">Rate / Base</th>
+                  <th className="px-3 py-2.5 border-b border-slate-200 text-right font-semibold">Days (Hrs)</th>
+                  <th className="px-3 py-2.5 border-b border-slate-200 text-right font-semibold">Gross Payable</th>
+                  <th className="px-3 py-2.5 border-b border-slate-200 text-right font-semibold">OT</th>
+                  <th className="px-3 py-2.5 border-b border-slate-200 text-right font-semibold">PF / ESI</th>
+                  <th className="px-3 py-2.5 border-b border-slate-200 text-right font-semibold">Adv / Mess</th>
+                  <th className="px-3 py-2.5 border-b border-slate-200 text-right font-semibold">Net Payable</th>
+                  <th className="px-3 py-2.5 border-b border-slate-200 font-semibold">Mode / Status</th>
+                  {canUpdate && <th className="px-3 py-2.5 border-b border-slate-200 text-right font-semibold">Actions</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/50">

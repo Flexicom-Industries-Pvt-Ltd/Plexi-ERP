@@ -10,6 +10,8 @@ import {
   Download,
   RefreshCw,
   CheckCircle2,
+  Maximize2,
+  Minimize2,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -109,6 +111,7 @@ export function HrAdvancesClient() {
     cashApproved: 0,
   });
   const [loading, setLoading] = useState(true);
+  const [expanded, setExpanded] = useState(false);
 
   // New requisition modal
   const [createOpen, setCreateOpen] = useState(false);
@@ -132,6 +135,15 @@ export function HrAdvancesClient() {
   const [accRemark, setAccRemark] = useState("");
   const [commRemark, setCommRemark] = useState("");
   const [savingReview, setSavingReview] = useState(false);
+
+  useEffect(() => {
+    if (!expanded) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !createOpen && !reviewOpen) setExpanded(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [expanded, createOpen, reviewOpen]);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -317,16 +329,34 @@ export function HrAdvancesClient() {
   });
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-bold tracking-tight flex items-center gap-2">
-            <Wallet className="h-5 w-5 text-slate-700" />
-            Advance Requests &amp; Payment Requisitions
+    <div
+      className={
+        expanded
+          ? "fixed top-[var(--titlebar-height,0px)] inset-x-0 bottom-0 z-50 bg-slate-50 flex flex-col p-4 gap-3 overflow-hidden"
+          : "space-y-3"
+      }
+    >
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shrink-0">
+        <div className="flex items-center gap-2.5">
+          <Wallet className="h-5 w-5 text-slate-700" />
+          <h1 className="text-lg sm:text-xl font-semibold tracking-tight text-slate-900">
+            Advance &amp; Payment Requisitions
           </h1>
+          <span className="text-xs font-mono text-slate-500 bg-slate-100 px-2 py-0.5 rounded-md">
+            {requests.length} slips
+          </span>
         </div>
 
         <div className="flex items-center gap-1.5 flex-wrap">
+          <Button
+            variant={expanded ? "default" : "outline"}
+            size="sm"
+            onClick={() => setExpanded((v) => !v)}
+            className={`h-8 text-xs ${expanded ? "bg-slate-900 text-white hover:bg-slate-800" : ""}`}
+          >
+            {expanded ? <Minimize2 className="h-3.5 w-3.5 mr-1.5" /> : <Maximize2 className="h-3.5 w-3.5 mr-1.5" />}
+            {expanded ? "Exit Fullscreen (Esc)" : "Expand"}
+          </Button>
           <Button variant="outline" size="sm" onClick={() => exportHrExcel(buildSheetExportOpts())} className="h-8 text-xs">
             <Download className="h-3.5 w-3.5 mr-1" /> Excel
           </Button>
@@ -347,27 +377,29 @@ export function HrAdvancesClient() {
       </div>
 
       {/* KPIs */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
-        <Card className="p-3 border-border/60"><p className="text-[11px] text-muted-foreground">Requisitions</p><p className="text-lg font-bold tabular-nums">{kpis.totalRequests}</p></Card>
-        <Card className="p-3 border-border/60"><p className="text-[11px] text-muted-foreground">Pending</p><p className="text-lg font-bold text-amber-700 tabular-nums">{kpis.pendingCount}</p></Card>
-        <Card className="p-3 border-border/60"><p className="text-[11px] text-muted-foreground">Requested</p><p className="text-lg font-bold tabular-nums">Rs {kpis.totalRequested.toLocaleString("en-IN")}</p></Card>
-        <Card className="p-3 border-border/60"><p className="text-[11px] text-muted-foreground">Approved</p><p className="text-lg font-bold text-emerald-700 tabular-nums">Rs {kpis.totalApproved.toLocaleString("en-IN")}</p></Card>
-        <Card className="p-3 border-border/60"><p className="text-[11px] text-muted-foreground">Bank Transfer</p><p className="text-lg font-bold tabular-nums">Rs {kpis.bankApproved.toLocaleString("en-IN")}</p></Card>
-        <Card className="p-3 border-border/60"><p className="text-[11px] text-muted-foreground">Cash Payout</p><p className="text-lg font-bold tabular-nums">Rs {kpis.cashApproved.toLocaleString("en-IN")}</p></Card>
-      </div>
+      {!expanded && (
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 shrink-0">
+          <Card className="p-3 border-slate-200/80 bg-white shadow-2xs"><p className="text-[11px] font-medium text-slate-500">Requisitions</p><p className="text-lg font-semibold tabular-nums">{kpis.totalRequests}</p></Card>
+          <Card className="p-3 border-slate-200/80 bg-white shadow-2xs"><p className="text-[11px] font-medium text-slate-500">Pending</p><p className="text-lg font-semibold text-amber-700 tabular-nums">{kpis.pendingCount}</p></Card>
+          <Card className="p-3 border-slate-200/80 bg-white shadow-2xs"><p className="text-[11px] font-medium text-slate-500">Requested</p><p className="text-lg font-semibold tabular-nums">Rs {kpis.totalRequested.toLocaleString("en-IN")}</p></Card>
+          <Card className="p-3 border-slate-200/80 bg-white shadow-2xs"><p className="text-[11px] font-medium text-slate-500">Approved</p><p className="text-lg font-semibold text-emerald-700 tabular-nums">Rs {kpis.totalApproved.toLocaleString("en-IN")}</p></Card>
+          <Card className="p-3 border-slate-200/80 bg-white shadow-2xs"><p className="text-[11px] font-medium text-slate-500">Bank Transfer</p><p className="text-lg font-semibold tabular-nums">Rs {kpis.bankApproved.toLocaleString("en-IN")}</p></Card>
+          <Card className="p-3 border-slate-200/80 bg-white shadow-2xs"><p className="text-[11px] font-medium text-slate-500">Cash Payout</p><p className="text-lg font-semibold tabular-nums">Rs {kpis.cashApproved.toLocaleString("en-IN")}</p></Card>
+        </div>
+      )}
 
       {/* Filters */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-2 flex-wrap">
-          <Input type="month" value={month} onChange={(e) => setMonth(e.target.value)} className="h-8 w-36 text-xs" />
+          <Input type="month" value={month} onChange={(e) => setMonth(e.target.value)} className="h-8 w-44 text-xs bg-white" />
           <div className="flex items-center gap-1.5 text-xs">
-            <span className="text-muted-foreground">Cutoff:</span>
-            <Input type="date" value={cutoffDate} onChange={(e) => setCutoffDate(e.target.value)} className="h-8 w-36 text-xs" />
+            <span className="text-slate-500">Cutoff:</span>
+            <Input type="date" value={cutoffDate} onChange={(e) => setCutoffDate(e.target.value)} className="h-8 w-36 text-xs bg-white" />
           </div>
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="h-8 px-2.5 border border-border rounded-md text-xs bg-background"
+            className="h-8 px-2.5 border border-slate-200 rounded-md text-xs bg-white"
           >
             <option value="ALL">All Statuses</option>
             <option value="PENDING">Pending</option>
@@ -380,38 +412,38 @@ export function HrAdvancesClient() {
           </select>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 shrink-0">
           <div className="relative w-52">
-            <Search className="absolute left-2.5 top-2 h-3.5 w-3.5 text-muted-foreground" />
-            <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search slip, ID, name..." className="pl-8 h-8 text-xs" />
+            <Search className="absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400" />
+            <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search slip, ID, name..." className="pl-8 h-8 text-xs bg-white" />
           </div>
-          <Button variant="outline" size="icon" onClick={loadData} className="h-8 w-8">
+          <Button variant="outline" size="icon" onClick={loadData} className="h-8 w-8 bg-white">
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
           </Button>
         </div>
       </div>
 
       {/* Register Table */}
-      <Card className="border-border/60 overflow-hidden">
+      <Card className={`${expanded ? "flex-1 min-h-0" : "max-h-[64vh]"} border-slate-200/80 bg-white rounded-xl overflow-hidden flex flex-col shadow-2xs`}>
         {loading ? (
-          <div className="p-10 text-center text-xs text-muted-foreground">Loading Payment Requisitions...</div>
+          <div className="p-10 text-center text-xs text-slate-500">Loading Payment Requisitions...</div>
         ) : requests.length === 0 ? (
-          <div className="p-10 text-center text-xs text-muted-foreground">
-            No advance requisitions for {month}. Click &ldquo;New Requisition&rdquo; to raise a Payment Requisition slip.
+          <div className="p-10 text-center text-xs text-slate-500">
+            No advance requisitions for {month}.
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-muted/40 text-muted-foreground border-b border-border/60">
+          <div className="flex-1 overflow-auto">
+            <table className="w-full text-left text-xs border-separate border-spacing-0">
+              <thead className="sticky top-0 z-10 bg-slate-50 text-slate-600">
                 <tr>
-                  <th className="px-3 py-2.5">Slip No</th>
-                  <th className="px-3 py-2.5">Employee</th>
-                  <th className="px-3 py-2.5 text-right">Days / Payable</th>
-                  <th className="px-3 py-2.5 text-right">20% Eligible</th>
-                  <th className="px-3 py-2.5 text-right">Requested / Appr.</th>
-                  <th className="px-3 py-2.5">Mode / Bank</th>
-                  <th className="px-3 py-2.5">Status</th>
-                  <th className="px-3 py-2.5 text-right">Actions</th>
+                  <th className="px-3 py-2.5 border-b border-slate-200 font-semibold">Slip No</th>
+                  <th className="px-3 py-2.5 border-b border-slate-200 font-semibold">Employee</th>
+                  <th className="px-3 py-2.5 border-b border-slate-200 text-right font-semibold">Days / Payable</th>
+                  <th className="px-3 py-2.5 border-b border-slate-200 text-right font-semibold">20% Eligible</th>
+                  <th className="px-3 py-2.5 border-b border-slate-200 text-right font-semibold">Requested / Appr.</th>
+                  <th className="px-3 py-2.5 border-b border-slate-200 font-semibold">Mode / Bank</th>
+                  <th className="px-3 py-2.5 border-b border-slate-200 font-semibold">Status</th>
+                  <th className="px-3 py-2.5 border-b border-slate-200 text-right font-semibold">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/50">

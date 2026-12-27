@@ -10,6 +10,8 @@ import {
   Printer,
   FileDown,
   RefreshCw,
+  Maximize2,
+  Minimize2,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -90,8 +92,18 @@ export function HrEmployeesClient() {
   const [category, setCategory] = useState("ALL");
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
+  const [expanded, setExpanded] = useState(false);
 
   const [modalOpen, setModalOpen] = useState(false);
+
+  useEffect(() => {
+    if (!expanded) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !modalOpen) setExpanded(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [expanded, modalOpen]);
   const [saving, setSaving] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState({
@@ -301,16 +313,34 @@ export function HrEmployeesClient() {
   };
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-bold tracking-tight text-foreground flex items-center gap-2">
-            <Users className="h-5 w-5 text-slate-700" />
+    <div
+      className={
+        expanded
+          ? "fixed top-[var(--titlebar-height,0px)] inset-x-0 bottom-0 z-50 bg-slate-50 flex flex-col p-4 gap-3 overflow-hidden"
+          : "space-y-3"
+      }
+    >
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shrink-0">
+        <div className="flex items-center gap-2.5">
+          <Users className="h-5 w-5 text-slate-700" />
+          <h1 className="text-lg sm:text-xl font-semibold tracking-tight text-slate-900">
             Employee Master
           </h1>
+          <span className="text-xs font-mono text-slate-500 bg-slate-100 px-2 py-0.5 rounded-md">
+            {visibleRows.length} staff
+          </span>
         </div>
 
         <div className="flex items-center gap-1.5 flex-wrap">
+          <Button
+            variant={expanded ? "default" : "outline"}
+            size="sm"
+            onClick={() => setExpanded((v) => !v)}
+            className={`h-8 text-xs ${expanded ? "bg-slate-900 text-white hover:bg-slate-800" : ""}`}
+          >
+            {expanded ? <Minimize2 className="h-3.5 w-3.5 mr-1.5" /> : <Maximize2 className="h-3.5 w-3.5 mr-1.5" />}
+            {expanded ? "Exit Fullscreen (Esc)" : "Expand"}
+          </Button>
           <Button variant="outline" size="sm" onClick={() => exportHrExcel(buildExportOpts())} className="h-8 text-xs">
             <Download className="h-3.5 w-3.5 mr-1" /> Excel
           </Button>
@@ -329,18 +359,20 @@ export function HrEmployeesClient() {
       </div>
 
       {/* KPI Strip */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
-        <Card className="p-3 border-border/60"><p className="text-[11px] text-muted-foreground">Total Staff</p><p className="text-lg font-bold tabular-nums">{stats.total}</p></Card>
-        <Card className="p-3 border-border/60"><p className="text-[11px] text-muted-foreground">Active</p><p className="text-lg font-bold text-emerald-700 tabular-nums">{stats.active}</p></Card>
-        <Card className="p-3 border-border/60"><p className="text-[11px] text-muted-foreground">On Leave</p><p className="text-lg font-bold text-amber-700 tabular-nums">{stats.onLeave}</p></Card>
-        <Card className="p-3 border-border/60"><p className="text-[11px] text-muted-foreground">Left EMP</p><p className="text-lg font-bold text-rose-700 tabular-nums">{stats.left}</p></Card>
-        <Card className="p-3 border-border/60"><p className="text-[11px] text-muted-foreground">Monthly (/26)</p><p className="text-lg font-bold tabular-nums">{stats.monthlyCount}</p></Card>
-        <Card className="p-3 border-border/60"><p className="text-[11px] text-muted-foreground">Daily Rated</p><p className="text-lg font-bold tabular-nums">{stats.dailyCount}</p></Card>
-      </div>
+      {!expanded && (
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 shrink-0">
+          <Card className="p-3 border-slate-200/80 bg-white shadow-2xs"><p className="text-[11px] font-medium text-slate-500">Total Staff</p><p className="text-lg font-semibold tabular-nums">{stats.total}</p></Card>
+          <Card className="p-3 border-slate-200/80 bg-white shadow-2xs"><p className="text-[11px] font-medium text-slate-500">Active</p><p className="text-lg font-semibold text-emerald-700 tabular-nums">{stats.active}</p></Card>
+          <Card className="p-3 border-slate-200/80 bg-white shadow-2xs"><p className="text-[11px] font-medium text-slate-500">On Leave</p><p className="text-lg font-semibold text-amber-700 tabular-nums">{stats.onLeave}</p></Card>
+          <Card className="p-3 border-slate-200/80 bg-white shadow-2xs"><p className="text-[11px] font-medium text-slate-500">Left EMP</p><p className="text-lg font-semibold text-rose-700 tabular-nums">{stats.left}</p></Card>
+          <Card className="p-3 border-slate-200/80 bg-white shadow-2xs"><p className="text-[11px] font-medium text-slate-500">Monthly (/26)</p><p className="text-lg font-semibold tabular-nums">{stats.monthlyCount}</p></Card>
+          <Card className="p-3 border-slate-200/80 bg-white shadow-2xs"><p className="text-[11px] font-medium text-slate-500">Daily Rated</p><p className="text-lg font-semibold tabular-nums">{stats.dailyCount}</p></Card>
+        </div>
+      )}
 
       {/* Category Filter Pills + Search */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5">
-        <div className="flex items-center gap-1 overflow-x-auto pb-1">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-2 shrink-0">
+        <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
           {CATEGORY_TABS.map((t) => (
             <button
               key={t.key}
@@ -349,7 +381,7 @@ export function HrEmployeesClient() {
               className={`px-2.5 py-1 rounded-md text-xs font-medium whitespace-nowrap transition-colors ${
                 category === t.key
                   ? "bg-slate-900 text-white"
-                  : "bg-muted/60 text-muted-foreground hover:text-foreground"
+                  : "bg-white border border-slate-200/80 text-slate-600 hover:bg-slate-100 hover:text-slate-900"
               }`}
             >
               {t.label}
@@ -359,25 +391,22 @@ export function HrEmployeesClient() {
 
         <div className="flex items-center gap-2 shrink-0">
           <div className="relative w-full sm:w-64">
-            <Search className="absolute left-2.5 top-2 h-3.5 w-3.5 text-muted-foreground" />
+            <Search className="absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400" />
             <Input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search ID, name, bank..."
-              className="pl-8 h-8 text-xs"
+              className="pl-8 h-8 text-xs bg-white"
             />
           </div>
-          <Button variant="outline" size="icon" onClick={loadEmployees} className="h-8 w-8">
+          <Button variant="outline" size="icon" onClick={loadEmployees} className="h-8 w-8 bg-white">
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
           </Button>
         </div>
       </div>
 
       {/* Directory Table + Mobile Cards */}
-      <Card className="border-border/60 overflow-hidden">
-        <div className="px-4 py-2.5 border-b border-border/60 flex items-center justify-between text-xs">
-          <span className="font-semibold">{visibleRows.length} Employees</span>
-        </div>
+      <Card className={`${expanded ? "flex-1 min-h-0" : "max-h-[66vh]"} border-slate-200/80 bg-white rounded-xl overflow-hidden flex flex-col shadow-2xs`}>
 
         {loading ? (
           <div className="p-10 text-center text-xs text-muted-foreground">Loading employee master...</div>
@@ -416,18 +445,18 @@ export function HrEmployeesClient() {
               ))}
             </div>
 
-            <div className="hidden md:block overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-muted/40 text-muted-foreground border-b border-border/60">
+            <div className="hidden md:block flex-1 overflow-auto">
+              <table className="w-full text-left text-xs border-separate border-spacing-0">
+                <thead className="sticky top-0 z-10 bg-slate-50 text-slate-600">
                   <tr>
-                    <th className="px-3 py-2.5">ID No</th>
-                    <th className="px-3 py-2.5">Employee</th>
-                    <th className="px-3 py-2.5">Dept / Shift</th>
-                    <th className="px-3 py-2.5">Wage Structure</th>
-                    <th className="px-3 py-2.5">EPF / ESI</th>
-                    <th className="px-3 py-2.5">Bank / Payout</th>
-                    <th className="px-3 py-2.5">Status</th>
-                    {canUpdate && <th className="px-3 py-2.5 text-right w-14">Edit</th>}
+                    <th className="px-3 py-2.5 border-b border-slate-200 font-semibold">ID No</th>
+                    <th className="px-3 py-2.5 border-b border-slate-200 font-semibold">Employee</th>
+                    <th className="px-3 py-2.5 border-b border-slate-200 font-semibold">Dept / Shift</th>
+                    <th className="px-3 py-2.5 border-b border-slate-200 font-semibold">Wage Structure</th>
+                    <th className="px-3 py-2.5 border-b border-slate-200 font-semibold">EPF / ESI</th>
+                    <th className="px-3 py-2.5 border-b border-slate-200 font-semibold">Bank / Payout</th>
+                    <th className="px-3 py-2.5 border-b border-slate-200 font-semibold">Status</th>
+                    {canUpdate && <th className="px-3 py-2.5 border-b border-slate-200 text-right w-14 font-semibold">Edit</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border/50">
