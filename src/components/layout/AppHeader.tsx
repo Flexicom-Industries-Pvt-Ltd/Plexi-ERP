@@ -32,6 +32,11 @@ const SEGMENT_LABELS: Record<string, string> = {
   "data-centre": "Data Centre",
   documents: "Document Control",
   hr: "HR & Time Office",
+  employees: "Employee Master",
+  combined: "Combined & Marking Sheet",
+  overtime: "Overtime Register",
+  advances: "Advance & Requisitions",
+  payroll: "Monthly Payroll",
 };
 
 function formatSegment(segment: string, parent?: string) {

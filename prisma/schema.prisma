@@ -3060,15 +3060,20 @@ model DailyAttendance {
   shift          Shift?           @relation(fields: [shiftId], references: [id], onDelete: SetNull)
   shiftName      String?          // Dynamic from Shift master
   
-  firstIn        DateTime?
-  lastOut        DateTime?
-  workHours      Float            @default(0.0)
-  overtimeHours  Float            @default(0.0)
-  status         AttendanceStatus @default(ABSENT)
-  isLate         Boolean          @default(false)
-  isRegularized  Boolean          @default(false)
-  regularizedBy  String?
-  regularizeNote String?
+  firstIn          DateTime?
+  lunchOut         DateTime?
+  lunchIn          DateTime?
+  lastOut          DateTime?
+  workHours        Float            @default(0.0)
+  overtimeHours    Float            @default(0.0)
+  presentDayCredit Float            @default(0.0)
+  attendanceCode   String?          // "A", "B", "PH", "OD", "ABIR", "ABNOR", "A-PM", "B-PM", "LEAVE", "LEFT"
+  isPunchMissing   Boolean          @default(false)
+  status           AttendanceStatus @default(ABSENT)
+  isLate           Boolean          @default(false)
+  isRegularized    Boolean          @default(false)
+  regularizedBy    String?
+  regularizeNote   String?
 
   createdAt      DateTime         @default(now())
   updatedAt      DateTime         @updatedAt
@@ -3240,4 +3245,210 @@ model IssuedDocument {
   @@index([referenceTag])
   @@index([issuedById])
   @@index([issuedAt(sort: Desc)])
+}
+
+// ==========================================
+// Complete HR & Payroll Suite (Time Office)
+// ==========================================
+
+enum HrPayType {
+  MONTHLY
+  DAILY
+}
+
+enum HrEmployeeStatus {
+  ACTIVE
+  ON_LEAVE
+  LEFT
+}
+
+enum HrCategory {
+  FLOOR_STAFF
+  WINDER_MAN
+  TRAINEE_WINDER_MAN
+  LOOM_OPERATOR
+  TRAINEE_LOOM_OPERATOR
+  MALE_HELPER
+  FEMALE_HELPER
+  OTHER
+}
+
+enum HrOtApprovalStatus {
+  PENDING
+  APPROVED
+  NOT_CONFIRMED
+}
+
+enum HrAdvanceStatus {
+  PENDING
+  DEPT_RECOMMENDED
+  HR_REVIEWED
+  ACCOUNTS_VERIFIED
+  SANCTIONED
+  PAID
+  REJECTED
+}
+
+enum HrPaymentMode {
+  BANK
+  CASH
+  CHEQUE
+}
+
+model HrEmployee {
+  id                  String           @id @default(cuid())
+  employeeCode        String           @unique
+  name                String
+  designation         String
+  category            HrCategory       @default(FLOOR_STAFF)
+  department          String           @default("Floor Staff")
+  companyOrContractor String           @default("Flexicom")
+  doj                 DateTime?        @db.Date
+  rejoiningDate       DateTime?        @db.Date
+  leftDate            DateTime?        @db.Date
+  status              HrEmployeeStatus @default(ACTIVE)
+  payType             HrPayType        @default(MONTHLY)
+  baseSalary          Float            @default(0)
+  shiftHours          Float            @default(12.0)
+  epfNumber           String?
+  epfStatus           String?
+  epfApplicable       Boolean          @default(false)
+  esiNumber           String?
+  esiStatus           String?
+  esiApplicable       Boolean          @default(false)
+  defaultPaymentMode  HrPaymentMode    @default(BANK)
+  bankName            String?
+  bankBranch          String?
+  ifscCode            String?
+  bankAccountNo       String?
+  notes               String?
+  isActive            Boolean          @default(true)
+  createdAt           DateTime         @default(now())
+  updatedAt           DateTime         @updatedAt
+
+  overtimeEntries HrOvertimeEntry[]
+  advanceRequests HrAdvanceRequest[]
+  payrollRecords  HrPayrollRecord[]
+
+  @@index([category, status])
+  @@index([department, status])
+  @@index([status])
+}
+
+model HrOvertimeEntry {
+  id               String             @id @default(cuid())
+  month            String             // YYYY-MM
+  date             DateTime           @db.Date
+  employeeId       String?
+  employee         HrEmployee?        @relation(fields: [employeeId], references: [id], onDelete: SetNull)
+  employeeCode     String
+  regularOtHours   Float              @default(0)
+  doubleShiftHours Float              @default(0)
+  totalOtHours     Float              @default(0)
+  isDayPlusNight   Boolean            @default(false)
+  approvalStatus   HrOtApprovalStatus @default(APPROVED)
+  remarks          String?
+  updatedByName    String?
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+
+  @@unique([date, employeeCode])
+  @@index([month, employeeCode])
+  @@index([month, approvalStatus])
+}
+
+model HrAdvanceRequest {
+  id                 String          @id @default(cuid())
+  entryNo            String          @unique
+  month              String          // YYYY-MM
+  requestDate        DateTime        @db.Date
+  cutoffDate         DateTime        @db.Date
+  employeeId         String?
+  employee           HrEmployee?     @relation(fields: [employeeId], references: [id], onDelete: SetNull)
+  employeeCode       String
+  employeeName       String
+  department         String
+  designation        String?
+  againstType        String          @default("ADVANCE") // ADVANCE | BILL_NO
+  billNo             String?
+  reason             String?
+  attendanceDays     Float           @default(0)
+  payableTillCutoff  Float           @default(0)
+  eligibleAmount     Float           @default(0)
+  amountRequested    Float           @default(0)
+  amountApproved     Float           @default(0)
+  paymentMode        HrPaymentMode   @default(BANK)
+  deductMonth        String          // YYYY-MM
+  status             HrAdvanceStatus @default(PENDING)
+  deptInchargeRemark String?
+  deptInchargeBy     String?
+  hrRemark           String?
+  hrBy               String?
+  accountantRemark   String?
+  accountantBy       String?
+  commercialRemark   String?
+  sanctionBy         String?
+  sanctionedAt       DateTime?
+  paidAt             DateTime?
+  bankName           String?
+  ifscCode           String?
+  bankAccountNo      String?
+  createdById        String?
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
+
+  @@index([month, status])
+  @@index([employeeCode, deductMonth])
+}
+
+model HrPayrollRecord {
+  id                  String        @id @default(cuid())
+  month               String        // YYYY-MM
+  employeeId          String?
+  employee            HrEmployee?   @relation(fields: [employeeId], references: [id], onDelete: SetNull)
+  employeeCode        String
+  employeeName        String
+  designation         String?
+  department          String
+  category            HrCategory    @default(FLOOR_STAFF)
+  payType             HrPayType     @default(MONTHLY)
+  baseSalary          Float         @default(0)
+  shiftHours          Float         @default(12.0)
+  totalWorkHours      Float         @default(0)
+  presentDays         Float         @default(0)
+  markedDaysCount     Float         @default(0)
+  checkDiff           Float         @default(0)
+  pDayRate            Float         @default(0)
+  pHrsRate            Float         @default(0)
+  otHours             Float         @default(0)
+  otSalary            Float         @default(0)
+  holidayPay          Float         @default(0)
+  attendanceIncentive Float         @default(0)
+  prodAllowance       Float         @default(0)
+  extraIncentive      Float         @default(0)
+  arrear              Float         @default(0)
+  grossPayable        Float         @default(0)
+  pfEmployee          Float         @default(0)
+  esiEmployee         Float         @default(0)
+  pfEmployer          Float         @default(0)
+  esiEmployer         Float         @default(0)
+  advanceDeduction    Float         @default(0)
+  messDeduction       Float         @default(0)
+  messDeductionBr     Float         @default(0)
+  otherDeduction      Float         @default(0)
+  netPayable          Float         @default(0)
+  paymentMode         HrPaymentMode @default(BANK)
+  paymentStatus       String        @default("PENDING") // PENDING | BOOKED | PAID
+  amountPaid          Float         @default(0)
+  paymentDiff         Float         @default(0)
+  remarks             String?
+  isLocked            Boolean       @default(false)
+  finalizedBy         String?
+  finalizedAt         DateTime?
+  createdAt           DateTime      @default(now())
+  updatedAt           DateTime      @updatedAt
+
+  @@unique([month, employeeCode])
+  @@index([month, category])
+  @@index([month, paymentStatus])
 }
