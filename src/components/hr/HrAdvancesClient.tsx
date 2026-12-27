@@ -25,7 +25,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { useModulePermissions } from "@/components/providers/PermissionsProvider";
-import { HrSubNav } from "./HrSubNav";
 import {
   exportHrExcel,
   generateAdvanceRequisitionSlipHtml,
@@ -319,17 +318,12 @@ export function HrAdvancesClient() {
 
   return (
     <div className="space-y-4">
-      <HrSubNav />
-
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold tracking-tight flex items-center gap-2">
             <Wallet className="h-5 w-5 text-slate-700" />
             Advance Requests &amp; Payment Requisitions
           </h1>
-          <p className="text-xs text-muted-foreground mt-0.5">
-            20% earned-wage advance ceiling • 4-stage Payment Requisition approval • Bank &amp; Cash disbursement.
-          </p>
         </div>
 
         <div className="flex items-center gap-1.5 flex-wrap">
@@ -476,16 +470,13 @@ export function HrAdvancesClient() {
 
       {/* New Payment Requisition Modal */}
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
-        <DialogContent className="max-w-md">
-          <DialogHeader>
-            <DialogTitle className="text-sm">New Payment Requisition / Advance</DialogTitle>
-            <DialogDescription className="text-xs">
-              Auto-calculates 20% advance eligibility from attendance up to cutoff ({cutoffDate}).
-            </DialogDescription>
+        <DialogContent className="sm:max-w-2xl w-[95vw] p-6">
+          <DialogHeader className="pb-2 border-b border-border/60">
+            <DialogTitle className="text-base font-bold">New Payment Requisition</DialogTitle>
           </DialogHeader>
-          <form onSubmit={handleCreate} className="space-y-3 text-xs">
+          <form onSubmit={handleCreate} className="space-y-4 text-xs pt-2">
             <div>
-              <label className="block font-medium mb-1">Employee *</label>
+              <label className="block font-medium text-foreground mb-1.5">Employee *</label>
               <select
                 value={empCode}
                 onChange={(e) => {
@@ -494,7 +485,7 @@ export function HrAdvancesClient() {
                   const found = eligibility.find((x) => x.employeeCode === code);
                   if (found) setPayMode(found.defaultPaymentMode);
                 }}
-                className="w-full h-8 px-2 border border-border rounded-md bg-background"
+                className="w-full h-9 px-3 border border-border rounded-md bg-background text-xs"
                 required
               >
                 {eligibility.map((e) => (
@@ -506,66 +497,80 @@ export function HrAdvancesClient() {
             </div>
 
             {selectedEmpPreview && (
-              <div className="p-2.5 rounded-md border border-sky-200 bg-sky-50/70 space-y-1">
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">Attendance till cutoff:</span>
-                  <span className="font-mono font-bold">{selectedEmpPreview.effectiveDays} days</span>
+              <div className="grid grid-cols-3 gap-3 p-3 rounded-lg border border-sky-200 bg-sky-50/70">
+                <div>
+                  <span className="text-[11px] text-muted-foreground block">Attendance ({cutoffDate})</span>
+                  <span className="font-mono font-bold text-sm">{selectedEmpPreview.effectiveDays} days</span>
                 </div>
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">Earned Payable:</span>
-                  <span className="font-mono font-semibold">Rs {selectedEmpPreview.payable.toLocaleString("en-IN")}</span>
+                <div>
+                  <span className="text-[11px] text-muted-foreground block">Earned Till Cutoff</span>
+                  <span className="font-mono font-bold text-sm">Rs {selectedEmpPreview.payable.toLocaleString("en-IN")}</span>
                 </div>
-                <div className="flex justify-between text-sky-900">
-                  <span className="font-semibold">Max Eligible (20%):</span>
-                  <span className="font-mono font-bold">Rs {selectedEmpPreview.eligible.toLocaleString("en-IN")}</span>
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <span className="text-[11px] text-sky-900 font-semibold block">20% Eligible Cap</span>
+                    <span className="font-mono font-bold text-sm text-sky-900">Rs {selectedEmpPreview.eligible.toLocaleString("en-IN")}</span>
+                  </div>
+                  {selectedEmpPreview.eligible > 0 && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setAmountReq(String(selectedEmpPreview.eligible))}
+                      className="h-7 text-[11px] px-2 bg-white"
+                    >
+                      Use Max
+                    </Button>
+                  )}
                 </div>
               </div>
             )}
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div>
-                <label className="block font-medium mb-1">Against</label>
-                <select value={againstType} onChange={(e) => setAgainstType(e.target.value as "ADVANCE" | "BILL_NO")} className="w-full h-8 px-2 border border-border rounded-md bg-background">
+                <label className="block font-medium text-foreground mb-1.5">Against</label>
+                <select value={againstType} onChange={(e) => setAgainstType(e.target.value as "ADVANCE" | "BILL_NO")} className="w-full h-9 px-3 border border-border rounded-md bg-background text-xs">
                   <option value="ADVANCE">Salary Advance</option>
                   <option value="BILL_NO">Bill No.</option>
                 </select>
               </div>
               <div>
-                <label className="block font-medium mb-1">Payment Mode</label>
-                <select value={payMode} onChange={(e) => setPayMode(e.target.value as "BANK" | "CASH" | "CHEQUE")} className="w-full h-8 px-2 border border-border rounded-md bg-background">
+                <label className="block font-medium text-foreground mb-1.5">Payment Mode</label>
+                <select value={payMode} onChange={(e) => setPayMode(e.target.value as "BANK" | "CASH" | "CHEQUE")} className="w-full h-9 px-3 border border-border rounded-md bg-background text-xs">
                   <option value="BANK">Bank Transfer</option>
                   <option value="CASH">Cash</option>
                   <option value="CHEQUE">Cheque</option>
                 </select>
               </div>
+              <div>
+                <label className="block font-medium text-foreground mb-1.5">Days Override</label>
+                <Input type="number" step="0.01" placeholder="Auto from punches" value={daysOverride} onChange={(e) => setDaysOverride(e.target.value)} className="h-9 text-xs font-mono" />
+              </div>
             </div>
 
             {againstType === "BILL_NO" && (
               <div>
-                <label className="block font-medium mb-1">Bill Number</label>
-                <Input value={billNo} onChange={(e) => setBillNo(e.target.value)} className="h-8 text-xs" />
+                <label className="block font-medium text-foreground mb-1.5">Bill Number</label>
+                <Input value={billNo} onChange={(e) => setBillNo(e.target.value)} className="h-9 text-xs" />
               </div>
             )}
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block font-medium mb-1">Amount Requested (Rs) *</label>
-                <Input type="number" min="1" value={amountReq} onChange={(e) => setAmountReq(e.target.value)} required className="h-8 text-xs font-mono" />
+                <label className="block font-medium text-foreground mb-1.5">Amount Requested (Rs) *</label>
+                <Input type="number" min="1" value={amountReq} onChange={(e) => setAmountReq(e.target.value)} required className="h-9 text-xs font-mono" />
               </div>
               <div>
-                <label className="block font-medium mb-1">Days Override (Optional)</label>
-                <Input type="number" step="0.01" placeholder="Auto from punches" value={daysOverride} onChange={(e) => setDaysOverride(e.target.value)} className="h-8 text-xs font-mono" />
+                <label className="block font-medium text-foreground mb-1.5">Reason</label>
+                <Input value={reason} onChange={(e) => setReason(e.target.value)} className="h-9 text-xs" />
               </div>
             </div>
 
-            <div>
-              <label className="block font-medium mb-1">Reason</label>
-              <Input value={reason} onChange={(e) => setReason(e.target.value)} className="h-8 text-xs" />
-            </div>
-
-            <DialogFooter>
-              <Button type="button" variant="outline" size="sm" onClick={() => setCreateOpen(false)}>Cancel</Button>
-              <Button type="submit" size="sm" disabled={creating}>{creating ? "Submitting..." : "Create Requisition"}</Button>
+            <DialogFooter className="pt-3 border-t border-border/60 gap-2">
+              <Button type="button" variant="outline" onClick={() => setCreateOpen(false)} className="h-9 px-4">Cancel</Button>
+              <Button type="submit" disabled={creating} className="h-9 px-5 bg-slate-900 text-white hover:bg-slate-800">
+                {creating ? "Submitting..." : "Create Requisition"}
+              </Button>
             </DialogFooter>
           </form>
         </DialogContent>
@@ -573,18 +578,20 @@ export function HrAdvancesClient() {
 
       {/* 4-Stage Approval Sign-off Modal */}
       <Dialog open={reviewOpen} onOpenChange={setReviewOpen}>
-        <DialogContent className="max-w-md">
-          <DialogHeader>
-            <DialogTitle className="text-sm">Requisition Sign-Off — {activeReq?.entryNo}</DialogTitle>
+        <DialogContent className="sm:max-w-2xl w-[95vw] p-6">
+          <DialogHeader className="pb-2 border-b border-border/60">
+            <DialogTitle className="text-base font-bold">
+              Sign-Off — {activeReq?.entryNo} ({activeReq?.employeeName})
+            </DialogTitle>
             <DialogDescription className="text-xs">
-              {activeReq?.employeeName} ({activeReq?.employeeCode}) • Eligible (20%): Rs {activeReq?.eligibleAmount.toLocaleString("en-IN")}
+              Requested: Rs {activeReq?.amountRequested.toLocaleString("en-IN")} | 20% Eligible Cap: Rs {activeReq?.eligibleAmount.toLocaleString("en-IN")}
             </DialogDescription>
           </DialogHeader>
-          <form onSubmit={handleSaveReview} className="space-y-2.5 text-xs">
-            <div className="grid grid-cols-3 gap-2.5">
+          <form onSubmit={handleSaveReview} className="space-y-4 text-xs pt-2">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div>
-                <label className="block font-medium mb-1">Next Stage</label>
-                <select value={reviewStatus} onChange={(e) => setReviewStatus(e.target.value)} className="w-full h-8 px-2 border border-border rounded-md bg-background">
+                <label className="block font-medium text-foreground mb-1.5">Approval Stage</label>
+                <select value={reviewStatus} onChange={(e) => setReviewStatus(e.target.value)} className="w-full h-9 px-3 border border-border rounded-md bg-background text-xs">
                   <option value="DEPT_RECOMMENDED">Dept Recommended</option>
                   <option value="HR_REVIEWED">HR Reviewed</option>
                   <option value="ACCOUNTS_VERIFIED">Accounts Verified</option>
@@ -594,25 +601,29 @@ export function HrAdvancesClient() {
                 </select>
               </div>
               <div>
-                <label className="block font-medium mb-1">Approved (Rs)</label>
-                <Input type="number" value={reviewApprovedAmt} onChange={(e) => setReviewApprovedAmt(e.target.value)} className="h-8 text-xs font-mono" />
+                <label className="block font-medium text-foreground mb-1.5">Approved Amount (Rs)</label>
+                <Input type="number" value={reviewApprovedAmt} onChange={(e) => setReviewApprovedAmt(e.target.value)} className="h-9 text-xs font-mono" />
               </div>
               <div>
-                <label className="block font-medium mb-1">Mode</label>
-                <select value={reviewMode} onChange={(e) => setReviewMode(e.target.value as "BANK" | "CASH" | "CHEQUE")} className="w-full h-8 px-2 border border-border rounded-md bg-background">
-                  <option value="BANK">Bank</option>
+                <label className="block font-medium text-foreground mb-1.5">Payment Mode</label>
+                <select value={reviewMode} onChange={(e) => setReviewMode(e.target.value as "BANK" | "CASH" | "CHEQUE")} className="w-full h-9 px-3 border border-border rounded-md bg-background text-xs">
+                  <option value="BANK">Bank Transfer</option>
                   <option value="CASH">Cash</option>
                   <option value="CHEQUE">Cheque</option>
                 </select>
               </div>
             </div>
-            <div><label className="block font-medium mb-0.5">Dept In-Charge Recommendation</label><Input value={deptRemark} onChange={(e) => setDeptRemark(e.target.value)} className="h-8 text-xs" /></div>
-            <div><label className="block font-medium mb-0.5">Remarks (HR &amp; Admin)</label><Input value={hrRemark} onChange={(e) => setHrRemark(e.target.value)} className="h-8 text-xs" /></div>
-            <div><label className="block font-medium mb-0.5">Remarks (Accountants)</label><Input value={accRemark} onChange={(e) => setAccRemark(e.target.value)} className="h-8 text-xs" /></div>
-            <div><label className="block font-medium mb-0.5">Remarks (Commercial / Sanction)</label><Input value={commRemark} onChange={(e) => setCommRemark(e.target.value)} className="h-8 text-xs" /></div>
-            <DialogFooter className="pt-2">
-              <Button type="button" variant="outline" size="sm" onClick={() => setReviewOpen(false)}>Cancel</Button>
-              <Button type="submit" size="sm" disabled={savingReview}>{savingReview ? "Saving..." : "Save Sign-Off"}</Button>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div><label className="block font-medium text-foreground mb-1.5">Dept In-Charge Recommendation</label><Input value={deptRemark} onChange={(e) => setDeptRemark(e.target.value)} className="h-9 text-xs" /></div>
+              <div><label className="block font-medium text-foreground mb-1.5">Remarks (HR &amp; Admin)</label><Input value={hrRemark} onChange={(e) => setHrRemark(e.target.value)} className="h-9 text-xs" /></div>
+              <div><label className="block font-medium text-foreground mb-1.5">Remarks (Accountants)</label><Input value={accRemark} onChange={(e) => setAccRemark(e.target.value)} className="h-9 text-xs" /></div>
+              <div><label className="block font-medium text-foreground mb-1.5">Remarks (Commercial / Sanction)</label><Input value={commRemark} onChange={(e) => setCommRemark(e.target.value)} className="h-9 text-xs" /></div>
+            </div>
+            <DialogFooter className="pt-3 border-t border-border/60 gap-2">
+              <Button type="button" variant="outline" onClick={() => setReviewOpen(false)} className="h-9 px-4">Cancel</Button>
+              <Button type="submit" disabled={savingReview} className="h-9 px-5 bg-slate-900 text-white hover:bg-slate-800">
+                {savingReview ? "Saving..." : "Save Sign-Off"}
+              </Button>
             </DialogFooter>
           </form>
         </DialogContent>

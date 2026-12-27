@@ -19,13 +19,11 @@ import { Card } from "@/components/ui/card";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
 import { useModulePermissions } from "@/components/providers/PermissionsProvider";
-import { HrSubNav } from "./HrSubNav";
 import {
   exportHrExcel,
   generateHrReportHtml,
@@ -304,17 +302,12 @@ export function HrEmployeesClient() {
 
   return (
     <div className="space-y-4">
-      <HrSubNav />
-
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold tracking-tight text-foreground flex items-center gap-2">
             <Users className="h-5 w-5 text-slate-700" />
-            Employee Master &amp; Wage Structure
+            Employee Master
           </h1>
-          <p className="text-xs text-muted-foreground mt-0.5">
-            Monthly salaried staff (/26), daily-rated operators &amp; helpers, statutory EPF/ESI &amp; bank payout profiles.
-          </p>
         </div>
 
         <div className="flex items-center gap-1.5 flex-wrap">
@@ -382,9 +375,8 @@ export function HrEmployeesClient() {
 
       {/* Directory Table + Mobile Cards */}
       <Card className="border-border/60 overflow-hidden">
-        <div className="px-4 py-2 border-b border-border/60 flex items-center justify-between text-xs">
-          <span className="font-semibold">Showing {visibleRows.length} employees</span>
-          <span className="text-muted-foreground">Tap a row to edit salary, bank or status</span>
+        <div className="px-4 py-2.5 border-b border-border/60 flex items-center justify-between text-xs">
+          <span className="font-semibold">{visibleRows.length} Employees</span>
         </div>
 
         {loading ? (
@@ -496,198 +488,255 @@ export function HrEmployeesClient() {
 
       {/* Add / Edit Employee Dialog */}
       <Dialog open={modalOpen} onOpenChange={setModalOpen}>
-        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle className="text-sm">{editingId ? "Edit Employee Profile" : "Add New Employee"}</DialogTitle>
-            <DialogDescription className="text-xs">
-              Configure wage type (Monthly /26 vs Daily Rate), shift hours, statutory EPF/ESI and bank account.
-            </DialogDescription>
+        <DialogContent className="sm:max-w-3xl w-[95vw] max-h-[90vh] overflow-y-auto p-6">
+          <DialogHeader className="pb-2 border-b border-border/60">
+            <DialogTitle className="text-base font-bold">
+              {editingId ? `Edit Employee — ${form.employeeCode}` : "Add New Employee"}
+            </DialogTitle>
           </DialogHeader>
 
-          <form onSubmit={handleSave} className="space-y-3 text-xs">
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-              <div>
-                <label className="block font-medium mb-1">ID No *</label>
-                <Input
-                  value={form.employeeCode}
-                  onChange={(e) => setForm({ ...form, employeeCode: e.target.value })}
-                  placeholder="S-8188"
-                  required
-                  disabled={Boolean(editingId)}
-                  className="h-8 text-xs font-mono"
-                />
+          <form onSubmit={handleSave} className="space-y-5 text-xs pt-2">
+            {/* Section 1: Identity & Role */}
+            <div className="space-y-3">
+              <h3 className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                Identity &amp; Department
+              </h3>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div>
+                  <label className="block font-medium text-foreground mb-1.5">ID No *</label>
+                  <Input
+                    value={form.employeeCode}
+                    onChange={(e) => setForm({ ...form, employeeCode: e.target.value })}
+                    placeholder="e.g. S-8188"
+                    required
+                    disabled={Boolean(editingId)}
+                    className="h-9 text-xs font-mono"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block font-medium text-foreground mb-1.5">Full Name *</label>
+                  <Input
+                    value={form.name}
+                    onChange={(e) => setForm({ ...form, name: e.target.value })}
+                    placeholder="Employee full name"
+                    required
+                    className="h-9 text-xs"
+                  />
+                </div>
               </div>
-              <div className="col-span-1 sm:col-span-2">
-                <label className="block font-medium mb-1">Full Name *</label>
-                <Input
-                  value={form.name}
-                  onChange={(e) => setForm({ ...form, name: e.target.value })}
-                  required
-                  className="h-8 text-xs"
-                />
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div>
+                  <label className="block font-medium text-foreground mb-1.5">Designation *</label>
+                  <Input
+                    value={form.designation}
+                    onChange={(e) => setForm({ ...form, designation: e.target.value })}
+                    placeholder="e.g. Loom Operator"
+                    required
+                    className="h-9 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium text-foreground mb-1.5">Category *</label>
+                  <select
+                    value={form.category}
+                    onChange={(e) => {
+                      const cat = e.target.value;
+                      const defaults: Record<string, { payType: string; rate: string; shift: string; dept: string }> = {
+                        FLOOR_STAFF: { payType: "MONTHLY", rate: "20000", shift: "12", dept: "Floor Staff" },
+                        WINDER_MAN: { payType: "DAILY", rate: "625", shift: "12", dept: "W/M" },
+                        TRAINEE_WINDER_MAN: { payType: "DAILY", rate: "503", shift: "12", dept: "Tr./WM" },
+                        LOOM_OPERATOR: { payType: "DAILY", rate: "620", shift: "12", dept: "Male/Loom Operater" },
+                        TRAINEE_LOOM_OPERATOR: { payType: "DAILY", rate: "503", shift: "12", dept: "Male/Loom /Tr/opt" },
+                        MALE_HELPER: { payType: "DAILY", rate: "503", shift: "12", dept: "Male/Helper" },
+                        FEMALE_HELPER: { payType: "DAILY", rate: "503", shift: "10", dept: "Female / Helper" },
+                        OTHER: { payType: "MONTHLY", rate: "18000", shift: "12", dept: "Other" },
+                      };
+                      const def = defaults[cat];
+                      setForm({
+                        ...form,
+                        category: cat,
+                        ...(!editingId && def
+                          ? {
+                              payType: def.payType,
+                              baseSalary: def.rate,
+                              shiftHours: def.shift,
+                              department: def.dept,
+                            }
+                          : {}),
+                      });
+                    }}
+                    className="w-full h-9 px-3 border border-border rounded-md bg-background text-xs"
+                  >
+                    {CATEGORY_TABS.filter((t) => t.key !== "ALL" && t.key !== "LEFT_EMP").map((t) => (
+                      <option key={t.key} value={t.key}>{t.label}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-medium text-foreground mb-1.5">Department</label>
+                  <Input
+                    value={form.department}
+                    onChange={(e) => setForm({ ...form, department: e.target.value })}
+                    className="h-9 text-xs"
+                  />
+                </div>
               </div>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-              <div>
-                <label className="block font-medium mb-1">Designation *</label>
-                <Input
-                  value={form.designation}
-                  onChange={(e) => setForm({ ...form, designation: e.target.value })}
-                  required
-                  className="h-8 text-xs"
-                />
-              </div>
-              <div>
-                <label className="block font-medium mb-1">Category *</label>
-                <select
-                  value={form.category}
-                  onChange={(e) => setForm({ ...form, category: e.target.value })}
-                  className="w-full h-8 px-2 border border-border rounded-md bg-background"
-                >
-                  {CATEGORY_TABS.filter((t) => t.key !== "ALL" && t.key !== "LEFT_EMP").map((t) => (
-                    <option key={t.key} value={t.key}>{t.label}</option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="block font-medium mb-1">Department</label>
-                <Input
-                  value={form.department}
-                  onChange={(e) => setForm({ ...form, department: e.target.value })}
-                  className="h-8 text-xs"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              <div>
-                <label className="block font-medium mb-1">Status</label>
-                <select
-                  value={form.status}
-                  onChange={(e) => setForm({ ...form, status: e.target.value })}
-                  className="w-full h-8 px-2 border border-border rounded-md bg-background"
-                >
-                  <option value="ACTIVE">Active</option>
-                  <option value="ON_LEAVE">On Leave</option>
-                  <option value="LEFT">Left EMP</option>
-                </select>
-              </div>
-              <div>
-                <label className="block font-medium mb-1">Pay Type</label>
-                <select
-                  value={form.payType}
-                  onChange={(e) => setForm({ ...form, payType: e.target.value })}
-                  className="w-full h-8 px-2 border border-border rounded-md bg-background"
-                >
-                  <option value="MONTHLY">Monthly (/26)</option>
-                  <option value="DAILY">Daily Rate</option>
-                </select>
-              </div>
-              <div>
-                <label className="block font-medium mb-1">
-                  {form.payType === "DAILY" ? "Per Day Rate (Rs)" : "Monthly Salary (Rs)"}
-                </label>
-                <Input
-                  type="number"
-                  step="0.01"
-                  value={form.baseSalary}
-                  onChange={(e) => setForm({ ...form, baseSalary: e.target.value })}
-                  className="h-8 text-xs font-mono"
-                />
-              </div>
-              <div>
-                <label className="block font-medium mb-1">DOJ</label>
-                <Input
-                  type="date"
-                  value={form.doj}
-                  onChange={(e) => setForm({ ...form, doj: e.target.value })}
-                  className="h-8 text-xs"
-                />
+            {/* Section 2: Status & Wage */}
+            <div className="space-y-3 pt-4 border-t border-border/60">
+              <h3 className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                Employment Status &amp; Wages
+              </h3>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+                <div>
+                  <label className="block font-medium text-foreground mb-1.5">Status</label>
+                  <select
+                    value={form.status}
+                    onChange={(e) => setForm({ ...form, status: e.target.value })}
+                    className="w-full h-9 px-3 border border-border rounded-md bg-background text-xs"
+                  >
+                    <option value="ACTIVE">Active</option>
+                    <option value="ON_LEAVE">On Leave</option>
+                    <option value="LEFT">Left EMP</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-medium text-foreground mb-1.5">Pay Type</label>
+                  <select
+                    value={form.payType}
+                    onChange={(e) => setForm({ ...form, payType: e.target.value })}
+                    className="w-full h-9 px-3 border border-border rounded-md bg-background text-xs"
+                  >
+                    <option value="MONTHLY">Monthly (/26)</option>
+                    <option value="DAILY">Daily Rate</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-medium text-foreground mb-1.5">
+                    {form.payType === "DAILY" ? "Day Rate (Rs)" : "Monthly Salary (Rs)"}
+                  </label>
+                  <Input
+                    type="number"
+                    step="0.01"
+                    value={form.baseSalary}
+                    onChange={(e) => setForm({ ...form, baseSalary: e.target.value })}
+                    className="h-9 text-xs font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium text-foreground mb-1.5">Date of Joining</label>
+                  <Input
+                    type="date"
+                    value={form.doj}
+                    onChange={(e) => setForm({ ...form, doj: e.target.value })}
+                    className="h-9 text-xs"
+                  />
+                </div>
               </div>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1 border-t border-border/50">
-              <div className="flex items-center gap-2 pt-4">
-                <input
-                  id="epfApp"
-                  type="checkbox"
-                  checked={form.epfApplicable}
-                  onChange={(e) => setForm({ ...form, epfApplicable: e.target.checked })}
-                />
-                <label htmlFor="epfApp" className="font-medium">EPF @12%</label>
-              </div>
-              <div>
-                <label className="block font-medium mb-1">EPF / UAN No</label>
-                <Input
-                  value={form.epfNumber}
-                  onChange={(e) => setForm({ ...form, epfNumber: e.target.value })}
-                  className="h-8 text-xs font-mono"
-                />
-              </div>
-              <div className="flex items-center gap-2 pt-4">
-                <input
-                  id="esiApp"
-                  type="checkbox"
-                  checked={form.esiApplicable}
-                  onChange={(e) => setForm({ ...form, esiApplicable: e.target.checked })}
-                />
-                <label htmlFor="esiApp" className="font-medium">ESI @0.75%</label>
-              </div>
-              <div>
-                <label className="block font-medium mb-1">ESI IP No</label>
-                <Input
-                  value={form.esiNumber}
-                  onChange={(e) => setForm({ ...form, esiNumber: e.target.value })}
-                  className="h-8 text-xs font-mono"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1 border-t border-border/50">
-              <div>
-                <label className="block font-medium mb-1">Payment Mode</label>
-                <select
-                  value={form.defaultPaymentMode}
-                  onChange={(e) => setForm({ ...form, defaultPaymentMode: e.target.value })}
-                  className="w-full h-8 px-2 border border-border rounded-md bg-background"
-                >
-                  <option value="BANK">Bank Transfer</option>
-                  <option value="CASH">Cash</option>
-                  <option value="CHEQUE">Cheque</option>
-                </select>
-              </div>
-              <div>
-                <label className="block font-medium mb-1">Bank Name</label>
-                <Input
-                  value={form.bankName}
-                  onChange={(e) => setForm({ ...form, bankName: e.target.value })}
-                  className="h-8 text-xs"
-                />
-              </div>
-              <div>
-                <label className="block font-medium mb-1">IFSC Code</label>
-                <Input
-                  value={form.ifscCode}
-                  onChange={(e) => setForm({ ...form, ifscCode: e.target.value })}
-                  className="h-8 text-xs font-mono"
-                />
-              </div>
-              <div>
-                <label className="block font-medium mb-1">Bank Account No</label>
-                <Input
-                  value={form.bankAccountNo}
-                  onChange={(e) => setForm({ ...form, bankAccountNo: e.target.value })}
-                  className="h-8 text-xs font-mono"
-                />
+            {/* Section 3: Statutory */}
+            <div className="space-y-3 pt-4 border-t border-border/60">
+              <h3 className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                Statutory Compliance
+              </h3>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="flex items-end gap-3 p-3 rounded-lg border border-border/60 bg-muted/20">
+                  <label className="flex items-center gap-2 font-medium h-9 shrink-0 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={form.epfApplicable}
+                      onChange={(e) => setForm({ ...form, epfApplicable: e.target.checked })}
+                    />
+                    EPF (12%)
+                  </label>
+                  <div className="flex-1">
+                    <label className="block text-[11px] text-muted-foreground mb-1">EPF / UAN Number</label>
+                    <Input
+                      value={form.epfNumber}
+                      onChange={(e) => setForm({ ...form, epfNumber: e.target.value })}
+                      placeholder="Optional UAN"
+                      className="h-9 text-xs font-mono bg-background"
+                    />
+                  </div>
+                </div>
+                <div className="flex items-end gap-3 p-3 rounded-lg border border-border/60 bg-muted/20">
+                  <label className="flex items-center gap-2 font-medium h-9 shrink-0 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={form.esiApplicable}
+                      onChange={(e) => setForm({ ...form, esiApplicable: e.target.checked })}
+                    />
+                    ESI (0.75%)
+                  </label>
+                  <div className="flex-1">
+                    <label className="block text-[11px] text-muted-foreground mb-1">ESI IP Number</label>
+                    <Input
+                      value={form.esiNumber}
+                      onChange={(e) => setForm({ ...form, esiNumber: e.target.value })}
+                      placeholder="Optional IP No"
+                      className="h-9 text-xs font-mono bg-background"
+                    />
+                  </div>
+                </div>
               </div>
             </div>
 
-            <DialogFooter className="pt-2">
-              <Button type="button" variant="outline" size="sm" onClick={() => setModalOpen(false)}>
+            {/* Section 4: Bank & Disbursement */}
+            <div className="space-y-3 pt-4 border-t border-border/60">
+              <h3 className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                Bank &amp; Disbursement
+              </h3>
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+                <div>
+                  <label className="block font-medium text-foreground mb-1.5">Payment Mode</label>
+                  <select
+                    value={form.defaultPaymentMode}
+                    onChange={(e) => setForm({ ...form, defaultPaymentMode: e.target.value })}
+                    className="w-full h-9 px-3 border border-border rounded-md bg-background text-xs"
+                  >
+                    <option value="BANK">Bank Transfer</option>
+                    <option value="CASH">Cash</option>
+                    <option value="CHEQUE">Cheque</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-medium text-foreground mb-1.5">Bank Name</label>
+                  <Input
+                    value={form.bankName}
+                    onChange={(e) => setForm({ ...form, bankName: e.target.value })}
+                    placeholder="e.g. SBI"
+                    className="h-9 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium text-foreground mb-1.5">IFSC Code</label>
+                  <Input
+                    value={form.ifscCode}
+                    onChange={(e) => setForm({ ...form, ifscCode: e.target.value })}
+                    placeholder="SBIN000..."
+                    className="h-9 text-xs font-mono uppercase"
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium text-foreground mb-1.5">Account Number</label>
+                  <Input
+                    value={form.bankAccountNo}
+                    onChange={(e) => setForm({ ...form, bankAccountNo: e.target.value })}
+                    placeholder="Account No"
+                    className="h-9 text-xs font-mono"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <DialogFooter className="pt-4 border-t border-border/60 gap-2">
+              <Button type="button" variant="outline" onClick={() => setModalOpen(false)} className="h-9 px-4">
                 Cancel
               </Button>
-              <Button type="submit" size="sm" disabled={saving}>
+              <Button type="submit" disabled={saving} className="h-9 px-5 bg-slate-900 text-white hover:bg-slate-800">
                 {saving ? "Saving..." : "Save Employee"}
               </Button>
             </DialogFooter>

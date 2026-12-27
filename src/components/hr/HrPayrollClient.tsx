@@ -27,7 +27,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { useModulePermissions } from "@/components/providers/PermissionsProvider";
-import { HrSubNav } from "./HrSubNav";
 import { exportHrExcel, generateHrReportHtml, printOrSaveHrHtml } from "@/lib/hr/hr-export-print";
 
 interface PayrollRow {
@@ -311,17 +310,12 @@ export function HrPayrollClient() {
 
   return (
     <div className="space-y-4">
-      <HrSubNav />
-
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold tracking-tight flex items-center gap-2">
             <Banknote className="h-5 w-5 text-slate-700" />
-            Monthly Payroll &amp; Disbursement ({month})
+            Monthly Payroll ({month})
           </h1>
-          <p className="text-xs text-muted-foreground mt-0.5">
-            Synced from Attendance, Overtime &amp; Sanctioned Advances • PF (12% on 50% Gross), ESI (0.75%), Mess &amp; Bank/Cash check.
-          </p>
         </div>
 
         <div className="flex items-center gap-1.5 flex-wrap">
@@ -476,50 +470,74 @@ export function HrPayrollClient() {
 
       {/* Edit Allowances / Deductions Modal */}
       <Dialog open={editOpen} onOpenChange={setEditOpen}>
-        <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle className="text-sm">Adjust Payroll — {activeRow?.employeeName} ({activeRow?.employeeCode})</DialogTitle>
+        <DialogContent className="sm:max-w-3xl w-[95vw] max-h-[90vh] overflow-y-auto p-6">
+          <DialogHeader className="pb-2 border-b border-border/60">
+            <DialogTitle className="text-base font-bold">
+              Payroll Adjustment — {activeRow?.employeeName} ({activeRow?.employeeCode})
+            </DialogTitle>
             <DialogDescription className="text-xs">
-              Present: {activeRow?.presentDays.toFixed(2)}d | OT: Rs {activeRow?.otSalary.toLocaleString("en-IN")}
+              Present: {activeRow?.presentDays.toFixed(2)}d • Base Earned: Rs {activeRow ? Math.round(activeRow.totalWorkHours * activeRow.pHrsRate).toLocaleString("en-IN") : 0} • OT: Rs {activeRow?.otSalary.toLocaleString("en-IN")}
             </DialogDescription>
           </DialogHeader>
-          <form onSubmit={handleSaveRow} className="space-y-3 text-xs">
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-              <div><label className="block font-medium mb-1">Holiday Pay</label><Input type="number" value={editForm.holidayPay} onChange={(e) => setEditForm({ ...editForm, holidayPay: e.target.value })} className="h-8 text-xs font-mono" /></div>
-              <div><label className="block font-medium mb-1">Attd Incentive</label><Input type="number" value={editForm.attendanceIncentive} onChange={(e) => setEditForm({ ...editForm, attendanceIncentive: e.target.value })} className="h-8 text-xs font-mono" /></div>
-              <div><label className="block font-medium mb-1">Prod / Machine Allow.</label><Input type="number" value={editForm.prodAllowance} onChange={(e) => setEditForm({ ...editForm, prodAllowance: e.target.value })} className="h-8 text-xs font-mono" /></div>
-              <div><label className="block font-medium mb-1">Extra Incentive</label><Input type="number" value={editForm.extraIncentive} onChange={(e) => setEditForm({ ...editForm, extraIncentive: e.target.value })} className="h-8 text-xs font-mono" /></div>
-              <div><label className="block font-medium mb-1">Arrear</label><Input type="number" value={editForm.arrear} onChange={(e) => setEditForm({ ...editForm, arrear: e.target.value })} className="h-8 text-xs font-mono" /></div>
-              <div><label className="block font-medium mb-1">PF @12%</label><Input type="number" value={editForm.pfEmployee} onChange={(e) => setEditForm({ ...editForm, pfEmployee: e.target.value })} className="h-8 text-xs font-mono" /></div>
-              <div><label className="block font-medium mb-1">ESI @0.75%</label><Input type="number" value={editForm.esiEmployee} onChange={(e) => setEditForm({ ...editForm, esiEmployee: e.target.value })} className="h-8 text-xs font-mono" /></div>
-              <div><label className="block font-medium mb-1">Advance Recovery</label><Input type="number" value={editForm.advanceDeduction} onChange={(e) => setEditForm({ ...editForm, advanceDeduction: e.target.value })} className="h-8 text-xs font-mono" /></div>
-              <div><label className="block font-medium mb-1">Mess Deduction</label><Input type="number" value={editForm.messDeduction} onChange={(e) => setEditForm({ ...editForm, messDeduction: e.target.value })} className="h-8 text-xs font-mono" /></div>
-              <div><label className="block font-medium mb-1">Mess Ded. BR</label><Input type="number" value={editForm.messDeductionBr} onChange={(e) => setEditForm({ ...editForm, messDeductionBr: e.target.value })} className="h-8 text-xs font-mono" /></div>
-              <div><label className="block font-medium mb-1">Other Deduction</label><Input type="number" value={editForm.otherDeduction} onChange={(e) => setEditForm({ ...editForm, otherDeduction: e.target.value })} className="h-8 text-xs font-mono" /></div>
-              <div><label className="block font-medium mb-1">Amount Paid</label><Input type="number" value={editForm.amountPaid} onChange={(e) => setEditForm({ ...editForm, amountPaid: e.target.value })} className="h-8 text-xs font-mono" /></div>
-            </div>
-            <div className="grid grid-cols-2 gap-2.5">
-              <div>
-                <label className="block font-medium mb-1">Payment Mode</label>
-                <select value={editForm.paymentMode} onChange={(e) => setEditForm({ ...editForm, paymentMode: e.target.value })} className="w-full h-8 px-2 border border-border rounded-md bg-background">
-                  <option value="BANK">Bank Transfer</option>
-                  <option value="CASH">Cash</option>
-                  <option value="CHEQUE">Cheque</option>
-                </select>
-              </div>
-              <div>
-                <label className="block font-medium mb-1">Payment Status</label>
-                <select value={editForm.paymentStatus} onChange={(e) => setEditForm({ ...editForm, paymentStatus: e.target.value })} className="w-full h-8 px-2 border border-border rounded-md bg-background">
-                  <option value="PENDING">Pending</option>
-                  <option value="BOOKED">Booked</option>
-                  <option value="PAID">Paid</option>
-                </select>
+          <form onSubmit={handleSaveRow} className="space-y-5 text-xs pt-2">
+            <div className="space-y-3">
+              <h3 className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                Allowances &amp; Additions
+              </h3>
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+                <div><label className="block font-medium mb-1.5">Holiday Pay</label><Input type="number" value={editForm.holidayPay} onChange={(e) => setEditForm({ ...editForm, holidayPay: e.target.value })} className="h-9 text-xs font-mono" /></div>
+                <div><label className="block font-medium mb-1.5">Attd Incentive</label><Input type="number" value={editForm.attendanceIncentive} onChange={(e) => setEditForm({ ...editForm, attendanceIncentive: e.target.value })} className="h-9 text-xs font-mono" /></div>
+                <div><label className="block font-medium mb-1.5">Prod Allowance</label><Input type="number" value={editForm.prodAllowance} onChange={(e) => setEditForm({ ...editForm, prodAllowance: e.target.value })} className="h-9 text-xs font-mono" /></div>
+                <div><label className="block font-medium mb-1.5">Extra Incentive</label><Input type="number" value={editForm.extraIncentive} onChange={(e) => setEditForm({ ...editForm, extraIncentive: e.target.value })} className="h-9 text-xs font-mono" /></div>
+                <div><label className="block font-medium mb-1.5">Arrear</label><Input type="number" value={editForm.arrear} onChange={(e) => setEditForm({ ...editForm, arrear: e.target.value })} className="h-9 text-xs font-mono" /></div>
               </div>
             </div>
-            <div><label className="block font-medium mb-1">Remarks</label><Input value={editForm.remarks} onChange={(e) => setEditForm({ ...editForm, remarks: e.target.value })} className="h-8 text-xs" /></div>
-            <DialogFooter>
-              <Button type="button" variant="outline" size="sm" onClick={() => setEditOpen(false)}>Cancel</Button>
-              <Button type="submit" size="sm" disabled={saving}>{saving ? "Saving..." : "Recalculate & Save"}</Button>
+
+            <div className="space-y-3 pt-4 border-t border-border/60">
+              <h3 className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                Statutory &amp; Deductions
+              </h3>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
+                <div><label className="block font-medium mb-1.5">PF @12%</label><Input type="number" value={editForm.pfEmployee} onChange={(e) => setEditForm({ ...editForm, pfEmployee: e.target.value })} className="h-9 text-xs font-mono" /></div>
+                <div><label className="block font-medium mb-1.5">ESI @0.75%</label><Input type="number" value={editForm.esiEmployee} onChange={(e) => setEditForm({ ...editForm, esiEmployee: e.target.value })} className="h-9 text-xs font-mono" /></div>
+                <div><label className="block font-medium mb-1.5">Advance Recovery</label><Input type="number" value={editForm.advanceDeduction} onChange={(e) => setEditForm({ ...editForm, advanceDeduction: e.target.value })} className="h-9 text-xs font-mono" /></div>
+                <div><label className="block font-medium mb-1.5">Mess Deduction</label><Input type="number" value={editForm.messDeduction} onChange={(e) => setEditForm({ ...editForm, messDeduction: e.target.value })} className="h-9 text-xs font-mono" /></div>
+                <div><label className="block font-medium mb-1.5">Mess Ded. BR</label><Input type="number" value={editForm.messDeductionBr} onChange={(e) => setEditForm({ ...editForm, messDeductionBr: e.target.value })} className="h-9 text-xs font-mono" /></div>
+                <div><label className="block font-medium mb-1.5">Other Deduction</label><Input type="number" value={editForm.otherDeduction} onChange={(e) => setEditForm({ ...editForm, otherDeduction: e.target.value })} className="h-9 text-xs font-mono" /></div>
+              </div>
+            </div>
+
+            <div className="space-y-3 pt-4 border-t border-border/60">
+              <h3 className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                Disbursement &amp; Payment Status
+              </h3>
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+                <div>
+                  <label className="block font-medium mb-1.5">Payment Mode</label>
+                  <select value={editForm.paymentMode} onChange={(e) => setEditForm({ ...editForm, paymentMode: e.target.value })} className="w-full h-9 px-3 border border-border rounded-md bg-background text-xs">
+                    <option value="BANK">Bank Transfer</option>
+                    <option value="CASH">Cash</option>
+                    <option value="CHEQUE">Cheque</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-medium mb-1.5">Payment Status</label>
+                  <select value={editForm.paymentStatus} onChange={(e) => setEditForm({ ...editForm, paymentStatus: e.target.value })} className="w-full h-9 px-3 border border-border rounded-md bg-background text-xs">
+                    <option value="PENDING">Pending</option>
+                    <option value="BOOKED">Booked</option>
+                    <option value="PAID">Paid</option>
+                  </select>
+                </div>
+                <div><label className="block font-medium mb-1.5">Amount Paid (Rs)</label><Input type="number" value={editForm.amountPaid} onChange={(e) => setEditForm({ ...editForm, amountPaid: e.target.value })} className="h-9 text-xs font-mono" /></div>
+                <div><label className="block font-medium mb-1.5">Remarks</label><Input value={editForm.remarks} onChange={(e) => setEditForm({ ...editForm, remarks: e.target.value })} placeholder="Optional note" className="h-9 text-xs" /></div>
+              </div>
+            </div>
+
+            <DialogFooter className="pt-4 border-t border-border/60 gap-2">
+              <Button type="button" variant="outline" onClick={() => setEditOpen(false)} className="h-9 px-4">Cancel</Button>
+              <Button type="submit" disabled={saving} className="h-9 px-5 bg-slate-900 text-white hover:bg-slate-800">
+                {saving ? "Saving..." : "Recalculate & Save"}
+              </Button>
             </DialogFooter>
           </form>
         </DialogContent>
