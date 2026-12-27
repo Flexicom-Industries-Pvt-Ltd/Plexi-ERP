@@ -137,7 +137,11 @@ const RegularizeSchema = z.object({
   department: z.string().trim().max(64).optional(),
   shiftName: z.string().trim().max(64).optional(),
   firstInTime: z.string().regex(/^\d{2}:\d{2}$/).optional().nullable(),
+  lunchOutTime: z.string().regex(/^\d{2}:\d{2}$/).optional().nullable(),
+  lunchInTime: z.string().regex(/^\d{2}:\d{2}$/).optional().nullable(),
   lastOutTime: z.string().regex(/^\d{2}:\d{2}$/).optional().nullable(),
+  attendanceCode: z.string().trim().max(16).optional(),
+  isPunchMissing: z.boolean().optional(),
   status: z.nativeEnum(AttendanceStatus),
   note: z.string().trim().min(2, "Reason / remark is required").max(500),
 });
@@ -187,6 +191,16 @@ export async function PATCH(request: NextRequest) {
         ? parseIstHhMm(dateKey, input.firstInTime)
         : existing?.firstIn ?? null;
 
+    const lunchOut =
+      input.lunchOutTime !== undefined
+        ? parseIstHhMm(dateKey, input.lunchOutTime)
+        : existing?.lunchOut ?? null;
+
+    const lunchIn =
+      input.lunchInTime !== undefined
+        ? parseIstHhMm(dateKey, input.lunchInTime)
+        : existing?.lunchIn ?? null;
+
     let lastOut =
       input.lastOutTime !== undefined
         ? parseIstHhMm(dateKey, input.lastOutTime)
@@ -213,6 +227,23 @@ export async function PATCH(request: NextRequest) {
     }
 
     const overtimeHours = Math.max(0, parseFloat((workHours - fullDayHrs).toFixed(2)));
+    const presentDayCredit = Number((workHours / 12).toFixed(4));
+    const isPunchMissing =
+      input.isPunchMissing ??
+      Boolean(input.attendanceCode && input.attendanceCode.toUpperCase().endsWith("-PM"));
+    const attendanceCode =
+      input.attendanceCode?.toUpperCase() ||
+      (input.status === AttendanceStatus.ABSENT
+        ? "ABNOR"
+        : input.status === AttendanceStatus.ON_DUTY
+        ? "OD"
+        : shiftName.toUpperCase().includes("NIGHT") || shiftName === "B"
+        ? isPunchMissing
+          ? "B-PM"
+          : "B"
+        : isPunchMissing
+        ? "A-PM"
+        : "A");
     const actorName = auth.user?.name || auth.user?.email || "HR Manager";
 
     const updated = await db.dailyAttendance.upsert({
@@ -223,9 +254,14 @@ export async function PATCH(request: NextRequest) {
         shiftId: shiftRow?.id ?? existing?.shiftId ?? undefined,
         shiftName,
         firstIn,
+        lunchOut,
+        lunchIn,
         lastOut,
         workHours,
         overtimeHours,
+        presentDayCredit,
+        attendanceCode,
+        isPunchMissing,
         status: input.status,
         isLate: input.status === AttendanceStatus.LATE,
         isRegularized: true,
@@ -240,9 +276,14 @@ export async function PATCH(request: NextRequest) {
         shiftId: shiftRow?.id ?? undefined,
         shiftName,
         firstIn,
+        lunchOut,
+        lunchIn,
         lastOut,
         workHours,
         overtimeHours,
+        presentDayCredit,
+        attendanceCode,
+        isPunchMissing,
         status: input.status,
         isLate: input.status === AttendanceStatus.LATE,
         isRegularized: true,

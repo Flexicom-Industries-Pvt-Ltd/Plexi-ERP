@@ -57,7 +57,14 @@ const inventoryItems = [
   { title: "Stock Ledger", url: "/dashboard/inventory/transactions" },
 ];
 
-const hrNavItem = { title: "HR & Attendance", url: "/dashboard/hr", icon: UserCheck, module: "HR" };
+const hrItems = [
+  { title: "Live Attendance & Biometrics", url: "/dashboard/hr" },
+  { title: "Employee Master", url: "/dashboard/hr/employees" },
+  { title: "Combined & Marking Sheet", url: "/dashboard/hr/combined" },
+  { title: "Overtime Register", url: "/dashboard/hr/overtime" },
+  { title: "Advance & Requisitions", url: "/dashboard/hr/advances" },
+  { title: "Monthly Payroll", url: "/dashboard/hr/payroll" },
+];
 
 const tapePlantItems = [
   { title: "Planning", url: "/dashboard/production/tape-plant?tab=planning" },
@@ -156,6 +163,7 @@ export function AppSidebar({ user, allowedModules }: AppSidebarProps) {
   const pathname = usePathname();
   const router = useRouter();
   const [inventoryOpen, setInventoryOpen] = useState(pathname.startsWith("/dashboard/inventory"));
+  const [hrOpen, setHrOpen] = useState(pathname.startsWith("/dashboard/hr"));
   const [tapePlantOpen, setTapePlantOpen] = useState(pathname.startsWith("/dashboard/production/tape-plant"));
   const [loomOpen, setLoomOpen] = useState(pathname.startsWith("/dashboard/production/loom"));
   const [laminationOpen, setLaminationOpen] = useState(pathname.startsWith("/dashboard/production/lamination"));
@@ -303,16 +311,35 @@ export function AppSidebar({ user, allowedModules }: AppSidebarProps) {
           )}
 
           {hasHrAccess && (
-            <SidebarMenuItem key={hrNavItem.url}>
-              <SidebarMenuButton
-                render={<Link href={hrNavItem.url} />}
-                isActive={pathname === hrNavItem.url || pathname.startsWith(hrNavItem.url + "/")}
-                tooltip={hrNavItem.title}
-              >
-                <hrNavItem.icon className="h-4 w-4" />
-                <span>{hrNavItem.title}</span>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
+            <Collapsible open={hrOpen} onOpenChange={setHrOpen} className="group/collapsible">
+              <SidebarMenuItem>
+                <CollapsibleTrigger render={<SidebarMenuButton tooltip="HR & Time Office" />}>
+                  <UserCheck className="h-4 w-4" />
+                  <span>HR &amp; Time Office</span>
+                  <ChevronDown className="ml-auto transition-transform group-data-[state=open]/collapsible:rotate-180" />
+                </CollapsibleTrigger>
+                <CollapsibleContent>
+                  <SidebarMenuSub>
+                    {hrItems.map((subItem) => {
+                      const isBaseUrl = subItem.url === "/dashboard/hr";
+                      const isSubActive = isBaseUrl
+                        ? pathname === subItem.url
+                        : pathname === subItem.url || pathname.startsWith(subItem.url + "/");
+                      return (
+                        <SidebarMenuSubItem key={subItem.url}>
+                          <SidebarMenuSubButton
+                            render={<Link href={subItem.url} />}
+                            isActive={isSubActive}
+                          >
+                            <span>{subItem.title}</span>
+                          </SidebarMenuSubButton>
+                        </SidebarMenuSubItem>
+                      );
+                    })}
+                  </SidebarMenuSub>
+                </CollapsibleContent>
+              </SidebarMenuItem>
+            </Collapsible>
           )}
           
           {hasTapePlantAccess && (

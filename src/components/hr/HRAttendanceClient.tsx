@@ -42,6 +42,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { AttendanceImportModal } from "./AttendanceImportModal";
 import { BiometricTerminalControl } from "./BiometricTerminalControl";
+import { HrSubNav } from "./HrSubNav";
 import { toast } from "sonner";
 import { useModulePermissions } from "@/components/providers/PermissionsProvider";
 
@@ -59,9 +60,14 @@ export interface AttendanceRecord {
   department: string;
   shiftName: string;
   firstIn?: string;
+  lunchOut?: string;
+  lunchIn?: string;
   lastOut?: string;
   workHours: number;
   overtimeHours: number;
+  presentDayCredit?: number;
+  attendanceCode?: string;
+  isPunchMissing?: boolean;
   status: "PRESENT" | "ABSENT" | "HALF_DAY" | "LATE" | "ON_DUTY" | "WEEKLY_OFF";
   isLate: boolean;
   isRegularized?: boolean;
@@ -192,7 +198,10 @@ export function HRAttendanceClient() {
   const [regDept, setRegDept] = useState<string>("GENERAL");
   const [regShift, setRegShift] = useState<string>("DAY");
   const [regIn, setRegIn] = useState<string>("08:00");
+  const [regLunchOut, setRegLunchOut] = useState<string>("");
+  const [regLunchIn, setRegLunchIn] = useState<string>("");
   const [regOut, setRegOut] = useState<string>("20:00");
+  const [regAttCode, setRegAttCode] = useState<string>("A");
   const [regStatus, setRegStatus] = useState<AttendanceRecord["status"]>("PRESENT");
   const [regNote, setRegNote] = useState<string>("");
 
@@ -319,7 +328,10 @@ export function HRAttendanceClient() {
     setRegDept(rec?.department || "GENERAL");
     setRegShift(rec?.shiftName || shifts[0]?.name || "DAY");
     setRegIn(toIstHhMm(rec?.firstIn) || "08:00");
+    setRegLunchOut(toIstHhMm(rec?.lunchOut) || "");
+    setRegLunchIn(toIstHhMm(rec?.lunchIn) || "");
     setRegOut(toIstHhMm(rec?.lastOut) || "20:00");
+    setRegAttCode(rec?.attendanceCode || (rec?.shiftName?.toUpperCase().includes("NIGHT") ? "B" : "A"));
     setRegStatus(rec?.status || "ON_DUTY");
     setRegNote(rec?.regularizeNote || "");
     setRegOpen(true);
@@ -365,7 +377,11 @@ export function HRAttendanceClient() {
           department: regDept.trim() || "GENERAL",
           shiftName: regShift.trim() || "DAY",
           firstInTime: clearTimes || !regIn ? null : regIn,
+          lunchOutTime: clearTimes || !regLunchOut ? null : regLunchOut,
+          lunchInTime: clearTimes || !regLunchIn ? null : regLunchIn,
           lastOutTime: clearTimes || !regOut ? null : regOut,
+          attendanceCode: regAttCode || undefined,
+          isPunchMissing: regAttCode.endsWith("-PM"),
           status: regStatus,
           note: regNote.trim(),
         }),
@@ -392,6 +408,8 @@ export function HRAttendanceClient() {
 
   return (
     <div className="space-y-4">
+      <HrSubNav />
+
       {/* Clean Top Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="min-w-0">
@@ -743,10 +761,11 @@ export function HRAttendanceClient() {
                       <div className="flex items-center justify-between text-xs text-muted-foreground pt-1">
                         <span className="font-mono tabular-nums">
                           {formatIstTime(r.firstIn)} → {formatIstTime(r.lastOut)}
+                          {(r.lunchOut || r.lunchIn) && ` (L: ${formatIstTime(r.lunchOut)}–${formatIstTime(r.lunchIn)})`}
                         </span>
                         <span className="font-semibold text-foreground tabular-nums">
-                          {r.workHours.toFixed(1)}h
-                          {r.overtimeHours > 0 ? ` (+${r.overtimeHours.toFixed(1)}h OT)` : ""}
+                          {r.workHours.toFixed(1)}h ({(r.presentDayCredit ?? r.workHours / 12).toFixed(2)}d)
+                          {r.attendanceCode ? ` [${r.attendanceCode}]` : ""}
                         </span>
                       </div>
                     </div>
@@ -761,9 +780,9 @@ export function HRAttendanceClient() {
                     <tr>
                       <th className="px-4 py-2.5">Employee</th>
                       <th className="px-4 py-2.5">Dept / Shift</th>
-                      <th className="px-4 py-2.5">In → Out (IST)</th>
-                      <th className="px-4 py-2.5">Hours</th>
-                      <th className="px-4 py-2.5">Status</th>
+                      <th className="px-4 py-2.5">4-Punch Log (In • Lunch • Out)</th>
+                      <th className="px-4 py-2.5">Hours / Day Credit</th>
+                      <th className="px-4 py-2.5">Status / Code</th>
                       {canUpdate && <th className="px-4 py-2.5 text-right w-16">Edit</th>}
                     </tr>
                   </thead>
@@ -788,23 +807,44 @@ export function HRAttendanceClient() {
                             </span>
                           </td>
                           <td className="px-4 py-2.5 font-mono tabular-nums text-foreground">
-                            {formatIstTime(r.firstIn)} → {formatIstTime(r.lastOut)}
+                            <div>{formatIstTime(r.firstIn)} → {formatIstTime(r.lastOut)}</div>
+                            {(r.lunchOut || r.lunchIn) && (
+                              <div className="text-[10px] text-muted-foreground">
+                                Lunch: {formatIstTime(r.lunchOut)} → {formatIstTime(r.lunchIn)}
+                              </div>
+                            )}
                           </td>
                           <td className="px-4 py-2.5 tabular-nums">
                             <span className="font-semibold text-foreground">
                               {r.workHours.toFixed(1)}h
                             </span>
+                            <span className="ml-1.5 text-[11px] font-mono text-sky-700">
+                              ({(r.presentDayCredit ?? r.workHours / 12).toFixed(2)}d)
+                            </span>
                             {r.overtimeHours > 0 && (
-                              <span className="ml-1.5 text-[11px] text-emerald-700 font-medium">
+                              <span className="block text-[10px] text-emerald-700 font-medium">
                                 +{r.overtimeHours.toFixed(1)} OT
                               </span>
                             )}
                           </td>
                           <td className="px-4 py-2.5">
-                            <div className="flex items-center gap-1.5">
+                            <div className="flex items-center gap-1.5 flex-wrap">
                               <Badge variant="outline" className={`text-[11px] ${st.className}`}>
                                 {st.label}
                               </Badge>
+                              {r.attendanceCode && (
+                                <span
+                                  className={`text-[10px] font-mono font-bold rounded px-1.5 py-0.5 border ${
+                                    r.attendanceCode.endsWith("-PM")
+                                      ? "bg-yellow-200 text-slate-900 border-yellow-400"
+                                      : r.attendanceCode === "ABIR" || r.attendanceCode === "ABNOR"
+                                      ? "bg-rose-600 text-white border-rose-700"
+                                      : "bg-slate-100 text-slate-700 border-slate-300"
+                                  }`}
+                                >
+                                  {r.attendanceCode}
+                                </span>
+                              )}
                               {r.isRegularized && (
                                 <span
                                   title={r.regularizeNote || "Manually regularized"}
@@ -1075,7 +1115,46 @@ export function HRAttendanceClient() {
               </div>
             </div>
 
-            <div className="grid grid-cols-3 gap-2.5">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              <div>
+                <label className="block font-medium text-foreground mb-1">In (IST)</label>
+                <Input
+                  type="time"
+                  value={regIn}
+                  onChange={(e) => setRegIn(e.target.value)}
+                  className="h-8 text-xs font-mono"
+                />
+              </div>
+              <div>
+                <label className="block font-medium text-foreground mb-1">Lunch Out</label>
+                <Input
+                  type="time"
+                  value={regLunchOut}
+                  onChange={(e) => setRegLunchOut(e.target.value)}
+                  className="h-8 text-xs font-mono"
+                />
+              </div>
+              <div>
+                <label className="block font-medium text-foreground mb-1">Lunch In</label>
+                <Input
+                  type="time"
+                  value={regLunchIn}
+                  onChange={(e) => setRegLunchIn(e.target.value)}
+                  className="h-8 text-xs font-mono"
+                />
+              </div>
+              <div>
+                <label className="block font-medium text-foreground mb-1">Out (IST)</label>
+                <Input
+                  type="time"
+                  value={regOut}
+                  onChange={(e) => setRegOut(e.target.value)}
+                  className="h-8 text-xs font-mono"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
               <div>
                 <label className="block font-medium text-foreground mb-1">Status *</label>
                 <select
@@ -1092,22 +1171,22 @@ export function HRAttendanceClient() {
                 </select>
               </div>
               <div>
-                <label className="block font-medium text-foreground mb-1">In (IST)</label>
-                <Input
-                  type="time"
-                  value={regIn}
-                  onChange={(e) => setRegIn(e.target.value)}
-                  className="h-8 text-xs font-mono"
-                />
-              </div>
-              <div>
-                <label className="block font-medium text-foreground mb-1">Out (IST)</label>
-                <Input
-                  type="time"
-                  value={regOut}
-                  onChange={(e) => setRegOut(e.target.value)}
-                  className="h-8 text-xs font-mono"
-                />
+                <label className="block font-medium text-foreground mb-1">Marking Code</label>
+                <select
+                  value={regAttCode}
+                  onChange={(e) => setRegAttCode(e.target.value)}
+                  className="w-full h-8 px-2 border border-border rounded-md text-xs bg-background"
+                >
+                  <option value="A">A (Day)</option>
+                  <option value="B">B (Night)</option>
+                  <option value="A-PM">A-PM (Day Override)</option>
+                  <option value="B-PM">B-PM (Night Override)</option>
+                  <option value="OD">OD (On Duty)</option>
+                  <option value="PH">PH (Paid Holiday)</option>
+                  <option value="ABIR">ABIR (Absent)</option>
+                  <option value="ABNOR">ABNOR (Absent)</option>
+                  <option value="LEAVE">LEAVE</option>
+                </select>
               </div>
             </div>
 
