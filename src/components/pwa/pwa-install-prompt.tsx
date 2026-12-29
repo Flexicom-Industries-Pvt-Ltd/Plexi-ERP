@@ -2,129 +2,109 @@
 
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { X, Download, Share, PlusSquare, Smartphone, ShieldCheck } from "lucide-react";
+import { X, Download, Share, PlusSquare, Smartphone } from "lucide-react";
 import Image from "next/image";
 import {
   isPwaStandalone,
   isPromptDismissed,
   markPromptDismissed,
+  markPwaInstalled,
   isMobileOrIos,
   isElectron,
   isAndroidNativeApp,
-  isAndroidDevice,
 } from "@/lib/pwa/pwa-utils";
 
 export function PwaInstallPrompt() {
+  const [deferredPrompt, setDeferredPrompt] = useState<any>(null);
   const [isVisible, setIsVisible] = useState(false);
   const [showIosGuide, setShowIosGuide] = useState(false);
-  const [showAndroidGuide, setShowAndroidGuide] = useState(false);
-  const [isAndroid, setIsAndroid] = useState(false);
-  const [downloadingApk, setDownloadingApk] = useState(false);
+  const [isIos, setIsIos] = useState(false);
 
   useEffect(() => {
     const { isMobile: mobile, isIos: ios } = isMobileOrIos();
-    const android = isAndroidDevice();
-    setIsAndroid(android);
+    setIsIos(ios);
 
     if (
+      !mobile ||
       isElectron() ||
       isAndroidNativeApp() ||
+      isPwaStandalone() ||
       isPromptDismissed()
     ) {
       return;
     }
 
-    // Show APK prompt across ALL Android Phones & Tablets regardless of role/browser
-    if (android) {
+    if (ios && mobile) {
       setIsVisible(true);
+    }
+
+    const handleBeforeInstallPrompt = (e: any) => {
+      e.preventDefault();
+      setDeferredPrompt(e);
+      const { isMobile: isMobileDevice } = isMobileOrIos();
+      if (
+        isMobileDevice &&
+        !isPwaStandalone() &&
+        !isPromptDismissed() &&
+        !isElectron() &&
+        !isAndroidNativeApp()
+      ) {
+        setIsVisible(true);
+      }
+    };
+
+    const handleAppInstalled = () => {
+      markPwaInstalled();
+      setIsVisible(false);
+      setDeferredPrompt(null);
+    };
+
+    window.addEventListener("beforeinstallprompt", handleBeforeInstallPrompt);
+    window.addEventListener("appinstalled", handleAppInstalled);
+
+    return () => {
+      window.removeEventListener("beforeinstallprompt", handleBeforeInstallPrompt);
+      window.removeEventListener("appinstalled", handleAppInstalled);
+    };
+  }, []);
+
+  const handleInstallClick = async () => {
+    if (isIos) {
+      setShowIosGuide(true);
       return;
     }
 
-    // iOS fallback (Apple devices cannot install Android APKs)
-    if (ios && mobile && !isPwaStandalone()) {
-      setIsVisible(true);
+    if (!deferredPrompt) {
+      alert("To install Plexi ERP, open your browser menu (⋮) and select 'Install app' or 'Add to Home screen'.");
+      return;
     }
-  }, []);
 
-  const handleApkStarted = () => {
-    setDownloadingApk(true);
-    setTimeout(() => {
-      setShowAndroidGuide(true);
-      setDownloadingApk(false);
-    }, 350);
-  };
-
-  const handleIosGuideOpen = () => {
-    setShowIosGuide(true);
+    try {
+      deferredPrompt.prompt();
+      const { outcome } = await deferredPrompt.userChoice;
+      if (outcome === "accepted") {
+        markPwaInstalled();
+      }
+    } catch (err) {
+      console.warn("PWA install error:", err);
+    } finally {
+      setDeferredPrompt(null);
+      setIsVisible(false);
+    }
   };
 
   const handleDismiss = () => {
     markPromptDismissed();
     setIsVisible(false);
     setShowIosGuide(false);
-    setShowAndroidGuide(false);
   };
 
-  if (!isVisible && !showIosGuide && !showAndroidGuide) {
+  if (!isVisible && !showIosGuide) {
     return null;
   }
 
   return (
     <>
-      {/* Android APK Post-Download 1-Tap Guide */}
-      {showAndroidGuide && (
-        <div className="fixed inset-0 z-[10000] bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-4 animate-in fade-in duration-200">
-          <div className="bg-slate-900 text-white rounded-2xl border border-slate-800 shadow-2xl max-w-sm w-full p-5 space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-800">
-              <div className="flex items-center space-x-2">
-                <ShieldCheck className="h-5 w-5 text-sky-400" />
-                <h3 className="font-bold text-sm tracking-tight text-slate-100">
-                  Install Plexi-ERP App (.apk)
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={handleDismiss}
-                className="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-slate-800 transition-colors"
-                aria-label="Close"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <div className="space-y-2.5 text-xs text-slate-300">
-              <div className="bg-slate-800/70 p-3 rounded-xl border border-slate-700/60">
-                <span className="font-semibold text-white block mb-1">1. Open Plexi-ERP.apk</span>
-                Tap the downloaded <strong className="text-sky-400">Plexi-ERP.apk</strong> file in your Chrome downloads bar or notification shade.
-              </div>
-              <div className="bg-slate-800/70 p-3 rounded-xl border border-slate-700/60">
-                <span className="font-semibold text-white block mb-1">2. Allow &amp; Install</span>
-                If prompted once, enable <em>Allow from this source</em> and tap <strong className="text-emerald-400">Install</strong>, then open Plexi-ERP directly from your home screen.
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <a
-                href="/api/mobile/download"
-                download="Plexi-ERP.apk"
-                onClick={handleApkStarted}
-                className="flex-1 inline-flex items-center justify-center rounded-lg h-9 text-xs font-medium border border-slate-700 text-slate-200 hover:bg-slate-800"
-              >
-                Re-download APK
-              </a>
-              <Button
-                type="button"
-                onClick={handleDismiss}
-                className="flex-1 bg-sky-500 hover:bg-sky-600 text-white font-semibold text-xs h-9"
-              >
-                Done
-              </Button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* iOS Step-by-Step Installation Modal */}
       {showIosGuide && (
         <div className="fixed inset-0 z-[10000] bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-4 animate-in fade-in duration-200">
           <div className="bg-slate-900 text-white rounded-2xl border border-slate-800 shadow-2xl max-w-sm w-full p-5 space-y-4 animate-in slide-in-from-bottom-6">
@@ -188,8 +168,7 @@ export function PwaInstallPrompt() {
         </div>
       )}
 
-      {/* Main Persistent Bottom Notification */}
-      {isVisible && !showIosGuide && !showAndroidGuide && (
+      {isVisible && !showIosGuide && (
         <div className="fixed bottom-4 left-4 right-4 z-[9999] bg-slate-900/95 backdrop-blur-md text-white rounded-2xl border border-slate-800 shadow-2xl p-3.5 flex items-center justify-between gap-3 max-w-lg mx-auto animate-in slide-in-from-bottom-5">
           <div className="flex items-center space-x-3 min-w-0">
             <div className="bg-white p-1 rounded-xl shrink-0 flex items-center justify-center overflow-hidden h-11 w-11 relative border border-slate-200/20 shadow-xs">
@@ -204,38 +183,24 @@ export function PwaInstallPrompt() {
             </div>
             <div className="truncate">
               <h4 className="font-bold text-xs sm:text-sm tracking-tight text-slate-100 truncate">
-                {isAndroid ? "Install Plexi ERP App (.apk)" : "Install Plexi ERP"}
+                Install Plexi ERP
               </h4>
               <p className="text-[11px] text-slate-400 truncate">
-                {isAndroid
-                  ? "Official Android app for phones & factory tablets"
-                  : "Add to home screen for fast native app"}
+                {isIos ? "Add to home screen for native iOS app" : "1-tap install onto home screen"}
               </p>
             </div>
           </div>
 
           <div className="flex items-center space-x-2 shrink-0">
-            {isAndroid ? (
-              <a
-                href="/api/mobile/download"
-                download="Plexi-ERP.apk"
-                onClick={handleApkStarted}
-                className="inline-flex items-center gap-1.5 bg-sky-500 hover:bg-sky-600 text-white font-semibold h-8 px-3.5 text-xs rounded-lg shadow-sm"
-              >
-                <Download className="h-3.5 w-3.5" />
-                <span>{downloadingApk ? "Downloading..." : "Download APK"}</span>
-              </a>
-            ) : (
-              <Button
-                type="button"
-                onClick={handleIosGuideOpen}
-                size="sm"
-                className="bg-sky-500 hover:bg-sky-600 text-white font-semibold h-8 px-3.5 text-xs rounded-lg shadow-sm flex items-center gap-1.5"
-              >
-                <Download className="h-3.5 w-3.5" />
-                <span>Install</span>
-              </Button>
-            )}
+            <Button
+              type="button"
+              onClick={handleInstallClick}
+              size="sm"
+              className="bg-sky-500 hover:bg-sky-600 text-white font-semibold h-8 px-3.5 text-xs rounded-lg shadow-sm flex items-center gap-1.5"
+            >
+              <Download className="h-3.5 w-3.5" />
+              <span>Install</span>
+            </Button>
             <button
               type="button"
               onClick={handleDismiss}

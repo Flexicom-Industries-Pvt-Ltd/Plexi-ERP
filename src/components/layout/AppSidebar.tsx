@@ -43,7 +43,6 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { DesktopDownloadButton } from "@/components/desktop/DesktopDownloadButton";
-import { MobileApkDownloadButton } from "@/components/desktop/MobileApkDownloadButton";
 import { isSuperAdminRole } from "@/lib/rbac-utils";
 import { useKiosk } from "@/components/providers/KioskProvider";
 
@@ -680,7 +679,6 @@ export function AppSidebar({ user, allowedModules }: AppSidebarProps) {
       <SidebarFooter className="border-t p-4">
         <div className="mb-2 group-data-[collapsible=icon]:hidden">
           <DesktopDownloadButton />
-          <MobileApkDownloadButton variant="sidebar" />
         </div>
         <SidebarMenu>
           <SidebarMenuItem>
