@@ -49,6 +49,7 @@ export const viewport: Viewport = {
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { PwaInstallPrompt } from "@/components/pwa/pwa-install-prompt";
+import { PwaRecoveryControl } from "@/components/pwa/pwa-recovery-control";
 import { DesktopTitleBar } from "@/components/desktop/DesktopTitleBar";
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
@@ -63,6 +64,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
           {children}
         </TooltipProvider>
         <PwaInstallPrompt />
+        <PwaRecoveryControl />
         <Toaster richColors />
       </body>
     </html>
