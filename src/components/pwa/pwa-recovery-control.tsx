@@ -17,7 +17,26 @@ export function PwaRecoveryControl() {
   const [isRepairing, setIsRepairing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const refreshErp = () => {
+  const refreshErp = async () => {
+    // Apply a waiting Workbox update first, if one exists, then reload once
+    // the new worker controls this page. Never clear user data for a normal refresh.
+    try {
+      if ("serviceWorker" in navigator) {
+        const registration = await navigator.serviceWorker.getRegistration();
+        if (registration) {
+          await registration.update().catch(() => undefined);
+          if (registration.waiting) {
+            const onControllerChange = () => window.location.reload();
+            navigator.serviceWorker.addEventListener("controllerchange", onControllerChange, { once: true });
+            registration.waiting.postMessage({ type: "SKIP_WAITING" });
+            window.setTimeout(() => window.location.reload(), 5000);
+            return;
+          }
+        }
+      }
+    } catch (cause) {
+      console.warn("[PWA recovery] Update check failed; doing a normal reload:", cause);
+    }
     window.location.reload();
   };
 
@@ -71,7 +90,7 @@ export function PwaRecoveryControl() {
           role="dialog"
           aria-modal="false"
           aria-labelledby="pwa-recovery-title"
-          className="mb-2 w-[min( calc(100vw-2rem), 22rem)] rounded-2xl border border-border bg-background p-4 text-foreground shadow-2xl"
+          className="mb-2 w-[min(22rem,calc(100vw-2rem))] rounded-2xl border border-border bg-background p-4 text-foreground shadow-2xl"
         >
           <div className="mb-3 flex items-center justify-between gap-3">
             <div>
