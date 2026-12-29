@@ -5,6 +5,7 @@ import android.annotation.SuppressLint
 import android.app.ActivityManager
 import android.app.DownloadManager
 import android.app.admin.DevicePolicyManager
+import android.app.role.RoleManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -50,6 +51,12 @@ class MainActivity : AppCompatActivity() {
     private var fileUploadCallback: ValueCallback<Array<Uri>>? = null
     private var policyScheduler: ScheduledExecutorService? = null
     private var statusBlockerView: View? = null
+    private var guardDialog: AlertDialog? = null
+
+    private val roleHomeLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { _ ->
+            applyKioskState(KioskPrefs.isKioskLocked(this), fromUi = true)
+        }
 
     private val fileChooserLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -312,20 +319,42 @@ class MainActivity : AppCompatActivity() {
                 } catch (_: Exception) {}
             } else {
                 attachStatusBarBlocker()
-                if (fromUi && !KioskPrefs.hasPromptedGuardSetup(this) &&
-                    (!Settings.canDrawOverlays(this) || !isAccessibilityEnabled())
-                ) {
-                    KioskPrefs.markPromptedGuardSetup(this, true)
-                    showGuardPermissionDialog()
+                if (!isDefaultHomeApp() || !Settings.canDrawOverlays(this) || !isAccessibilityEnabled()) {
+                    if (fromUi || !KioskPrefs.hasPromptedGuardSetup(this)) {
+                        KioskPrefs.markPromptedGuardSetup(this, true)
+                        showGuardPermissionDialog()
+                    }
+                } else {
+                    guardDialog?.dismiss()
+                    guardDialog = null
                 }
             }
         } else {
+            guardDialog?.dismiss()
+            guardDialog = null
             disableImmersiveFullscreen()
             removeStatusBarBlocker()
             try {
                 stopLockTask()
             } catch (_: Exception) {}
         }
+    }
+
+    private fun isDefaultHomeApp(): Boolean {
+        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        val res = packageManager.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY)
+        return res?.activityInfo?.packageName == packageName
+    }
+
+    private fun requestDefaultHomeApp() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val rm = getSystemService(RoleManager::class.java)
+            if (rm != null && rm.isRoleAvailable(RoleManager.ROLE_HOME) && !rm.isRoleHeld(RoleManager.ROLE_HOME)) {
+                roleHomeLauncher.launch(rm.createRequestRoleIntent(RoleManager.ROLE_HOME))
+                return
+            }
+        }
+        startActivity(Intent(Settings.ACTION_HOME_SETTINGS))
     }
 
     private fun isAccessibilityEnabled(): Boolean {
@@ -338,22 +367,53 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showGuardPermissionDialog() {
-        AlertDialog.Builder(this)
-            .setTitle("Enable Single-App Kiosk Lock")
-            .setMessage("Superadmin enabled Kiosk Lock on this device. Grant Overlay & Accessibility guard once so workers cannot switch out of Plexi ERP.")
-            .setPositiveButton("Open Guard Settings") { _, _ ->
-                if (!Settings.canDrawOverlays(this)) {
+        guardDialog?.dismiss()
+
+        val homeOk = isDefaultHomeApp()
+        val overlayOk = Settings.canDrawOverlays(this)
+        val accOk = isAccessibilityEnabled()
+
+        val nextStepLabel: String
+        val nextAction: () -> Unit
+
+        when {
+            !homeOk -> {
+                nextStepLabel = "Step 1: Set as Home App"
+                nextAction = { requestDefaultHomeApp() }
+            }
+            !overlayOk -> {
+                nextStepLabel = "Step 2: Allow Overlay Guard"
+                nextAction = {
                     startActivity(
                         Intent(
                             Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                             Uri.parse("package:$packageName")
                         )
                     )
-                } else if (!isAccessibilityEnabled()) {
-                    startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                 }
             }
-            .setNegativeButton("Later", null)
+            else -> {
+                nextStepLabel = "Step 3: Enable Kiosk Accessibility"
+                nextAction = { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+            }
+        }
+
+        val statusSummary = buildString {
+            appendLine(if (homeOk) "✓ Default Home App: Enabled" else "○ Default Home App: Needed (locks Home button)")
+            appendLine(if (overlayOk) "✓ Overlay Guard: Enabled" else "○ Overlay Guard: Needed (blocks top bar)")
+            appendLine(if (accOk) "✓ Accessibility Guard: Enabled" else "○ Accessibility Guard: Needed (blocks Recents & Settings)")
+            if (!accOk && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                appendLine()
+                append("Android 13+: If Accessibility says 'Restricted setting', open App Info → ⋮ (top right) → Allow restricted settings.")
+            }
+        }
+
+        guardDialog = AlertDialog.Builder(this)
+            .setTitle("Complete Kiosk Lockdown Setup")
+            .setMessage(statusSummary)
+            .setCancelable(false)
+            .setPositiveButton(nextStepLabel) { _, _ -> nextAction() }
+            .setNegativeButton("Minimize") { d, _ -> d.dismiss() }
             .show()
     }
 
@@ -368,7 +428,7 @@ class MainActivity : AppCompatActivity() {
         fun getDeviceModel(): String = "${Build.MANUFACTURER} ${Build.MODEL}".trim()
 
         @JavascriptInterface
-        fun getAppVersion(): String = "1.0.0"
+        fun getAppVersion(): String = "1.0.1"
 
         @JavascriptInterface
         fun isKioskLocked(): Boolean = KioskPrefs.isKioskLocked(this@MainActivity)
