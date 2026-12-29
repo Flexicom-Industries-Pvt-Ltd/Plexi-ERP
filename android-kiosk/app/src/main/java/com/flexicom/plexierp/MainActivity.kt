@@ -4,21 +4,15 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.app.DownloadManager
 import android.app.admin.DevicePolicyManager
-import android.app.role.RoleManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.Color
-import android.graphics.PixelFormat
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.os.UserManager
-import android.provider.Settings
-import android.view.Gravity
-import android.view.View
 import android.view.WindowManager
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
@@ -32,7 +26,6 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
@@ -50,14 +43,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var webView: WebView
     private var fileUploadCallback: ValueCallback<Array<Uri>>? = null
     private var policyScheduler: ScheduledExecutorService? = null
-    private var statusBlockerView: View? = null
-    private var guardDialog: AlertDialog? = null
-    private var awaitingGuardPermission = false
-
-    private val roleHomeLauncher =
-        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { _ ->
-            applyKioskState(KioskPrefs.isKioskLocked(this), fromUi = true)
-        }
 
     private val fileChooserLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -108,7 +93,6 @@ class MainActivity : AppCompatActivity() {
 
                 if (allowed) return false
 
-                // If Kiosk Locked, silently block navigation away from ERP
                 if (KioskPrefs.isKioskLocked(this@MainActivity)) {
                     return true
                 }
@@ -188,14 +172,13 @@ class MainActivity : AppCompatActivity() {
         val headers = mapOf("X-Device-Token" to token)
         webView.loadUrl(KioskPrefs.getServerUrl(this), headers)
 
-        applyKioskState(KioskPrefs.isKioskLocked(this), fromUi = false)
+        applyKioskState(KioskPrefs.isKioskLocked(this))
         startPolicyPolling()
     }
 
     override fun onResume() {
         super.onResume()
-        awaitingGuardPermission = false
-        applyKioskState(KioskPrefs.isKioskLocked(this), fromUi = true)
+        applyKioskState(KioskPrefs.isKioskLocked(this))
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -207,7 +190,6 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         policyScheduler?.shutdownNow()
-        removeStatusBarBlocker()
         super.onDestroy()
     }
 
@@ -230,7 +212,7 @@ class MainActivity : AppCompatActivity() {
                         val locked = json.optBoolean("kioskLocked", false)
                         if (locked != KioskPrefs.isKioskLocked(this)) {
                             KioskPrefs.setKioskLocked(this, locked)
-                            runOnUiThread { applyKioskState(locked, fromUi = true) }
+                            runOnUiThread { applyKioskState(locked) }
                         }
                     }
                 }
@@ -254,51 +236,7 @@ class MainActivity : AppCompatActivity() {
             .show(WindowInsetsCompat.Type.systemBars())
     }
 
-    private fun attachStatusBarBlocker() {
-        if (statusBlockerView != null) return
-        if (!Settings.canDrawOverlays(this)) return
-        try {
-            val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
-            val heightPx = (32 * resources.displayMetrics.density).toInt()
-            val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-            } else {
-                @Suppress("DEPRECATION")
-                WindowManager.LayoutParams.TYPE_SYSTEM_ERROR
-            }
-            val params = WindowManager.LayoutParams(
-                WindowManager.LayoutParams.MATCH_PARENT,
-                heightPx,
-                type,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-                PixelFormat.TRANSLUCENT
-            ).apply {
-                gravity = Gravity.TOP or Gravity.START
-            }
-            val view = View(this).apply {
-                setBackgroundColor(Color.TRANSPARENT)
-                isClickable = true
-            }
-            wm.addView(view, params)
-            statusBlockerView = view
-        } catch (_: Exception) {
-        }
-    }
-
-    private fun removeStatusBarBlocker() {
-        val view = statusBlockerView ?: return
-        try {
-            val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
-            wm.removeViewImmediate(view)
-        } catch (_: Exception) {
-        } finally {
-            statusBlockerView = null
-        }
-    }
-
-    private fun applyKioskState(locked: Boolean, fromUi: Boolean) {
+    private fun applyKioskState(locked: Boolean) {
         val dpm = getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
         val isDeviceOwner = dpm.isDeviceOwnerApp(packageName)
 
@@ -308,122 +246,30 @@ class MainActivity : AppCompatActivity() {
                 try {
                     val comp = ComponentName(this, KioskAdminReceiver::class.java)
                     dpm.setLockTaskPackages(comp, arrayOf(packageName))
-                    dpm.setStatusBarDisabled(comp, true)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                        dpm.setStatusBarDisabled(comp, true)
+                    }
                     dpm.addUserRestriction(comp, UserManager.DISALLOW_SAFE_BOOT)
+                    dpm.setUninstallBlocked(comp, packageName, true)
                     startLockTask()
                 } catch (_: Exception) {}
-                guardDialog?.dismiss()
-                guardDialog = null
-            } else {
-                attachStatusBarBlocker()
-                if (!isDefaultHomeApp() || !Settings.canDrawOverlays(this) || !isAccessibilityEnabled()) {
-                    showGuardPermissionDialog()
-                } else {
-                    guardDialog?.dismiss()
-                    guardDialog = null
-                }
             }
         } else {
-            guardDialog?.dismiss()
-            guardDialog = null
             disableImmersiveFullscreen()
-            removeStatusBarBlocker()
             if (isDeviceOwner) {
                 try {
                     val comp = ComponentName(this, KioskAdminReceiver::class.java)
-                    dpm.setStatusBarDisabled(comp, false)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                        dpm.setStatusBarDisabled(comp, false)
+                    }
                     dpm.clearUserRestriction(comp, UserManager.DISALLOW_SAFE_BOOT)
+                    dpm.setUninstallBlocked(comp, packageName, false)
                 } catch (_: Exception) {}
             }
             try {
                 stopLockTask()
             } catch (_: Exception) {}
         }
-    }
-
-    private fun isDefaultHomeApp(): Boolean {
-        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
-        val res = packageManager.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY)
-        return res?.activityInfo?.packageName == packageName
-    }
-
-    private fun requestDefaultHomeApp() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val rm = getSystemService(RoleManager::class.java)
-            if (rm != null && rm.isRoleAvailable(RoleManager.ROLE_HOME) && !rm.isRoleHeld(RoleManager.ROLE_HOME)) {
-                roleHomeLauncher.launch(rm.createRequestRoleIntent(RoleManager.ROLE_HOME))
-                return
-            }
-        }
-        startActivity(Intent(Settings.ACTION_HOME_SETTINGS))
-    }
-
-    private fun isAccessibilityEnabled(): Boolean {
-        val expected = "$packageName/${KioskAccessibilityService::class.java.name}"
-        val enabled = Settings.Secure.getString(
-            contentResolver,
-            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
-        ) ?: return false
-        return enabled.contains(expected)
-    }
-
-    private fun showGuardPermissionDialog() {
-        guardDialog?.dismiss()
-
-        val homeOk = isDefaultHomeApp()
-        val overlayOk = Settings.canDrawOverlays(this)
-        val accOk = isAccessibilityEnabled()
-
-        val options = mutableListOf<Pair<String, () -> Unit>>()
-        options.add(
-            (if (homeOk) "✓ 1. Default Home App (Enabled)" else "○ 1. Set Default Home App →") to {
-                awaitingGuardPermission = true
-                requestDefaultHomeApp()
-            }
-        )
-        options.add(
-            (if (overlayOk) "✓ 2. Overlay Guard (Enabled)" else "○ 2. Allow Display Over Apps →") to {
-                awaitingGuardPermission = true
-                startActivity(
-                    Intent(
-                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                        Uri.parse("package:$packageName")
-                    )
-                )
-            }
-        )
-        options.add(
-            (if (accOk) "✓ 3. Accessibility Guard (Enabled)" else "○ 3. Enable Accessibility Guard →") to {
-                awaitingGuardPermission = true
-                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-            }
-        )
-        if (!accOk && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            options.add(
-                "⚙ Android 13+: Allow Restricted Settings →" to {
-                    awaitingGuardPermission = true
-                    startActivity(
-                        Intent(
-                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                            Uri.parse("package:$packageName")
-                        )
-                    )
-                }
-            )
-        }
-
-        val labels = options.map { it.first }.toTypedArray()
-
-        guardDialog = AlertDialog.Builder(this)
-            .setTitle("Kiosk Lock Setup Required (Tap Each)")
-            .setItems(labels) { _, which ->
-                options[which].second.invoke()
-            }
-            .setCancelable(false)
-            .setPositiveButton("Recheck") { _, _ ->
-                applyKioskState(KioskPrefs.isKioskLocked(this), fromUi = true)
-            }
-            .show()
     }
 
     inner class PlexiAndroidBridge {
@@ -437,7 +283,7 @@ class MainActivity : AppCompatActivity() {
         fun getDeviceModel(): String = "${Build.MANUFACTURER} ${Build.MODEL}".trim()
 
         @JavascriptInterface
-        fun getAppVersion(): String = "1.0.3"
+        fun getAppVersion(): String = "1.0.4"
 
         @JavascriptInterface
         fun isKioskLocked(): Boolean = KioskPrefs.isKioskLocked(this@MainActivity)
@@ -448,7 +294,7 @@ class MainActivity : AppCompatActivity() {
             val prev = KioskPrefs.isKioskLocked(this@MainActivity)
             KioskPrefs.setKioskLocked(this@MainActivity, locked)
             if (prev != locked) {
-                runOnUiThread { applyKioskState(locked, fromUi = true) }
+                runOnUiThread { applyKioskState(locked) }
             }
         }
     }

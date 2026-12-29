@@ -3,11 +3,13 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   CheckCircle2,
+  Copy,
   Cpu,
   Download,
   Lock,
   Monitor,
   Pencil,
+  QrCode,
   RefreshCw,
   Search,
   Shield,
@@ -116,6 +118,34 @@ export function DeviceGovernanceClient() {
   // Policy modal
   const [policyOpen, setPolicyOpen] = useState(false);
   const [policyDraft, setPolicyDraft] = useState<DeviceGovernanceConfig>(config);
+
+  // Tablet Provisioning QR modal
+  const [qrOpen, setQrOpen] = useState(false);
+  const [qrLoading, setQrLoading] = useState(false);
+  const [qrData, setQrData] = useState<{
+    qrDataUrl: string;
+    packageChecksum: string;
+    apkSizeBytes: number | null;
+    apkUpdatedAt: string | null;
+    adbCommand: string;
+    downloadUrl: string;
+  } | null>(null);
+
+  const loadProvisioningQr = useCallback(async () => {
+    setQrLoading(true);
+    try {
+      const res = await fetch("/api/devices/provisioning-qr");
+      const json = await res.json();
+      if (!res.ok || json?.error) {
+        throw new Error(json?.error?.message || json?.error || "Failed to load setup QR");
+      }
+      setQrData(json.data ?? json);
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to generate QR");
+    } finally {
+      setQrLoading(false);
+    }
+  }, []);
 
   const loadDevices = useCallback(async () => {
     setLoading(true);
@@ -286,13 +316,24 @@ export function DeviceGovernanceClient() {
         </div>
 
         <div className="flex items-center gap-2 flex-wrap shrink-0">
+          <Button
+            size="sm"
+            onClick={() => {
+              setQrOpen(true);
+              void loadProvisioningQr();
+            }}
+            className="h-8 rounded-xl text-xs bg-slate-900 hover:bg-slate-800 text-white shadow-xs"
+          >
+            <QrCode className="h-3.5 w-3.5 mr-1.5 text-sky-400" />
+            Setup Floor Tablet (QR)
+          </Button>
           <a
             href="/api/mobile/download"
             download="Plexi-ERP.apk"
             className="inline-flex items-center gap-1.5 h-8 px-3 rounded-xl border border-slate-200/80 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700"
           >
             <Download className="h-3.5 w-3.5 text-sky-600" />
-            <span>Android APK</span>
+            <span>Tablet APK</span>
           </a>
           <a
             href="/api/desktop/download"
@@ -804,6 +845,118 @@ export function DeviceGovernanceClient() {
               </Button>
             </DialogFooter>
           </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Zero-Step Floor Tablet Provisioning QR Modal */}
+      <Dialog open={qrOpen} onOpenChange={setQrOpen}>
+        <DialogContent className="sm:max-w-2xl w-[95vw] max-h-[90vh] overflow-y-auto p-6 rounded-2xl">
+          <DialogHeader className="pb-3 border-b border-slate-100">
+            <DialogTitle className="text-base font-bold flex items-center gap-2">
+              <QrCode className="h-4 w-4 text-sky-600" />
+              Setup Floor Tablet or Dedicated Phone (ERP-Only Lock)
+            </DialogTitle>
+            <DialogDescription className="text-xs">
+              Eliminates Play Protect blocks, Accessibility prompts, and reboot escapes.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5 pt-2 text-xs">
+            {/* Left: QR Image */}
+            <div className="flex flex-col items-center justify-center rounded-2xl border border-slate-200/80 bg-slate-50/60 p-4 space-y-2.5">
+              {qrLoading ? (
+                <div className="h-60 w-60 flex items-center justify-center text-slate-400">
+                  <RefreshCw className="h-6 w-6 animate-spin" />
+                </div>
+              ) : qrData?.qrDataUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={qrData.qrDataUrl}
+                  alt="Android Device Owner Provisioning QR"
+                  className="h-60 w-60 rounded-xl border border-slate-200 bg-white p-2 shadow-2xs"
+                />
+              ) : (
+                <div className="h-60 w-60 flex items-center justify-center text-rose-500 text-center px-4">
+                  Could not load QR. Click Refresh below.
+                </div>
+              )}
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => loadProvisioningQr()}
+                  className="h-7 rounded-lg text-[11px]"
+                >
+                  <RefreshCw className={`h-3 w-3 mr-1 ${qrLoading ? "animate-spin" : ""}`} />
+                  Refresh QR
+                </Button>
+                {qrData?.apkSizeBytes && (
+                  <span className="font-mono text-[10px] text-slate-400">
+                    APK {(qrData.apkSizeBytes / 1024 / 1024).toFixed(2)} MB
+                  </span>
+                )}
+              </div>
+            </div>
+
+            {/* Right: 2-Step Plain Instructions */}
+            <div className="space-y-4">
+              <div className="rounded-xl border border-sky-200/80 bg-sky-50/50 p-3.5 space-y-2">
+                <h4 className="font-bold text-slate-900 text-xs">
+                  New or Reset Tablet (2 Steps • No PC Needed)
+                </h4>
+                <ol className="list-decimal list-inside space-y-1.5 text-slate-700 leading-relaxed">
+                  <li>
+                    Turn on the new <em>(or factory-reset)</em> tablet → tap an empty spot on the{" "}
+                    <strong>Welcome</strong> screen <strong>6 times</strong>.
+                  </li>
+                  <li>
+                    Connect to Wi-Fi and <strong>scan this QR code</strong>. Android automatically downloads Plexi ERP and locks the device.
+                  </li>
+                </ol>
+              </div>
+
+              <div className="rounded-xl border border-slate-200/80 bg-slate-50/60 p-3.5 space-y-2">
+                <h4 className="font-bold text-slate-900 text-xs">
+                  Already-Running Tablet / Phone (Keep Data • 1 USB Command)
+                </h4>
+                <p className="text-[11px] text-slate-500">
+                  Install Tablet APK, remove personal Google accounts once, enable USB Debugging, and run:
+                </p>
+                <div className="flex items-center gap-1.5">
+                  <code className="flex-1 rounded-lg bg-slate-900 text-slate-100 px-2.5 py-2 font-mono text-[10px] break-all">
+                    {qrData?.adbCommand || "adb shell dpm set-device-owner com.flexicom.plexierp/.KioskAdminReceiver"}
+                  </code>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon"
+                    onClick={() => {
+                      const cmd =
+                        qrData?.adbCommand ||
+                        "adb shell dpm set-device-owner com.flexicom.plexierp/.KioskAdminReceiver";
+                      navigator.clipboard?.writeText(cmd);
+                      toast.success("Copied ADB command");
+                    }}
+                    className="h-8 w-8 rounded-lg shrink-0"
+                    title="Copy command"
+                  >
+                    <Copy className="h-3.5 w-3.5" />
+                  </Button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <DialogFooter className="pt-3 border-t border-slate-100">
+            <Button
+              type="button"
+              onClick={() => setQrOpen(false)}
+              className="h-9 px-5 rounded-xl bg-slate-900 text-white hover:bg-slate-800"
+            >
+              Done
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </div>
