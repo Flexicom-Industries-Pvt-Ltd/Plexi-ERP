@@ -20,8 +20,27 @@ describe("Mobile Android APK Download API Route", () => {
     expect(data.publisher).toBe("Flexicom Industries Pvt. Ltd.");
   });
 
-  it("returns 302 redirect to release APK when local binary is absent", async () => {
+  it("streams upstream release APK same-origin when local binary is absent", async () => {
     vi.spyOn(fs, "existsSync").mockReturnValue(false);
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(new Uint8Array([0x50, 0x4b, 0x03, 0x04]), {
+        status: 200,
+        headers: { "content-length": "4" },
+      })
+    );
+
+    const req = new NextRequest("http://localhost:3000/api/mobile/download");
+    const res = await GET(req);
+
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Content-Type")).toBe("application/vnd.android.package-archive");
+    expect(res.headers.get("Content-Disposition")).toContain('filename="Plexi-ERP.apk"');
+    expect(res.headers.get("Content-Length")).toBe("4");
+  });
+
+  it("falls back to 302 redirect if upstream fetch fails non-ok", async () => {
+    vi.spyOn(fs, "existsSync").mockReturnValue(false);
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, { status: 502 }));
 
     const req = new NextRequest("http://localhost:3000/api/mobile/download");
     const res = await GET(req);
