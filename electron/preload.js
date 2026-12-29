@@ -6,6 +6,15 @@ window.__IS_ELECTRON__ = true;
 contextBridge.exposeInMainWorld("electron", {
   isElectron: true,
   getVersion: () => ipcRenderer.invoke("get-app-version"),
+  getDeviceInfo: () => ipcRenderer.invoke("get-device-info"),
+  getKioskLock: () => ipcRenderer.invoke("get-kiosk-lock"),
+  setKioskLock: (locked) => ipcRenderer.invoke("set-kiosk-lock", locked),
+  onKioskLockChange: (callback) => {
+    if (typeof callback !== "function") return () => {};
+    const subscription = (_event, locked) => callback(locked);
+    ipcRenderer.on("kiosk-lock-change", subscription);
+    return () => ipcRenderer.removeListener("kiosk-lock-change", subscription);
+  },
   getServerUrl: () => ipcRenderer.invoke("get-server-url"),
   getDefaultServerUrl: () => ipcRenderer.invoke("get-default-server-url"),
   setServerUrl: (url) => ipcRenderer.invoke("set-server-url", url),

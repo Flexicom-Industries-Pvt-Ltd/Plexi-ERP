@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Plexi ERP</string>
+    <string name="accessibility_service_description">Keeps Plexi ERP locked in single-app Kiosk mode when enabled from Superadmin Settings.</string>
+</resources>
