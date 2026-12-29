@@ -52,6 +52,7 @@ class MainActivity : AppCompatActivity() {
     private var policyScheduler: ScheduledExecutorService? = null
     private var statusBlockerView: View? = null
     private var guardDialog: AlertDialog? = null
+    private var awaitingGuardPermission = false
 
     private val roleHomeLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { _ ->
@@ -193,22 +194,20 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        applyKioskState(KioskPrefs.isKioskLocked(this), fromUi = false)
+        awaitingGuardPermission = false
+        applyKioskState(KioskPrefs.isKioskLocked(this), fromUi = true)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus && KioskPrefs.isKioskLocked(this)) {
             enableImmersiveFullscreen()
-        } else if (!hasFocus && KioskPrefs.isKioskLocked(this)) {
+        } else if (!hasFocus && KioskPrefs.isKioskLocked(this) && !awaitingGuardPermission) {
             // Pull back into focus if user pulled notification bar / app switcher
             val am = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                // Handled primarily by KioskAccessibilityService; bring task forward if permitted
-                try {
-                    am.moveTaskToFront(taskId, 0)
-                } catch (_: Exception) {}
-            }
+            try {
+                am.moveTaskToFront(taskId, 0)
+            } catch (_: Exception) {}
         }
     }
 
@@ -320,10 +319,7 @@ class MainActivity : AppCompatActivity() {
             } else {
                 attachStatusBarBlocker()
                 if (!isDefaultHomeApp() || !Settings.canDrawOverlays(this) || !isAccessibilityEnabled()) {
-                    if (fromUi || !KioskPrefs.hasPromptedGuardSetup(this)) {
-                        KioskPrefs.markPromptedGuardSetup(this, true)
-                        showGuardPermissionDialog()
-                    }
+                    showGuardPermissionDialog()
                 } else {
                     guardDialog?.dismiss()
                     guardDialog = null
@@ -373,47 +369,55 @@ class MainActivity : AppCompatActivity() {
         val overlayOk = Settings.canDrawOverlays(this)
         val accOk = isAccessibilityEnabled()
 
-        val nextStepLabel: String
-        val nextAction: () -> Unit
-
-        when {
-            !homeOk -> {
-                nextStepLabel = "Step 1: Set as Home App"
-                nextAction = { requestDefaultHomeApp() }
+        val options = mutableListOf<Pair<String, () -> Unit>>()
+        options.add(
+            (if (homeOk) "✓ 1. Default Home App (Enabled)" else "○ 1. Set Default Home App →") to {
+                awaitingGuardPermission = true
+                requestDefaultHomeApp()
             }
-            !overlayOk -> {
-                nextStepLabel = "Step 2: Allow Overlay Guard"
-                nextAction = {
+        )
+        options.add(
+            (if (overlayOk) "✓ 2. Overlay Guard (Enabled)" else "○ 2. Allow Display Over Apps →") to {
+                awaitingGuardPermission = true
+                startActivity(
+                    Intent(
+                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        Uri.parse("package:$packageName")
+                    )
+                )
+            }
+        )
+        options.add(
+            (if (accOk) "✓ 3. Accessibility Guard (Enabled)" else "○ 3. Enable Accessibility Guard →") to {
+                awaitingGuardPermission = true
+                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            }
+        )
+        if (!accOk && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            options.add(
+                "⚙ Android 13+: Allow Restricted Settings →" to {
+                    awaitingGuardPermission = true
                     startActivity(
                         Intent(
-                            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                             Uri.parse("package:$packageName")
                         )
                     )
                 }
-            }
-            else -> {
-                nextStepLabel = "Step 3: Enable Kiosk Accessibility"
-                nextAction = { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
-            }
+            )
         }
 
-        val statusSummary = buildString {
-            appendLine(if (homeOk) "✓ Default Home App: Enabled" else "○ Default Home App: Needed (locks Home button)")
-            appendLine(if (overlayOk) "✓ Overlay Guard: Enabled" else "○ Overlay Guard: Needed (blocks top bar)")
-            appendLine(if (accOk) "✓ Accessibility Guard: Enabled" else "○ Accessibility Guard: Needed (blocks Recents & Settings)")
-            if (!accOk && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                appendLine()
-                append("Android 13+: If Accessibility says 'Restricted setting', open App Info → ⋮ (top right) → Allow restricted settings.")
-            }
-        }
+        val labels = options.map { it.first }.toTypedArray()
 
         guardDialog = AlertDialog.Builder(this)
-            .setTitle("Complete Kiosk Lockdown Setup")
-            .setMessage(statusSummary)
+            .setTitle("Kiosk Lock Setup Required (Tap Each)")
+            .setItems(labels) { _, which ->
+                options[which].second.invoke()
+            }
             .setCancelable(false)
-            .setPositiveButton(nextStepLabel) { _, _ -> nextAction() }
-            .setNegativeButton("Minimize") { d, _ -> d.dismiss() }
+            .setPositiveButton("Recheck") { _, _ ->
+                applyKioskState(KioskPrefs.isKioskLocked(this), fromUi = true)
+            }
             .show()
     }
 
@@ -428,7 +432,7 @@ class MainActivity : AppCompatActivity() {
         fun getDeviceModel(): String = "${Build.MANUFACTURER} ${Build.MODEL}".trim()
 
         @JavascriptInterface
-        fun getAppVersion(): String = "1.0.1"
+        fun getAppVersion(): String = "1.0.2"
 
         @JavascriptInterface
         fun isKioskLocked(): Boolean = KioskPrefs.isKioskLocked(this@MainActivity)

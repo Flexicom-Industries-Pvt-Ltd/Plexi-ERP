@@ -22,8 +22,10 @@
 
         <activity
             android:name=".MainActivity"
+            android:alwaysRetainTaskState="true"
             android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize"
             android:exported="true"
+            android:finishOnTaskLaunch="false"
             android:launchMode="singleTask"
             android:screenOrientation="unspecified">
             <intent-filter>
