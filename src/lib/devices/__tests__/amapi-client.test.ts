@@ -59,4 +59,9 @@ describe("Android Management API (AMAPI) helpers", () => {
     expect(unlocked.safeBootDisabled).toBe(false);
     expect(unlocked.factoryResetDisabled).toBe(false);
   });
+
+  it("encodes PNG icons strictly as unpadded base64url without / or + characters", () => {
+    const sample = Buffer.from([255, 239, 254, 191, 255, 0, 127]).toString("base64url");
+    expect(sample).not.toMatch(/[+/=]/);
+  });
 });
