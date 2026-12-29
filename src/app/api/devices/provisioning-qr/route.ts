@@ -1,8 +1,14 @@
 import crypto from "crypto";
+import { NextRequest } from "next/server";
 import QRCode from "qrcode";
 import { Module } from "@/generated/prisma";
+import { db } from "@/lib/db";
 import { requireApiAuth } from "@/lib/api-auth";
 import { apiError, apiSuccess } from "@/lib/api-response";
+import {
+  createAmapiEnrollmentToken,
+  resolveAmapiCredentials,
+} from "@/lib/devices/amapi-client";
 
 export const dynamic = "force-dynamic";
 
@@ -66,13 +72,46 @@ async function resolveApkChecksumAndMeta() {
   };
 }
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   const auth = await requireApiAuth({ module: Module.SETTINGS, action: "canRead" });
   if (!auth.ok) return auth.response;
 
   try {
-    const meta = await resolveApkChecksumAndMeta();
+    const requestedMode = (req.nextUrl.searchParams.get("mode") || "auto").toLowerCase();
+    const config = await db.deviceGovernanceConfig.findUnique({ where: { id: "singleton" } });
+    const resolved = resolveAmapiCredentials(config);
 
+    if (requestedMode !== "apk" && resolved && config?.amapiEnterpriseName) {
+      const tokenRes = await createAmapiEnrollmentToken(
+        resolved.creds,
+        config.amapiEnterpriseName,
+        config.amapiLockedPolicyId || "plexi_kiosk_locked"
+      );
+
+      const qrDataUrl = await QRCode.toDataURL(tokenRes.qrCode, {
+        width: 360,
+        margin: 2,
+        errorCorrectionLevel: "M",
+        color: { dark: "#0f172a", light: "#ffffff" },
+      });
+
+      return apiSuccess({
+        mode: "AMAPI",
+        amapiReady: true,
+        enterpriseName: config.amapiEnterpriseName,
+        webAppPackage: config.amapiWebAppPackage,
+        enrollmentExpiresAt: tokenRes.expirationTimestamp,
+        qrDataUrl,
+        packageChecksum: null,
+        apkSizeBytes: null,
+        apkUpdatedAt: null,
+        downloadUrl: "https://play.google.com/managed/downloadManagingApp?identifier=setup",
+        adbCommand:
+          "adb shell dpm set-device-owner com.flexicom.plexierp/.KioskAdminReceiver",
+      });
+    }
+
+    const meta = await resolveApkChecksumAndMeta();
     const provisioningPayload = {
       "android.app.extra.PROVISIONING_DEVICE_ADMIN_COMPONENT_NAME":
         "com.flexicom.plexierp/.KioskAdminReceiver",
@@ -92,12 +131,18 @@ export async function GET() {
     });
 
     return apiSuccess({
+      mode: "APK_LEGACY",
+      amapiReady: Boolean(resolved && config?.amapiEnterpriseName),
+      enterpriseName: config?.amapiEnterpriseName || null,
+      webAppPackage: config?.amapiWebAppPackage || null,
+      enrollmentExpiresAt: null,
       qrDataUrl,
       packageChecksum: meta.checksum,
       apkSizeBytes: meta.sizeBytes,
       apkUpdatedAt: meta.updatedAt,
       downloadUrl: meta.downloadLocation,
-      adbCommand: "adb shell dpm set-device-owner com.flexicom.plexierp/.KioskAdminReceiver",
+      adbCommand:
+        "adb shell dpm set-device-owner com.flexicom.plexierp/.KioskAdminReceiver",
     });
   } catch (err: any) {
     return apiError(err?.message || "Failed to generate provisioning QR", 500);
