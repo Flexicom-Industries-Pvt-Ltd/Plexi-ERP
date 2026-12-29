@@ -22,16 +22,15 @@ export async function GET(request: NextRequest) {
   const recipeQuality = searchParams.get("recipeQuality");
   const operator = searchParams.get("operator");
 
-  const wherePost: any = {};
+  const wherePost: any = {
+    shiftId: shiftId ? shiftId : { not: "shift_opening" },
+  };
   if (dateFrom && dateTo) {
     wherePost.date = { gte: dateFrom, lte: dateTo };
   } else if (dateFrom) {
     wherePost.date = { gte: dateFrom };
   } else if (dateTo) {
     wherePost.date = { lte: dateTo };
-  }
-  if (shiftId) {
-    wherePost.shiftId = shiftId;
   }
   if (recipeQuality) {
     wherePost.recipeQuality = { contains: recipeQuality, mode: "insensitive" };
