@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import fs from "fs";
 import path from "path";
 
+export const dynamic = "force-dynamic";
+
 export async function GET(req: NextRequest) {
   try {
     const releaseUrl =
@@ -22,8 +24,8 @@ export async function GET(req: NextRequest) {
         version: "1.0.0",
         platform: "android",
         filename: "Plexi-ERP.apk",
-        source: localFile ? "bundled" : "release",
-        url: localFile ? "/api/mobile/download" : releaseUrl,
+        source: localFile ? "bundled" : "stream",
+        url: "/api/mobile/download",
         publisher: "Flexicom Industries Pvt. Ltd.",
       });
     }
@@ -36,9 +38,27 @@ export async function GET(req: NextRequest) {
           "Content-Type": "application/vnd.android.package-archive",
           "Content-Disposition": 'attachment; filename="Plexi-ERP.apk"',
           "Content-Length": buffer.length.toString(),
-          "Cache-Control": "public, max-age=300",
+          "Cache-Control": "no-store",
         },
       });
+    }
+
+    // Stream directly same-origin so mobile Chrome/Android DownloadManager never drops cross-origin 302 <a download> hops
+    const upstream = await fetch(releaseUrl, {
+      redirect: "follow",
+      cache: "no-store",
+    });
+
+    if (upstream.ok && upstream.body) {
+      const headers = new Headers({
+        "Content-Type": "application/vnd.android.package-archive",
+        "Content-Disposition": 'attachment; filename="Plexi-ERP.apk"',
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+      });
+      const len = upstream.headers.get("content-length");
+      if (len) headers.set("Content-Length", len);
+      return new NextResponse(upstream.body, { status: 200, headers });
     }
 
     return NextResponse.redirect(releaseUrl, { status: 302 });
