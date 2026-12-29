@@ -21,7 +21,7 @@ export async function GET(req: NextRequest) {
     if (req.nextUrl.searchParams.get("format") === "json") {
       return NextResponse.json({
         available: true,
-        version: "1.0.2",
+        version: "1.0.3",
         platform: "android",
         filename: "Plexi-ERP.apk",
         source: localFile ? "bundled" : "stream",
