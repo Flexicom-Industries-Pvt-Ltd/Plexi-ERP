@@ -5,6 +5,7 @@ import { db } from "@/lib/db";
 import { apiError, apiSuccess } from "@/lib/api-response";
 import { isSuperAdminRole, requireApiAuth } from "@/lib/api-auth";
 import { logDiff, logEvent } from "@/lib/logging";
+import { patchAmapiDevicePolicy, resolveAmapiCredentials } from "@/lib/devices/amapi-client";
 
 const PatchDeviceSchema = z.object({
   type: z.literal("device").optional(),
@@ -12,8 +13,23 @@ const PatchDeviceSchema = z.object({
   name: z.string().min(1).max(120).optional(),
   accessStatus: z.enum(["APPROVED", "PENDING", "BLOCKED"]).optional(),
   kioskLocked: z.boolean().optional(),
+  amapiDeviceName: z.string().max(200).nullable().optional(),
   notes: z.string().max(300).nullable().optional(),
 });
+
+function sanitizeGovernanceConfig(
+  config: Record<string, any> & { amapiServiceAccountEnc?: string | null }
+) {
+  const { amapiServiceAccountEnc, ...safe } = config;
+  return {
+    ...safe,
+    hasAmapiCredentials: Boolean(
+      amapiServiceAccountEnc ||
+        process.env.AMAPI_SERVICE_ACCOUNT_JSON?.trim() ||
+        (process.env.AMAPI_CLIENT_EMAIL?.trim() && process.env.AMAPI_PRIVATE_KEY?.trim())
+    ),
+  };
+}
 
 const PatchConfigSchema = z.object({
   type: z.literal("config"),
@@ -82,7 +98,7 @@ export async function GET(req: NextRequest) {
 
     return apiSuccess({
       devices,
-      config,
+      config: sanitizeGovernanceConfig(config),
       stats,
       isSuperAdmin: isSuperAdminRole(auth.user.role),
     });
@@ -141,13 +157,22 @@ export async function PATCH(req: NextRequest) {
         module: "SETTINGS",
         entity: "DeviceGovernanceConfig",
         entityId: "singleton",
-        before: { ...before, emergencyUnlockPin: "[REDACTED]" },
-        after: { ...updated, emergencyUnlockPin: "[REDACTED]" },
+        before: {
+          ...sanitizeGovernanceConfig(before),
+          emergencyUnlockPin: "[REDACTED]",
+        },
+        after: {
+          ...sanitizeGovernanceConfig(updated),
+          emergencyUnlockPin: "[REDACTED]",
+        },
         ip,
         userAgent,
       }).catch(() => {});
 
-      return apiSuccess({ config: updated, message: "Device governance policy updated" });
+      return apiSuccess({
+        config: sanitizeGovernanceConfig(updated),
+        message: "Device governance policy updated",
+      });
     }
 
     const parsed = PatchDeviceSchema.safeParse(body);
@@ -160,12 +185,49 @@ export async function PATCH(req: NextRequest) {
       return apiError("Device not found", 404);
     }
 
+    const nextAmapiDeviceName =
+      parsed.data.amapiDeviceName !== undefined
+        ? parsed.data.amapiDeviceName || null
+        : existing.amapiDeviceName;
+
+    let amapiPolicySynced = false;
+    let amapiSyncWarning: string | null = null;
+    let updatedPolicyName = existing.amapiPolicyName;
+
+    if (parsed.data.kioskLocked !== undefined && nextAmapiDeviceName) {
+      const config = await db.deviceGovernanceConfig.findUnique({ where: { id: "singleton" } });
+      const resolved = resolveAmapiCredentials(config);
+      if (resolved && config?.amapiEnterpriseName) {
+        try {
+          await patchAmapiDevicePolicy(
+            resolved.creds,
+            nextAmapiDeviceName,
+            config.amapiEnterpriseName,
+            parsed.data.kioskLocked,
+            config.amapiLockedPolicyId,
+            config.amapiUnlockedPolicyId
+          );
+          const policyId = parsed.data.kioskLocked
+            ? config.amapiLockedPolicyId
+            : config.amapiUnlockedPolicyId;
+          updatedPolicyName = `${config.amapiEnterpriseName}/policies/${policyId}`;
+          amapiPolicySynced = true;
+        } catch (err: any) {
+          amapiSyncWarning = err?.message || "Failed to push AMAPI policy";
+        }
+      }
+    }
+
     const updated = await db.registeredDevice.update({
       where: { id: existing.id },
       data: {
         ...(parsed.data.name !== undefined ? { name: parsed.data.name.trim() } : {}),
         ...(parsed.data.notes !== undefined ? { notes: parsed.data.notes } : {}),
         ...(parsed.data.kioskLocked !== undefined ? { kioskLocked: parsed.data.kioskLocked } : {}),
+        ...(parsed.data.amapiDeviceName !== undefined ? { amapiDeviceName: nextAmapiDeviceName } : {}),
+        ...(amapiPolicySynced
+          ? { amapiPolicyName: updatedPolicyName, amapiLastSyncAt: new Date() }
+          : {}),
         ...(parsed.data.accessStatus !== undefined
           ? {
               accessStatus: parsed.data.accessStatus,
@@ -189,17 +251,25 @@ export async function PATCH(req: NextRequest) {
         name: existing.name,
         accessStatus: existing.accessStatus,
         kioskLocked: existing.kioskLocked,
+        amapiDeviceName: existing.amapiDeviceName,
       },
       after: {
         name: updated.name,
         accessStatus: updated.accessStatus,
         kioskLocked: updated.kioskLocked,
+        amapiDeviceName: updated.amapiDeviceName,
+        amapiPolicySynced,
       },
       ip,
       userAgent,
     }).catch(() => {});
 
-    return apiSuccess({ device: updated, message: `Updated ${updated.name}` });
+    return apiSuccess({
+      device: updated,
+      amapiPolicySynced,
+      amapiSyncWarning,
+      message: `Updated ${updated.name}`,
+    });
   } catch (err: any) {
     return apiError(err?.message || "Failed to update device", 500);
   }

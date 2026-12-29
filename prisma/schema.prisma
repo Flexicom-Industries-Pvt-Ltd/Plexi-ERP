@@ -3497,11 +3497,16 @@ model RegisteredDevice {
   lastUserRole  String?
   lastIp        String?
   lastSeenAt    DateTime           @default(now())
-  approvedBy    String?
-  approvedAt    DateTime?
-  notes         String?
-  createdAt     DateTime           @default(now())
-  updatedAt     DateTime           @updatedAt
+  approvedBy        String?
+  approvedAt        DateTime?
+  amapiDeviceName   String?            @unique
+  amapiSerialNumber String?
+  amapiModel        String?
+  amapiPolicyName   String?
+  amapiLastSyncAt   DateTime?
+  notes             String?
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
 
   @@index([deviceClass, accessStatus])
   @@index([lastSeenAt])
@@ -3514,6 +3519,15 @@ model DeviceGovernanceConfig {
   requireApprovalForPcs     Boolean  @default(false)
   requireAndroidApk         Boolean  @default(false)
   emergencyUnlockPin        String   @default("1611")
+  amapiServiceAccountEnc    String?
+  amapiProjectId            String?
+  amapiClientEmail          String?
+  amapiSignupUrlName        String?
+  amapiEnterpriseName       String?
+  amapiWebAppName           String?
+  amapiWebAppPackage        String?
+  amapiLockedPolicyId       String   @default("plexi_kiosk_locked")
+  amapiUnlockedPolicyId     String   @default("plexi_kiosk_unlocked")
   updatedBy                 String?
   updatedAt                 DateTime @updatedAt
 }
