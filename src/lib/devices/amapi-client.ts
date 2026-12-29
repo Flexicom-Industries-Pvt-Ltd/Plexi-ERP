@@ -259,11 +259,23 @@ export async function createAmapiEnterprise(
   });
 }
 
-function readDefaultWebAppIconBase64(): string | null {
+export async function listAmapiEnterprises(
+  creds: AmapiServiceAccount
+): Promise<Array<{ name: string; enterpriseDisplayName?: string }>> {
+  const qs = new URLSearchParams({ projectId: creds.project_id });
+  const res = await amapiFetch<{ enterprises?: Array<{ name: string; enterpriseDisplayName?: string }> }>(
+    creds,
+    `/enterprises?${qs.toString()}`,
+    { method: "GET" }
+  );
+  return Array.isArray(res?.enterprises) ? res.enterprises : [];
+}
+
+function readDefaultWebAppIconBase64Url(): string | null {
   try {
     const iconPath = path.join(process.cwd(), "public", "icon-512x512.png");
     if (fs.existsSync(iconPath)) {
-      return fs.readFileSync(iconPath).toString("base64");
+      return fs.readFileSync(iconPath).toString("base64url");
     }
   } catch {
     // Ignore optional icon read failure
@@ -297,16 +309,30 @@ export async function createOrGetPlexiWebApp(
     }
   }
 
-  const iconData = readDefaultWebAppIconBase64();
-  const created = await amapiFetch<{ name: string }>(creds, `/${enterpriseName}/webApps`, {
-    method: "POST",
-    body: JSON.stringify({
-      title: "Plexi ERP",
-      startUrl,
-      displayMode: "FULL_SCREEN",
-      ...(iconData ? { icons: [{ imageData: iconData }] } : {}),
-    }),
-  });
+  const iconData = readDefaultWebAppIconBase64Url();
+  let created: { name: string };
+  try {
+    created = await amapiFetch<{ name: string }>(creds, `/${enterpriseName}/webApps`, {
+      method: "POST",
+      body: JSON.stringify({
+        title: "Plexi ERP",
+        startUrl,
+        displayMode: "FULL_SCREEN",
+        ...(iconData ? { icons: [{ imageData: iconData }] } : {}),
+      }),
+    });
+  } catch (err) {
+    if (!iconData) throw err;
+    // Retry without icon if Google rejects icon format/size
+    created = await amapiFetch<{ name: string }>(creds, `/${enterpriseName}/webApps`, {
+      method: "POST",
+      body: JSON.stringify({
+        title: "Plexi ERP",
+        startUrl,
+        displayMode: "FULL_SCREEN",
+      }),
+    });
+  }
 
   return {
     name: created.name,

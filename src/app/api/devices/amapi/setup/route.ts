@@ -12,6 +12,7 @@ import {
   createOrGetPlexiWebApp,
   encryptAmapiSecret,
   listAmapiDevices,
+  listAmapiEnterprises,
   parseAmapiServiceAccountJson,
   resolveAmapiCredentials,
   syncPlexiAmapiPolicies,
@@ -56,17 +57,53 @@ function getPublicOrigin(req: NextRequest): string {
   return `${proto}://${host}`;
 }
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   const auth = await requireApiAuth({ module: Module.SETTINGS, action: "canRead" });
   if (!auth.ok) return auth.response;
 
-  const config = await db.deviceGovernanceConfig.upsert({
+  let config = await db.deviceGovernanceConfig.upsert({
     where: { id: "singleton" },
     create: { id: "singleton" },
     update: {},
   });
 
   const resolved = resolveAmapiCredentials(config);
+
+  // Auto-recover if Google created the Enterprise during signup callback before WebApp setup finished
+  if (resolved && !config.amapiEnterpriseName) {
+    try {
+      const enterprises = await listAmapiEnterprises(resolved.creds);
+      if (enterprises.length > 0 && enterprises[0]?.name) {
+        const enterpriseName = enterprises[0].name;
+        const origin = getPublicOrigin(req);
+        const webApp = await createOrGetPlexiWebApp(
+          resolved.creds,
+          enterpriseName,
+          origin,
+          config.amapiWebAppName
+        );
+        await syncPlexiAmapiPolicies(
+          resolved.creds,
+          enterpriseName,
+          webApp.packageName,
+          config.amapiLockedPolicyId,
+          config.amapiUnlockedPolicyId
+        );
+        config = await db.deviceGovernanceConfig.update({
+          where: { id: "singleton" },
+          data: {
+            amapiEnterpriseName: enterpriseName,
+            amapiSignupUrlName: null,
+            amapiWebAppName: webApp.name,
+            amapiWebAppPackage: webApp.packageName,
+          },
+        });
+      }
+    } catch {
+      // Leave state unchanged if Google has no bound enterprise yet
+    }
+  }
+
   let enrolledDevices: any[] = [];
   if (resolved && config.amapiEnterpriseName) {
     try {
@@ -221,6 +258,16 @@ export async function POST(req: NextRequest) {
         signupName,
         parsed.data.enterpriseToken
       );
+
+      await db.deviceGovernanceConfig.update({
+        where: { id: "singleton" },
+        data: {
+          amapiEnterpriseName: enterprise.name,
+          amapiSignupUrlName: null,
+          updatedBy: auth.user.email || auth.user.name || auth.user.id,
+        },
+      });
+
       const webApp = await createOrGetPlexiWebApp(
         resolved.creds,
         enterprise.name,
@@ -238,8 +285,6 @@ export async function POST(req: NextRequest) {
       await db.deviceGovernanceConfig.update({
         where: { id: "singleton" },
         data: {
-          amapiEnterpriseName: enterprise.name,
-          amapiSignupUrlName: null,
           amapiWebAppName: webApp.name,
           amapiWebAppPackage: webApp.packageName,
           updatedBy: auth.user.email || auth.user.name || auth.user.id,
