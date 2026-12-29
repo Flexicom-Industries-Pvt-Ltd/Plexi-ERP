@@ -52,12 +52,18 @@ export function LoomRollStockSection() {
     loomBreakdown: [],
   });
 
-  const [availableQualities, setAvailableQualities] = useState<Array<{ code: string }>>([]);
+  const [availableQualities, setAvailableQualities] = useState<Array<{ code: string; tapeType?: string }>>([]);
   const [availableShifts, setAvailableShifts] = useState<Array<{ id: string; name: string }>>([]);
   const [availableLooms, setAvailableLooms] = useState<number[]>([]);
+  const [typeCounts, setTypeCounts] = useState<{ all: number; pp: number; lpp: number }>({
+    all: 0,
+    pp: 0,
+    lpp: 0,
+  });
 
   // Filter States
   const [viewMode, setViewMode] = useState<"roll" | "quality">("roll");
+  const [selectedTapeType, setSelectedTapeType] = useState<"ALL" | "PP" | "LPP">("ALL");
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [selectedQuality, setSelectedQuality] = useState<string>("ALL");
@@ -96,6 +102,7 @@ export function LoomRollStockSection() {
     try {
       const params = new URLSearchParams();
       if (debouncedSearch.trim()) params.append("search", debouncedSearch.trim());
+      if (selectedTapeType !== "ALL") params.append("tapeType", selectedTapeType);
       if (selectedQuality !== "ALL") params.append("quality", selectedQuality);
       if (selectedShift !== "ALL") params.append("shiftName", selectedShift);
       if (selectedLoom !== "ALL") params.append("loomNumber", selectedLoom);
@@ -130,13 +137,14 @@ export function LoomRollStockSection() {
       if (data.availableQualities) setAvailableQualities(data.availableQualities);
       if (data.availableShifts) setAvailableShifts(data.availableShifts);
       if (data.availableLooms) setAvailableLooms(data.availableLooms);
+      if (data.typeCounts) setTypeCounts(data.typeCounts);
     } catch (err: any) {
       console.error("fetchStockData error:", err);
       toast.error(err.message || "Failed to fetch roll stock");
     } finally {
       setLoading(false);
     }
-  }, [debouncedSearch, selectedQuality, selectedShift, selectedLoom, datePreset, dateFrom, dateTo]);
+  }, [debouncedSearch, selectedTapeType, selectedQuality, selectedShift, selectedLoom, datePreset, dateFrom, dateTo]);
 
   useEffect(() => {
     fetchStockData();
@@ -177,6 +185,7 @@ export function LoomRollStockSection() {
   // Reset all filters
   const handleResetFilters = () => {
     setSearch("");
+    setSelectedTapeType("ALL");
     setSelectedQuality("ALL");
     setSelectedShift("ALL");
     setSelectedLoom("ALL");
@@ -187,6 +196,7 @@ export function LoomRollStockSection() {
 
   const hasActiveFilters =
     Boolean(search) ||
+    selectedTapeType !== "ALL" ||
     selectedQuality !== "ALL" ||
     selectedShift !== "ALL" ||
     selectedLoom !== "ALL" ||
@@ -194,8 +204,27 @@ export function LoomRollStockSection() {
     Boolean(dateFrom) ||
     Boolean(dateTo);
 
+  const filteredAvailableQualities = useMemo(() => {
+    if (selectedTapeType === "ALL") return availableQualities;
+    return availableQualities.filter(
+      (q) => (q.tapeType || (q.code.includes("/LPP/") ? "LPP" : "PP")).toUpperCase() === selectedTapeType
+    );
+  }, [availableQualities, selectedTapeType]);
+
+  const handleSelectTapeType = (nextType: "ALL" | "PP" | "LPP") => {
+    setSelectedTapeType(nextType);
+    if (nextType !== "ALL" && selectedQuality !== "ALL") {
+      const match = availableQualities.find((q) => q.code === selectedQuality);
+      const t = (match?.tapeType || (selectedQuality.includes("/LPP/") ? "LPP" : "PP")).toUpperCase();
+      if (t !== nextType) {
+        setSelectedQuality("ALL");
+      }
+    }
+  };
+
   const filterLabel = useMemo(() => {
     const parts: string[] = [];
+    if (selectedTapeType !== "ALL") parts.push(`Type: ${selectedTapeType}`);
     if (selectedQuality !== "ALL") parts.push(`Quality: ${selectedQuality}`);
     if (selectedLoom !== "ALL") parts.push(`Loom #${selectedLoom}`);
     if (selectedShift !== "ALL") parts.push(`Shift: ${selectedShift}`);
@@ -205,7 +234,7 @@ export function LoomRollStockSection() {
     else if (dateFrom || dateTo) parts.push(`Date: ${dateFrom || "..."} to ${dateTo || "..."}`);
     if (search) parts.push(`Search: "${search}"`);
     return parts.length > 0 ? parts.join(" • ") : "All Active Floor Stock";
-  }, [selectedQuality, selectedLoom, selectedShift, datePreset, dateFrom, dateTo, search]);
+  }, [selectedTapeType, selectedQuality, selectedLoom, selectedShift, datePreset, dateFrom, dateTo, search]);
 
   return (
     <div className="space-y-6">
@@ -371,7 +400,7 @@ export function LoomRollStockSection() {
               className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-slate-900 font-medium cursor-pointer"
             >
               <option value="ALL">All Qualities</option>
-              {availableQualities.map((q) => (
+              {filteredAvailableQualities.map((q) => (
                 <option key={q.code} value={q.code}>
                   {q.code}
                 </option>
@@ -414,56 +443,96 @@ export function LoomRollStockSection() {
           </div>
         </div>
 
-        {/* Date presets & Custom Range */}
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-1 border-t border-slate-100 text-xs">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-slate-500 font-semibold mr-1">Date:</span>
-            {(["ALL", "TODAY", "7DAYS", "30DAYS"] as const).map((preset) => (
-              <button
-                key={preset}
-                onClick={() => {
-                  setDatePreset(preset);
-                  setDateFrom("");
-                  setDateTo("");
-                }}
-                className={`px-2.5 py-1 rounded-md text-xs font-medium transition-all cursor-pointer ${
-                  datePreset === preset && !dateFrom && !dateTo
-                    ? "bg-sky-600 text-white font-bold shadow-xs"
-                    : "bg-slate-100 text-slate-600 hover:bg-slate-200"
-                }`}
-              >
-                {preset === "ALL"
-                  ? "All Time"
-                  : preset === "TODAY"
-                  ? "Today"
-                  : preset === "7DAYS"
-                  ? "Last 7 Days"
-                  : "Last 30 Days"}
-              </button>
-            ))}
+        {/* Type Filter + Date presets & Custom Range */}
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100 text-xs">
+          <div className="flex flex-wrap items-center gap-3">
+            {/* PP / LPP Segmented Type Filter */}
+            <div className="flex items-center gap-1.5">
+              <span className="text-slate-500 font-semibold">Type:</span>
+              <div className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-100 p-0.5">
+                {(
+                  [
+                    { key: "ALL", label: "All", count: typeCounts.all },
+                    { key: "PP", label: "PP", count: typeCounts.pp },
+                    { key: "LPP", label: "LPP", count: typeCounts.lpp },
+                  ] as const
+                ).map((item) => (
+                  <button
+                    key={item.key}
+                    type="button"
+                    onClick={() => handleSelectTapeType(item.key)}
+                    className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer inline-flex items-center gap-1 ${
+                      selectedTapeType === item.key
+                        ? "bg-slate-900 text-white shadow-2xs"
+                        : "text-slate-600 hover:text-slate-900"
+                    }`}
+                  >
+                    <span>{item.label}</span>
+                    {item.count > 0 && (
+                      <span
+                        className={`text-[10px] font-mono ${
+                          selectedTapeType === item.key ? "text-slate-300" : "text-slate-400"
+                        }`}
+                      >
+                        ({item.count})
+                      </span>
+                    )}
+                  </button>
+                ))}
+              </div>
+            </div>
 
-            <div className="flex items-center gap-1 ml-2">
-              <input
-                type="date"
-                value={dateFrom}
-                onChange={(e) => {
-                  setDateFrom(e.target.value);
-                  setDatePreset("ALL");
-                }}
-                className="px-2 py-0.5 bg-slate-50 border border-slate-200 rounded text-xs text-slate-700"
-                title="From Date"
-              />
-              <span className="text-slate-400">to</span>
-              <input
-                type="date"
-                value={dateTo}
-                onChange={(e) => {
-                  setDateTo(e.target.value);
-                  setDatePreset("ALL");
-                }}
-                className="px-2 py-0.5 bg-slate-50 border border-slate-200 rounded text-xs text-slate-700"
-                title="To Date"
-              />
+            <div className="h-4 w-px bg-slate-200 hidden sm:block" />
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-slate-500 font-semibold mr-1">Date:</span>
+              {(["ALL", "TODAY", "7DAYS", "30DAYS"] as const).map((preset) => (
+                <button
+                  key={preset}
+                  onClick={() => {
+                    setDatePreset(preset);
+                    setDateFrom("");
+                    setDateTo("");
+                  }}
+                  className={`px-2.5 py-1 rounded-md text-xs font-medium transition-all cursor-pointer ${
+                    datePreset === preset && !dateFrom && !dateTo
+                      ? "bg-sky-600 text-white font-bold shadow-xs"
+                      : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                  }`}
+                >
+                  {preset === "ALL"
+                    ? "All Time"
+                    : preset === "TODAY"
+                    ? "Today"
+                    : preset === "7DAYS"
+                    ? "Last 7 Days"
+                    : "Last 30 Days"}
+                </button>
+              ))}
+
+              <div className="flex items-center gap-1 ml-2">
+                <input
+                  type="date"
+                  value={dateFrom}
+                  onChange={(e) => {
+                    setDateFrom(e.target.value);
+                    setDatePreset("ALL");
+                  }}
+                  className="px-2 py-0.5 bg-slate-50 border border-slate-200 rounded text-xs text-slate-700"
+                  title="From Date"
+                />
+                <span className="text-slate-400">to</span>
+                <input
+                  type="date"
+                  value={dateTo}
+                  onChange={(e) => {
+                    setDateTo(e.target.value);
+                    setDatePreset("ALL");
+                  }}
+                  className="px-2 py-0.5 bg-slate-50 border border-slate-200 rounded text-xs text-slate-700"
+                  title="To Date"
+                />
+              </div>
             </div>
           </div>
 
@@ -993,6 +1062,39 @@ export function LoomRollStockSection() {
             )}
           </div>
 
+          {/* Mobile PP / LPP Type Filter */}
+          <div className="grid grid-cols-3 gap-1 p-1 bg-slate-100 border border-slate-200 rounded-xl">
+            {(
+              [
+                { key: "ALL", label: "All Types", count: typeCounts.all },
+                { key: "PP", label: "PP", count: typeCounts.pp },
+                { key: "LPP", label: "LPP", count: typeCounts.lpp },
+              ] as const
+            ).map((item) => (
+              <button
+                key={item.key}
+                type="button"
+                onClick={() => handleSelectTapeType(item.key)}
+                className={`py-1.5 text-[11px] font-bold rounded-lg transition-all cursor-pointer inline-flex items-center justify-center gap-1 ${
+                  selectedTapeType === item.key
+                    ? "bg-slate-900 text-white shadow-2xs"
+                    : "text-slate-600"
+                }`}
+              >
+                <span>{item.label}</span>
+                {item.count > 0 && (
+                  <span
+                    className={`text-[10px] font-mono ${
+                      selectedTapeType === item.key ? "text-slate-300" : "text-slate-400"
+                    }`}
+                  >
+                    ({item.count})
+                  </span>
+                )}
+              </button>
+            ))}
+          </div>
+
           {/* Filter Dropdowns Grid */}
           <div className="grid grid-cols-3 gap-1.5">
             <select
@@ -1001,7 +1103,7 @@ export function LoomRollStockSection() {
               className="w-full px-2 py-1.5 text-[11px] bg-slate-50 border border-slate-200 rounded-lg text-slate-900 focus:outline-hidden font-medium truncate"
             >
               <option value="ALL">All Qualities</option>
-              {availableQualities.map((q) => (
+              {filteredAvailableQualities.map((q) => (
                 <option key={q.code} value={q.code}>
                   {q.code}
                 </option>

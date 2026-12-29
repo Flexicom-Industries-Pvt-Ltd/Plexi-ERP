@@ -9,6 +9,7 @@ export interface LoomRollStockItem {
   loomNumber: number;
   size: string;
   qualityType: string;
+  tapeType?: string;
   initialReading?: number;
   finalReading?: number;
   meter: number;
@@ -64,11 +65,17 @@ export interface LoomRollStockApiResponse {
   summary: LoomRollStockSummary;
   availableQualities: Array<{
     code: string;
+    tapeType?: string;
     colorGroup?: string;
     colour?: string;
     denier?: number | null;
     size?: string;
   }>;
+  typeCounts?: {
+    all: number;
+    pp: number;
+    lpp: number;
+  };
   availableShifts: Array<{ id: string; name: string }>;
   availableLooms: number[];
   availableContractors: string[];
