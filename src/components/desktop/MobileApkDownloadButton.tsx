@@ -44,17 +44,11 @@ export function MobileApkDownloadButton({
     return null;
   }
 
-  const handleDirectDownload = () => {
+  const handleApkStarted = () => {
     setIsDownloading(true);
-    const link = document.createElement("a");
-    link.href = "/api/mobile/download";
-    link.setAttribute("download", "Plexi-ERP.apk");
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
     setTimeout(() => {
       setIsDownloading(false);
-    }, 1800);
+    }, 2000);
   };
 
   const modalContent =
@@ -122,16 +116,15 @@ export function MobileApkDownloadButton({
             >
               Cancel
             </Button>
-            <Button
-              type="button"
-              size="sm"
-              onClick={handleDirectDownload}
-              disabled={isDownloading}
-              className="h-9 px-4 text-xs font-semibold bg-sky-500 hover:bg-sky-600 text-white flex items-center gap-1.5 shadow-sm"
+            <a
+              href="/api/mobile/download"
+              download="Plexi-ERP.apk"
+              onClick={handleApkStarted}
+              className="h-9 px-4 rounded-lg text-xs font-semibold bg-sky-500 hover:bg-sky-600 text-white inline-flex items-center gap-1.5 shadow-sm"
             >
               <Download className="h-4 w-4" />
               <span>{isDownloading ? "Downloading APK..." : "Download App (.apk)"}</span>
-            </Button>
+            </a>
           </div>
         </div>
       </div>

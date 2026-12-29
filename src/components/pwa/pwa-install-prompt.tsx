@@ -18,14 +18,12 @@ export function PwaInstallPrompt() {
   const [isVisible, setIsVisible] = useState(false);
   const [showIosGuide, setShowIosGuide] = useState(false);
   const [showAndroidGuide, setShowAndroidGuide] = useState(false);
-  const [isIos, setIsIos] = useState(false);
   const [isAndroid, setIsAndroid] = useState(false);
   const [downloadingApk, setDownloadingApk] = useState(false);
 
   useEffect(() => {
     const { isMobile: mobile, isIos: ios } = isMobileOrIos();
     const android = isAndroidDevice();
-    setIsIos(ios);
     setIsAndroid(android);
 
     if (
@@ -48,22 +46,16 @@ export function PwaInstallPrompt() {
     }
   }, []);
 
-  const handleInstallClick = () => {
-    if (isIos && !isAndroid) {
-      setShowIosGuide(true);
-      return;
-    }
-
+  const handleApkStarted = () => {
     setDownloadingApk(true);
-    const link = document.createElement("a");
-    link.href = "/api/mobile/download";
-    link.setAttribute("download", "Plexi-ERP.apk");
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    setTimeout(() => {
+      setShowAndroidGuide(true);
+      setDownloadingApk(false);
+    }, 350);
+  };
 
-    setShowAndroidGuide(true);
-    setTimeout(() => setDownloadingApk(false), 1800);
+  const handleIosGuideOpen = () => {
+    setShowIosGuide(true);
   };
 
   const handleDismiss = () => {
@@ -112,14 +104,14 @@ export function PwaInstallPrompt() {
             </div>
 
             <div className="flex items-center gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={handleInstallClick}
-                className="flex-1 h-9 text-xs bg-transparent border-slate-700 text-slate-200 hover:bg-slate-800"
+              <a
+                href="/api/mobile/download"
+                download="Plexi-ERP.apk"
+                onClick={handleApkStarted}
+                className="flex-1 inline-flex items-center justify-center rounded-lg h-9 text-xs font-medium border border-slate-700 text-slate-200 hover:bg-slate-800"
               >
                 Re-download APK
-              </Button>
+              </a>
               <Button
                 type="button"
                 onClick={handleDismiss}
@@ -223,16 +215,27 @@ export function PwaInstallPrompt() {
           </div>
 
           <div className="flex items-center space-x-2 shrink-0">
-            <Button
-              type="button"
-              onClick={handleInstallClick}
-              disabled={downloadingApk}
-              size="sm"
-              className="bg-sky-500 hover:bg-sky-600 text-white font-semibold h-8 px-3.5 text-xs rounded-lg shadow-sm flex items-center gap-1.5"
-            >
-              <Download className="h-3.5 w-3.5" />
-              <span>{downloadingApk ? "Downloading..." : isAndroid ? "Download APK" : "Install"}</span>
-            </Button>
+            {isAndroid ? (
+              <a
+                href="/api/mobile/download"
+                download="Plexi-ERP.apk"
+                onClick={handleApkStarted}
+                className="inline-flex items-center gap-1.5 bg-sky-500 hover:bg-sky-600 text-white font-semibold h-8 px-3.5 text-xs rounded-lg shadow-sm"
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span>{downloadingApk ? "Downloading..." : "Download APK"}</span>
+              </a>
+            ) : (
+              <Button
+                type="button"
+                onClick={handleIosGuideOpen}
+                size="sm"
+                className="bg-sky-500 hover:bg-sky-600 text-white font-semibold h-8 px-3.5 text-xs rounded-lg shadow-sm flex items-center gap-1.5"
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span>Install</span>
+              </Button>
+            )}
             <button
               type="button"
               onClick={handleDismiss}
