@@ -32,7 +32,7 @@ export async function GET(request: NextRequest) {
   const search = (searchParams.get("search") || "").trim().toLowerCase();
   const quality = (searchParams.get("quality") || "").trim();
   const stateFilter = (searchParams.get("laminationState") || "ALL").trim().toUpperCase();
-  const limit = Math.min(Number(searchParams.get("limit")) || 400, 600);
+  const limit = Math.min(Number(searchParams.get("limit")) || 2500, 5000);
 
   try {
     const [lamEntries, cuttingEntries, consumedByLamination, consumedByPrinting, catalog] = await Promise.all([
