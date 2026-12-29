@@ -108,7 +108,7 @@ export async function GET(request: NextRequest) {
           { sequence: "desc" },
           { createdAt: "desc" },
         ],
-        take: 1000,
+        take: 5000,
       }),
       getLoomRollsConsumedByLamination(),
       getRollsConsumedByPrinting(),

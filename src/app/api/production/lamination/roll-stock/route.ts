@@ -102,7 +102,7 @@ export async function GET(request: NextRequest) {
           { createdAt: "desc" },
           { sequence: "asc" },
         ],
-        take: 1000,
+        take: 5000,
       }),
       getRollsConsumedByPrinting(),
       db.shift.findMany({

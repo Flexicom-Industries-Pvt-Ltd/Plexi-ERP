@@ -75,7 +75,7 @@ export async function GET(request: NextRequest) {
           { loomNumber: "asc" },
           { rollNumber: "asc" },
         ],
-        take: 500,
+        take: 3000,
       }),
       getLoomRollsConsumedByLamination(),
       getRollsConsumedByPrinting(),
