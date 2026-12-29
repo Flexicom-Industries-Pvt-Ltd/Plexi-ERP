@@ -1,51 +1,56 @@
 package com.flexicom.plexierp
 
 import android.accessibilityservice.AccessibilityService
+import android.app.admin.DevicePolicyManager
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.view.accessibility.AccessibilityEvent
+import android.view.inputmethod.InputMethodManager
 
 class KioskAccessibilityService : AccessibilityService() {
 
     private val allowedPackages = setOf(
         "com.flexicom.plexierp",
+        "android",
         "com.android.printspooler",
         "com.google.android.permissioncontroller",
-        "com.android.permissioncontroller"
+        "com.android.permissioncontroller",
+        "com.google.android.packageinstaller",
+        "com.android.packageinstaller"
     )
 
     private var lastActionMs = 0L
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        val type = event?.eventType ?: return
-        if (type != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
-            type != AccessibilityEvent.TYPE_WINDOWS_CHANGED
-        ) return
-
+        if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         if (!KioskPrefs.isKioskLocked(this)) return
 
-        val pkg = event.packageName?.toString()
-            ?: rootInActiveWindow?.packageName?.toString()
-            ?: return
+        // Device Owner uses kernel LockTask; no Accessibility intervention needed
+        val dpm = getSystemService(Context.DEVICE_POLICY_SERVICE) as? DevicePolicyManager
+        if (dpm?.isDeviceOwnerApp(packageName) == true) return
 
+        val pkg = event.packageName?.toString() ?: return
         if (pkg in allowedPackages) return
+
+        // Never block active on-screen keyboards (Gboard, Samsung Keyboard, etc.)
+        if (isKeyboardPackage(pkg)) return
 
         val cls = event.className?.toString()?.lowercase() ?: ""
 
+        // Ignore lightweight system overlays (volume slider, toast, keyguard)
         if (pkg == "com.android.systemui") {
-            val isSystemOverlayOrRecents = cls.contains("recent") ||
+            val isRecentsOrShade = cls.contains("recent") ||
                 cls.contains("overview") ||
-                cls.contains("shade") ||
-                cls.contains("notification") ||
-                cls.contains("statusbar") ||
-                cls.contains("qs") ||
-                cls.contains("globalactions") ||
-                cls.contains("split")
+                cls.contains("notificationshade") ||
+                cls.contains("qs")
 
-            if (!isSystemOverlayOrRecents) {
-                return
-            }
+            if (!isRecentsOrShade) return
+
+            val now = System.currentTimeMillis()
+            if (now - lastActionMs < 700) return
+            lastActionMs = now
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 performGlobalAction(GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE)
@@ -53,17 +58,29 @@ class KioskAccessibilityService : AccessibilityService() {
             if (isDefaultHomeApp()) {
                 performGlobalAction(GLOBAL_ACTION_HOME)
             } else {
-                performGlobalAction(GLOBAL_ACTION_BACK)
+                bringAppToFront()
             }
-            bringAppToFront()
             return
         }
 
-        // Any other app (Samsung/Xiaomi/Stock Launcher, Chrome, YouTube, Settings, Play Store, Files)
+        val now = System.currentTimeMillis()
+        if (now - lastActionMs < 700) return
+        lastActionMs = now
+
         if (isDefaultHomeApp()) {
             performGlobalAction(GLOBAL_ACTION_HOME)
+        } else {
+            bringAppToFront()
         }
-        bringAppToFront()
+    }
+
+    private fun isKeyboardPackage(pkg: String): Boolean {
+        return try {
+            val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+            imm?.enabledInputMethodList?.any { it.packageName == pkg } == true
+        } catch (_: Exception) {
+            false
+        }
     }
 
     private fun isDefaultHomeApp(): Boolean {
@@ -73,10 +90,6 @@ class KioskAccessibilityService : AccessibilityService() {
     }
 
     private fun bringAppToFront() {
-        val now = System.currentTimeMillis()
-        if (now - lastActionMs < 60) return
-        lastActionMs = now
-
         val intent = Intent(this, MainActivity::class.java).apply {
             addFlags(
                 Intent.FLAG_ACTIVITY_NEW_TASK or
