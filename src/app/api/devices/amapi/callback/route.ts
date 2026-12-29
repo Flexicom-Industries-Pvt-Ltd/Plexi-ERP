@@ -50,6 +50,16 @@ export async function GET(req: NextRequest) {
       enterpriseToken
     );
 
+    // Persist enterpriseName immediately before WebApp creation so a transient failure never drops it
+    await db.deviceGovernanceConfig.update({
+      where: { id: "singleton" },
+      data: {
+        amapiEnterpriseName: enterprise.name,
+        amapiSignupUrlName: null,
+        updatedBy: auth.user.email || auth.user.name || auth.user.id,
+      },
+    });
+
     const appUrl = buildRedirectUrl(req, "").origin;
     const webApp = await createOrGetPlexiWebApp(
       resolved.creds,
@@ -68,8 +78,6 @@ export async function GET(req: NextRequest) {
     await db.deviceGovernanceConfig.update({
       where: { id: "singleton" },
       data: {
-        amapiEnterpriseName: enterprise.name,
-        amapiSignupUrlName: null,
         amapiWebAppName: webApp.name,
         amapiWebAppPackage: webApp.packageName,
         updatedBy: auth.user.email || auth.user.name || auth.user.id,
