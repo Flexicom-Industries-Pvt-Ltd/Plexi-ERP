@@ -13,6 +13,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.os.UserManager
+import android.provider.Settings
 import android.view.WindowManager
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
@@ -236,14 +237,30 @@ class MainActivity : AppCompatActivity() {
             .show(WindowInsetsCompat.Type.systemBars())
     }
 
+    private fun isDeviceProvisionedComplete(): Boolean {
+        return try {
+            val deviceProvisioned =
+                Settings.Global.getInt(contentResolver, Settings.Global.DEVICE_PROVISIONED, 1) == 1
+            val userSetupComplete =
+                Settings.Secure.getInt(contentResolver, "user_setup_complete", 1) == 1
+            deviceProvisioned && userSetupComplete
+        } catch (_: Exception) {
+            true
+        }
+    }
+
     private fun applyKioskState(locked: Boolean) {
         val dpm = getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
         val isDeviceOwner = dpm.isDeviceOwnerApp(packageName)
 
         if (locked) {
+            if (!isDeviceProvisionedComplete()) {
+                return
+            }
             enableImmersiveFullscreen()
             if (isDeviceOwner) {
                 try {
+                    KioskAdminReceiver.applyInitialDeviceOwnerDefaults(this)
                     val comp = ComponentName(this, KioskAdminReceiver::class.java)
                     dpm.setLockTaskPackages(comp, arrayOf(packageName))
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -283,7 +300,7 @@ class MainActivity : AppCompatActivity() {
         fun getDeviceModel(): String = "${Build.MANUFACTURER} ${Build.MODEL}".trim()
 
         @JavascriptInterface
-        fun getAppVersion(): String = "1.0.4"
+        fun getAppVersion(): String = "1.0.5"
 
         @JavascriptInterface
         fun isKioskLocked(): Boolean = KioskPrefs.isKioskLocked(this@MainActivity)
