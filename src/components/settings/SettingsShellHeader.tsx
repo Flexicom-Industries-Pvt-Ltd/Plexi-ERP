@@ -2,13 +2,19 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Activity, Building2, Server, Shield, Users } from "lucide-react";
+import { Activity, Building2, Cpu, Server, Shield, Users } from "lucide-react";
 
 const SETTINGS_TABS = [
   {
     href: "/dashboard/settings/organization",
     label: "General & Master Data",
     icon: Building2,
+    requiresSettings: true,
+  },
+  {
+    href: "/dashboard/settings/devices",
+    label: "Device Control",
+    icon: Cpu,
     requiresSettings: true,
   },
   {
@@ -40,6 +46,8 @@ const SETTINGS_TABS = [
 const PAGE_DESCRIPTIONS: Record<string, string> = {
   "/dashboard/settings/organization":
     "Configure factory master data, shifts, outgoing SMTP relay, and IT Support routing.",
+  "/dashboard/settings/devices":
+    "Monitor PCs, floor tablets, and phones, approve mobile access, and toggle full-device Kiosk lock.",
   "/dashboard/settings/users":
     "Provision employee accounts, assign RBAC roles, and manage activation status.",
   "/dashboard/settings/roles":

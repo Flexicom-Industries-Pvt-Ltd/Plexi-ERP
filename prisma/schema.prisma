@@ -114,6 +114,7 @@ model User {
   dispatchOrdersLoaded         DispatchOrder[]              @relation("DispatchOrderLoader")
   issuedDocuments              IssuedDocument[]             @relation("IssuedDocumentIssuer")
   retractedDocuments           IssuedDocument[]             @relation("IssuedDocumentRetractor")
+  registeredDevices            RegisteredDevice[]
   createdAt         DateTime       @default(now())
   updatedAt     DateTime    @updatedAt
 
@@ -3451,4 +3452,68 @@ model HrPayrollRecord {
   @@unique([month, employeeCode])
   @@index([month, category])
   @@index([month, paymentStatus])
+}
+
+// ============================================================================
+// DEVICE CONTROL & UNIFIED KIOSK GOVERNANCE (PC / TABLET / PHONE)
+// ============================================================================
+
+enum DeviceClass {
+  PC
+  TABLET
+  PHONE
+}
+
+enum DeviceRuntime {
+  ELECTRON
+  ANDROID_APK
+  PWA
+  BROWSER
+}
+
+enum DeviceAccessStatus {
+  APPROVED
+  PENDING
+  BLOCKED
+}
+
+model RegisteredDevice {
+  id            String             @id @default(cuid())
+  deviceToken   String             @unique
+  name          String
+  deviceClass   DeviceClass        @default(PC)
+  runtime       DeviceRuntime      @default(BROWSER)
+  platform      String?
+  browserOrApp  String?
+  userAgent     String?
+  screenInfo    String?
+  appVersion    String?
+  accessStatus  DeviceAccessStatus @default(PENDING)
+  kioskLocked   Boolean            @default(false)
+  lastUserId    String?
+  lastUser      User?              @relation(fields: [lastUserId], references: [id], onDelete: SetNull)
+  lastUserEmail String?
+  lastUserName  String?
+  lastUserRole  String?
+  lastIp        String?
+  lastSeenAt    DateTime           @default(now())
+  approvedBy    String?
+  approvedAt    DateTime?
+  notes         String?
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
+
+  @@index([deviceClass, accessStatus])
+  @@index([lastSeenAt])
+}
+
+model DeviceGovernanceConfig {
+  id                        String   @id @default("singleton")
+  requireApprovalForPhones  Boolean  @default(true)
+  requireApprovalForTablets Boolean  @default(false)
+  requireApprovalForPcs     Boolean  @default(false)
+  requireAndroidApk         Boolean  @default(false)
+  emergencyUnlockPin        String   @default("1611")
+  updatedBy                 String?
+  updatedAt                 DateTime @updatedAt
 }

@@ -20,6 +20,10 @@ export default auth((req) => {
     req.nextUrl.pathname.startsWith("/verify/") ||
     req.nextUrl.pathname.startsWith("/api/public/") ||
     req.nextUrl.pathname.startsWith("/api/auth") ||
+    req.nextUrl.pathname.startsWith("/api/desktop/download") ||
+    req.nextUrl.pathname.startsWith("/api/mobile/download") ||
+    req.nextUrl.pathname === "/api/devices/policy" ||
+    req.nextUrl.pathname === "/api/devices/verify-pin" ||
     req.nextUrl.pathname.startsWith("/api/health") ||
     req.nextUrl.pathname.startsWith("/api/cron") ||
     req.nextUrl.pathname.startsWith("/api/hr/webhook") ||

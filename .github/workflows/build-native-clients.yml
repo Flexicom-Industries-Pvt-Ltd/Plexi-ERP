@@ -1,0 +1,92 @@
+name: Build Native Clients (Android APK & Windows EXE)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ "main" ]
+    paths:
+      - "android-kiosk/**"
+      - "electron/**"
+      - "electron-builder.json"
+      - ".github/workflows/build-native-clients.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  build-android-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
+      - name: Setup Android SDK & Licenses
+        run: |
+          yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses || true
+
+      - name: Install Gradle & Build Signed Release APK
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ github.workspace }}/android-kiosk/plexi-release.jks
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD || 'flexicom1611' }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS || 'plexierp' }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD || 'flexicom1611' }}
+        run: |
+          cd android-kiosk
+          keytool -genkeypair -v \
+            -keystore plexi-release.jks \
+            -alias "${ANDROID_KEY_ALIAS}" \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass "${ANDROID_KEYSTORE_PASSWORD}" \
+            -keypass "${ANDROID_KEY_PASSWORD}" \
+            -dname "CN=Flexicom Industries, O=Flexicom ERP, L=Kathua, ST=JK, C=IN"
+          curl -sL https://services.gradle.org/distributions/gradle-8.7-bin.zip -o gradle.zip
+          unzip -q gradle.zip
+          ./gradle-8.7/bin/gradle assembleRelease --no-daemon
+
+      - name: Copy & Rename APK
+        run: |
+          cp android-kiosk/app/build/outputs/apk/release/app-release.apk Plexi-ERP.apk
+          ls -lh Plexi-ERP.apk
+
+      - name: Upload Plexi-ERP.apk to GitHub Release v0.1.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view v0.1.0 --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release create v0.1.0 --repo "${{ github.repository }}" --title "Plexi ERP Clients v0.1.0" --notes "Official Windows Desktop & Android Kiosk clients"
+          fi
+          gh release upload v0.1.0 Plexi-ERP.apk --repo "${{ github.repository }}" --clobber
+
+  build-windows-exe:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "20"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build Windows Electron Installer
+        run: npx electron-builder --win nsis --publish never
+
+      - name: Upload Windows Installers to Release v0.1.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          Copy-Item "dist-electron/Plexi-ERP-Setup-0.1.0.exe" "dist-electron/Plexi-ERP-Setup.exe" -Force
+          gh release upload v0.1.0 "dist-electron/Plexi-ERP-Setup-0.1.0.exe" "dist-electron/Plexi-ERP-Setup.exe" --repo "${{ github.repository }}" --clobber
