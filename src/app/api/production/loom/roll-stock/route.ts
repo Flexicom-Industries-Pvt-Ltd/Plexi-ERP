@@ -13,6 +13,7 @@ import {
   parseLoomNumberFromSearch,
   parseSafeLoomNumberFilter,
 } from "@/lib/lamination/roll-stock-sync";
+import { inferTapeTypeFromCode } from "@/lib/master-data/quality-utils";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -26,6 +27,7 @@ export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
   const search = (searchParams.get("search") || "").trim().toLowerCase();
   const quality = (searchParams.get("quality") || "ALL").trim();
+  const tapeTypeParam = (searchParams.get("tapeType") || "ALL").trim().toUpperCase();
   const shiftName = (searchParams.get("shiftName") || "ALL").trim();
   const loomNumberParam = searchParams.get("loomNumber") || "ALL";
   const dateFrom = searchParams.get("dateFrom") || "";
@@ -90,7 +92,7 @@ export async function GET(request: NextRequest) {
     }
 
     // Concurrent DB fetching
-    const [entries, consumedByLamination, consumedByPrinting, shifts, tapeRecipes, loomMappings] = await Promise.all([
+    const [entries, consumedByLamination, consumedByPrinting, shifts, qualityMasters, tapeRecipes, loomMappings] = await Promise.all([
       db.loomRollCuttingEntry.findMany({
         where: whereCondition,
         include: {
@@ -117,9 +119,14 @@ export async function GET(request: NextRequest) {
         select: { id: true, name: true },
         orderBy: { name: "asc" },
       }),
+      db.qualityMaster.findMany({
+        where: { isActive: true },
+        select: { code: true, tapeType: true, colorGroup: true, colour: true, denier: true },
+        orderBy: { qualityId: "asc" },
+      }),
       db.tapePlantRecipe.findMany({
         where: { isActive: true },
-        select: { code: true, colour: true, colorGroup: true, denier: true, spacerSize: true },
+        select: { code: true, tapeType: true, colour: true, colorGroup: true, denier: true, spacerSize: true },
         orderBy: { code: "asc" },
       }),
       db.loomMachineMapping.findMany({
@@ -129,19 +136,33 @@ export async function GET(request: NextRequest) {
       }),
     ]);
 
-    // Construct quality catalog
-    const qualityMap = new Map<string, { code: string; colorGroup: string; colour: string }>();
-    tapeRecipes.forEach((r) => {
-      qualityMap.set(r.code, {
-        code: r.code,
-        colorGroup: r.colorGroup || "Standard",
-        colour: r.colour || "White",
+    // Construct quality catalog (QualityMaster is authoritative first, enriched by TapePlantRecipe & LoomMachineMapping)
+    const qualityMap = new Map<string, { code: string; tapeType: string; colorGroup: string; colour: string }>();
+    qualityMasters.forEach((q) => {
+      qualityMap.set(q.code.toUpperCase(), {
+        code: q.code,
+        tapeType: (q.tapeType || inferTapeTypeFromCode(q.code)).toUpperCase(),
+        colorGroup: q.colorGroup || "Standard",
+        colour: q.colour || "White",
       });
     });
+    tapeRecipes.forEach((r) => {
+      const k = r.code.toUpperCase();
+      if (!qualityMap.has(k)) {
+        qualityMap.set(k, {
+          code: r.code,
+          tapeType: (r.tapeType || inferTapeTypeFromCode(r.code)).toUpperCase(),
+          colorGroup: r.colorGroup || "Standard",
+          colour: r.colour || "White",
+        });
+      }
+    });
     loomMappings.forEach((m) => {
-      if (!qualityMap.has(m.qualityCode)) {
-        qualityMap.set(m.qualityCode, {
+      const k = m.qualityCode.toUpperCase();
+      if (!qualityMap.has(k)) {
+        qualityMap.set(k, {
           code: m.qualityCode,
+          tapeType: inferTapeTypeFromCode(m.qualityCode),
           colorGroup: m.colorGroup || "Standard",
           colour: m.colour || "White",
         });
@@ -155,11 +176,33 @@ export async function GET(request: NextRequest) {
         !isRollConsumedByPrinting(e.rollNumber, consumedByPrinting)
     );
 
-    const rolls: LoomRollStockItem[] = activeLoomEntries.map((e) => {
-      // Ensure quality in map
-      if (e.qualityType && !qualityMap.has(e.qualityType)) {
-        qualityMap.set(e.qualityType, {
+    const resolveEntryTapeType = (qualityCode: string): string => {
+      const hit = qualityMap.get((qualityCode || "").trim().toUpperCase());
+      return hit?.tapeType || inferTapeTypeFromCode(qualityCode);
+    };
+
+    let ppCount = 0;
+    let lppCount = 0;
+    for (const e of activeLoomEntries) {
+      const t = resolveEntryTapeType(e.qualityType);
+      if (t === "PP") ppCount += 1;
+      else if (t === "LPP") lppCount += 1;
+    }
+
+    const filteredLoomEntries =
+      tapeTypeParam && tapeTypeParam !== "ALL"
+        ? activeLoomEntries.filter((e) => resolveEntryTapeType(e.qualityType) === tapeTypeParam)
+        : activeLoomEntries;
+
+    const rolls: LoomRollStockItem[] = filteredLoomEntries.map((e) => {
+      const qKey = (e.qualityType || "").trim().toUpperCase();
+      const qMeta = qualityMap.get(qKey);
+      const tapeType = qMeta?.tapeType || inferTapeTypeFromCode(e.qualityType);
+
+      if (e.qualityType && !qMeta) {
+        qualityMap.set(qKey, {
           code: e.qualityType,
+          tapeType,
           colorGroup: "Standard",
           colour: "White",
         });
@@ -172,6 +215,7 @@ export async function GET(request: NextRequest) {
         loomNumber: e.loomNumber,
         size: e.size || "",
         qualityType: e.qualityType,
+        tapeType,
         initialReading: e.initialReading,
         finalReading: e.finalReading,
         meter: e.meter,
@@ -208,6 +252,11 @@ export async function GET(request: NextRequest) {
       availableShifts: shifts,
       availableLooms,
       availableContractors,
+      typeCounts: {
+        all: activeLoomEntries.length,
+        pp: ppCount,
+        lpp: lppCount,
+      },
     });
   } catch (error: any) {
     console.error("GET /api/production/loom/roll-stock error:", error);
