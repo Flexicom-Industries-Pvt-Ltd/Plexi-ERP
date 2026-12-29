@@ -2,6 +2,7 @@ package com.flexicom.plexierp
 
 import android.accessibilityservice.AccessibilityService
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
 import android.view.accessibility.AccessibilityEvent
 
@@ -14,7 +15,7 @@ class KioskAccessibilityService : AccessibilityService() {
         "com.android.permissioncontroller"
     )
 
-    private var lastBringFrontMs = 0L
+    private var lastActionMs = 0L
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val type = event?.eventType ?: return
@@ -24,40 +25,57 @@ class KioskAccessibilityService : AccessibilityService() {
 
         if (!KioskPrefs.isKioskLocked(this)) return
 
-        val pkg = event.packageName?.toString() ?: return
+        val pkg = event.packageName?.toString()
+            ?: rootInActiveWindow?.packageName?.toString()
+            ?: return
+
         if (pkg in allowedPackages) return
 
         val cls = event.className?.toString()?.lowercase() ?: ""
 
         if (pkg == "com.android.systemui") {
-            val isRecentsOrShade = cls.contains("recent") ||
+            val isSystemOverlayOrRecents = cls.contains("recent") ||
                 cls.contains("overview") ||
                 cls.contains("shade") ||
                 cls.contains("notification") ||
                 cls.contains("statusbar") ||
                 cls.contains("qs") ||
-                cls.contains("globalactions")
+                cls.contains("globalactions") ||
+                cls.contains("split")
 
-            if (!isRecentsOrShade) {
+            if (!isSystemOverlayOrRecents) {
                 return
             }
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 performGlobalAction(GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE)
             }
-            performGlobalAction(GLOBAL_ACTION_BACK)
+            if (isDefaultHomeApp()) {
+                performGlobalAction(GLOBAL_ACTION_HOME)
+            } else {
+                performGlobalAction(GLOBAL_ACTION_BACK)
+            }
             bringAppToFront()
             return
         }
 
-        // Any other launcher, Settings, Chrome, YouTube, Play Store, etc.
+        // Any other app (Samsung/Xiaomi/Stock Launcher, Chrome, YouTube, Settings, Play Store, Files)
+        if (isDefaultHomeApp()) {
+            performGlobalAction(GLOBAL_ACTION_HOME)
+        }
         bringAppToFront()
+    }
+
+    private fun isDefaultHomeApp(): Boolean {
+        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        val res = packageManager.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY)
+        return res?.activityInfo?.packageName == packageName
     }
 
     private fun bringAppToFront() {
         val now = System.currentTimeMillis()
-        if (now - lastBringFrontMs < 180) return
-        lastBringFrontMs = now
+        if (now - lastActionMs < 60) return
+        lastActionMs = now
 
         val intent = Intent(this, MainActivity::class.java).apply {
             addFlags(
@@ -66,7 +84,10 @@ class KioskAccessibilityService : AccessibilityService() {
                     Intent.FLAG_ACTIVITY_SINGLE_TOP
             )
         }
-        startActivity(intent)
+        try {
+            startActivity(intent)
+        } catch (_: Exception) {
+        }
     }
 
     override fun onInterrupt() {}
