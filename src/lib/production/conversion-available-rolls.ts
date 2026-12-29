@@ -14,7 +14,7 @@ export async function loadAvailableConversionRolls(options?: {
   limit?: number;
 }): Promise<AvailableConversionRoll[]> {
   const search = (options?.search || "").trim();
-  const take = Math.min(Math.max(Number(options?.limit) || 400, 1), 600);
+  const take = Math.min(Math.max(Number(options?.limit) || 2000, 1), 5000);
 
   const where: any = {
     rollNumber: { not: "" },
