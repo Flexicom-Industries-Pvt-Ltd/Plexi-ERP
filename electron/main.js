@@ -1,6 +1,8 @@
 const { app, BrowserWindow, Menu, shell, ipcMain } = require("electron");
 const path = require("path");
 const fs = require("fs");
+const os = require("os");
+const crypto = require("crypto");
 const { initAutoUpdater } = require("./updater");
 
 // Prevent multiple instances of the desktop application
@@ -10,6 +12,25 @@ if (!gotTheLock) {
 }
 
 let mainWindow = null;
+let isKioskLocked = false;
+let isAppQuitting = false;
+
+function getOrCreateDeviceId() {
+  try {
+    const p = path.join(app.getPath("userData"), "device-id.json");
+    if (fs.existsSync(p)) {
+      const parsed = JSON.parse(fs.readFileSync(p, "utf-8"));
+      if (parsed && typeof parsed.deviceId === "string" && parsed.deviceId.length >= 12) {
+        return parsed.deviceId;
+      }
+    }
+    const generated = `pc-${crypto.randomUUID()}`;
+    fs.writeFileSync(p, JSON.stringify({ deviceId: generated }), "utf-8");
+    return generated;
+  } catch {
+    return `pc-${os.hostname()}-${process.platform}`;
+  }
+}
 
 // Determine target central CRM URL
 const DEFAULT_URL = app.isPackaged
@@ -102,7 +123,11 @@ function createWindow() {
   });
 
   // Track window size and position persistence
-  mainWindow.on("close", () => {
+  mainWindow.on("close", (e) => {
+    if (isKioskLocked && !isAppQuitting) {
+      e.preventDefault();
+      return;
+    }
     if (!mainWindow.isDestroyed()) {
       const isMaximized = mainWindow.isMaximized();
       if (!isMaximized) {
@@ -179,6 +204,26 @@ function createWindow() {
     }
   });
 
+  // Intercept keyboard shortcuts when Superadmin Kiosk Lock is active
+  mainWindow.webContents.on("before-input-event", (event, input) => {
+    if (!isKioskLocked) return;
+    const key = (input.key || "").toLowerCase();
+    // Allow Ctrl+Shift+Alt+U for emergency Superadmin PIN unlock dialog
+    if (input.control && input.shift && input.alt && key === "u") {
+      return;
+    }
+    if (
+      (input.alt && key === "f4") ||
+      (input.control && key === "w") ||
+      (input.control && input.shift && key === "i") ||
+      key === "f11" ||
+      key === "f12" ||
+      key === "escape"
+    ) {
+      event.preventDefault();
+    }
+  });
+
   // Append desktop identification to User-Agent
   const baseUa = mainWindow.webContents.getUserAgent();
   mainWindow.webContents.setUserAgent(`${baseUa} PlexiERP-Desktop/${app.getVersion()}`);
@@ -204,6 +249,10 @@ app.whenReady().then(() => {
       initAutoUpdater(mainWindow);
     }
   });
+});
+
+app.on("before-quit", () => {
+  isAppQuitting = true;
 });
 
 app.on("window-all-closed", () => {
@@ -341,12 +390,37 @@ ipcMain.handle("open-whatsapp-url", async (event, rawUrl) => {
 });
 
 // Custom window control handlers (Option 2 frameless)
+ipcMain.handle("get-device-info", () => ({
+  deviceId: getOrCreateDeviceId(),
+  hostname: os.hostname(),
+  platform: process.platform,
+  arch: process.arch,
+  appVersion: app.getVersion(),
+}));
+ipcMain.handle("get-kiosk-lock", () => isKioskLocked);
+ipcMain.handle("set-kiosk-lock", (event, locked) => {
+  if (!isAuthorizedSenderFrame(event)) {
+    return isKioskLocked;
+  }
+  const next = Boolean(locked);
+  isKioskLocked = next;
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.setMinimizable(!next);
+    mainWindow.setClosable(!next);
+    mainWindow.setAlwaysOnTop(next, next ? "screen-saver" : "normal");
+    mainWindow.setKiosk(next);
+    mainWindow.webContents.send("kiosk-lock-change", next);
+  }
+  return isKioskLocked;
+});
 ipcMain.handle("window-minimize", () => {
+  if (isKioskLocked) return;
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.minimize();
   }
 });
 ipcMain.handle("window-maximize", () => {
+  if (isKioskLocked) return;
   if (mainWindow && !mainWindow.isDestroyed()) {
     if (mainWindow.isMaximized()) {
       mainWindow.unmaximize();
@@ -356,6 +430,7 @@ ipcMain.handle("window-maximize", () => {
   }
 });
 ipcMain.handle("window-close", () => {
+  if (isKioskLocked) return;
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.close();
   }

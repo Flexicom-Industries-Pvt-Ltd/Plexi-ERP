@@ -43,6 +43,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { DesktopDownloadButton } from "@/components/desktop/DesktopDownloadButton";
+import { MobileApkDownloadButton } from "@/components/desktop/MobileApkDownloadButton";
 import { isSuperAdminRole } from "@/lib/rbac-utils";
 import { useKiosk } from "@/components/providers/KioskProvider";
 
@@ -130,6 +131,7 @@ const shiftApprovalsItems = [
 
 const settingsItems = [
   { title: "General Settings", url: "/dashboard/settings/organization" },
+  { title: "Device Control", url: "/dashboard/settings/devices" },
   { title: "Users", url: "/dashboard/settings/users" },
   { title: "Roles", url: "/dashboard/settings/roles" },
   { title: "System Logs", url: "/dashboard/settings/logs" },
@@ -678,6 +680,7 @@ export function AppSidebar({ user, allowedModules }: AppSidebarProps) {
       <SidebarFooter className="border-t p-4">
         <div className="mb-2 group-data-[collapsible=icon]:hidden">
           <DesktopDownloadButton />
+          <MobileApkDownloadButton variant="sidebar" />
         </div>
         <SidebarMenu>
           <SidebarMenuItem>

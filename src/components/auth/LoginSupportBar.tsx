@@ -5,6 +5,7 @@ import Link from "next/link";
 import { HeadphonesIcon, QrCode } from "lucide-react";
 import { ItSupportModal } from "@/components/support/ItSupportModal";
 import { DesktopDownloadButton } from "@/components/desktop/DesktopDownloadButton";
+import { MobileApkDownloadButton } from "@/components/desktop/MobileApkDownloadButton";
 
 export function LoginSupportBar() {
   const [open, setOpen] = useState(false);
@@ -29,6 +30,7 @@ export function LoginSupportBar() {
           <span>IT Support</span>
         </button>
         <DesktopDownloadButton variant="minimal" />
+        <MobileApkDownloadButton variant="minimal" />
       </div>
 
       <ItSupportModal open={open} onOpenChange={setOpen} pageUrl="/auth/login" />
