@@ -2,7 +2,6 @@ package com.flexicom.plexierp
 
 import android.Manifest
 import android.annotation.SuppressLint
-import android.app.ActivityManager
 import android.app.DownloadManager
 import android.app.admin.DevicePolicyManager
 import android.app.role.RoleManager
@@ -16,6 +15,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.os.UserManager
 import android.provider.Settings
 import android.view.Gravity
 import android.view.View
@@ -202,12 +202,6 @@ class MainActivity : AppCompatActivity() {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus && KioskPrefs.isKioskLocked(this)) {
             enableImmersiveFullscreen()
-        } else if (!hasFocus && KioskPrefs.isKioskLocked(this) && !awaitingGuardPermission) {
-            // Pull back into focus if user pulled notification bar / app switcher
-            val am = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-            try {
-                am.moveTaskToFront(taskId, 0)
-            } catch (_: Exception) {}
         }
     }
 
@@ -314,8 +308,12 @@ class MainActivity : AppCompatActivity() {
                 try {
                     val comp = ComponentName(this, KioskAdminReceiver::class.java)
                     dpm.setLockTaskPackages(comp, arrayOf(packageName))
+                    dpm.setStatusBarDisabled(comp, true)
+                    dpm.addUserRestriction(comp, UserManager.DISALLOW_SAFE_BOOT)
                     startLockTask()
                 } catch (_: Exception) {}
+                guardDialog?.dismiss()
+                guardDialog = null
             } else {
                 attachStatusBarBlocker()
                 if (!isDefaultHomeApp() || !Settings.canDrawOverlays(this) || !isAccessibilityEnabled()) {
@@ -330,6 +328,13 @@ class MainActivity : AppCompatActivity() {
             guardDialog = null
             disableImmersiveFullscreen()
             removeStatusBarBlocker()
+            if (isDeviceOwner) {
+                try {
+                    val comp = ComponentName(this, KioskAdminReceiver::class.java)
+                    dpm.setStatusBarDisabled(comp, false)
+                    dpm.clearUserRestriction(comp, UserManager.DISALLOW_SAFE_BOOT)
+                } catch (_: Exception) {}
+            }
             try {
                 stopLockTask()
             } catch (_: Exception) {}
@@ -432,7 +437,7 @@ class MainActivity : AppCompatActivity() {
         fun getDeviceModel(): String = "${Build.MANUFACTURER} ${Build.MODEL}".trim()
 
         @JavascriptInterface
-        fun getAppVersion(): String = "1.0.2"
+        fun getAppVersion(): String = "1.0.3"
 
         @JavascriptInterface
         fun isKioskLocked(): Boolean = KioskPrefs.isKioskLocked(this@MainActivity)
