@@ -12,8 +12,22 @@ import {
 const require = createRequire(path.resolve(process.cwd(), "package.json"));
 const XLSX = require("xlsx");
 
-const DEFAULT_EXCEL_PATH = "c:/Users/User/Downloads/ALL ROLL DATA DEBOSMITH.xlsx";
+const DEFAULT_EXCEL_PATH = "c:/Users/User/Downloads/ALL ROLL DATA DEBOSMITH-1.xlsx";
 const OPENING_SHIFT_NAME = "Opening Stock";
+
+function parseLoomNumber(raw: unknown): { loomNumber: number; rawLoomTag: string | null } {
+  const s = String(raw ?? "").trim();
+  if (!s || s.toUpperCase() === "NIL") {
+    return { loomNumber: 0, rawLoomTag: null };
+  }
+  const parsed = parseInt(s, 10);
+  const loomNumber = Number.isFinite(parsed) && parsed > 0 ? parsed : Math.max(0, Math.round(toNum(s, 0)));
+  const isPureNum = /^\d+(\.0+)?$/.test(s);
+  return {
+    loomNumber,
+    rawLoomTag: isPureNum ? null : s,
+  };
+}
 
 /**
  * Normalizes every legacy Excel (FINAL NAME, QUALITY NAME, TYPE) into an exact canonical QualityMaster.code.
@@ -233,9 +247,12 @@ interface LamSeedRow {
 async function main() {
   const args = process.argv.slice(2);
   const dryRun = args.includes("--dry-run");
+  const syncLam = args.includes("--sync-lam");
   const filePath = args.find((a) => !a.startsWith("--")) || DEFAULT_EXCEL_PATH;
 
-  console.log(`=== Opening Roll Stock Seeder (${dryRun ? "DRY RUN" : "LIVE DB WRITE"}) ===`);
+  console.log(
+    `=== Opening Roll Stock Seeder (${dryRun ? "DRY RUN" : "LIVE DB WRITE"}${syncLam ? " + SYNC-LAM" : ""}) ===`
+  );
   console.log(`Reading: ${filePath}`);
 
   const wb = XLSX.readFile(filePath, { cellDates: false });
@@ -266,7 +283,7 @@ async function main() {
 
       const rawLoom = String(row[6] ?? "").trim();
       const isNilLoom = !rawLoom || rawLoom.toUpperCase() === "NIL";
-      const loomNumber = isNilLoom ? 0 : Math.max(0, Math.round(toNum(rawLoom, 0)));
+      const { loomNumber, rawLoomTag } = parseLoomNumber(row[6]);
 
       const rawRoll = String(row[7] ?? "").trim();
       const isNilRoll = !rawRoll || rawRoll.toUpperCase() === "NIL";
@@ -291,6 +308,7 @@ async function main() {
       const noteParts = [`Opening Stock (${sheetName})`, `SR#${srNo}`];
       if (legacyQualityName) noteParts.push(`Legacy: ${legacyQualityName}`);
       if (rawFinalName && rawFinalName !== canonicalQuality) noteParts.push(`SheetFN: ${rawFinalName}`);
+      if (rawLoomTag) noteParts.push(`RawLoom:${rawLoomTag}`);
       if (isNilLoom || isNilRoll) noteParts.push("NIL loom/roll in source sheet");
       if (meter > 500 && avgWeightPerMeter > 0 && avgWeightPerMeter < 25) {
         noteParts.push("Verify physical scale wt (low avg g/m in sheet)");
@@ -320,6 +338,7 @@ async function main() {
   const lamRows: LamSeedRow[] = [];
   const seenLamRolls = new Set<string>();
   let skippedLamDupes = 0;
+  const skippedLamConsumption: string[] = [];
 
   const lamWs = wb.Sheets["LAMINATED ROLLS"];
   if (!lamWs) throw new Error("Missing sheet: LAMINATED ROLLS");
@@ -339,6 +358,19 @@ async function main() {
       skippedLamDupes++;
       continue;
     }
+
+    const productionMeter = Math.round(toNum(row[12], 0) * 100) / 100;
+    const netWeightAfter = Math.round(toNum(row[15], 0) * 100) / 100;
+    const lamCellStr = String(row[14] ?? "").trim().toUpperCase();
+    if (
+      (lamCellStr.includes("CONSUMP") || lamCellStr.includes("CANCEL")) &&
+      productionMeter <= 0 &&
+      netWeightAfter <= 0
+    ) {
+      skippedLamConsumption.push(`${rollNumber} (SR#${srNo}: ${lamCellStr})`);
+      continue;
+    }
+
     seenLamRolls.add(normRollKey);
 
     const loomDate = excelSerialOrStringToIsoDate(row[1]);
@@ -349,7 +381,7 @@ async function main() {
     const legacyQualityName = String(row[4] || "").trim();
     const rawFinalName = String(row[5] || legacyQualityName).trim();
     const canonicalQuality = resolveExcelQualityCode(rawFinalName, legacyQualityName, type);
-    const loomNumber = Math.max(0, Math.round(toNum(row[6], 0)));
+    const { loomNumber, rawLoomTag } = parseLoomNumber(row[6]);
 
     const rollMeter = Math.round(toNum(row[8], 0) * 100) / 100;
     const netWeightBefore = Math.round(toNum(row[10], 0) * 100) / 100;
@@ -358,8 +390,6 @@ async function main() {
         ? Math.round(((netWeightBefore * 1000) / rollMeter) * 100) / 100
         : Math.round(toNum(row[11], 0) * 100) / 100;
 
-    const productionMeter = Math.round(toNum(row[12], 0) * 100) / 100;
-    const netWeightAfter = Math.round(toNum(row[15], 0) * 100) / 100;
     const weightDiffKg = Math.round((netWeightAfter - netWeightBefore) * 100) / 100;
     const avgWeightAfter =
       productionMeter > 0 && netWeightAfter > 0
@@ -373,6 +403,7 @@ async function main() {
     const noteParts = [`Opening Lam Stock`, `SR#${srNo}`, `LoomDate:${loomDate}`];
     if (legacyQualityName) noteParts.push(`Legacy: ${legacyQualityName}`);
     if (rawFinalName && rawFinalName !== canonicalQuality) noteParts.push(`SheetFN: ${rawFinalName}`);
+    if (rawLoomTag) noteParts.push(`RawLoom:${rawLoomTag}`);
     if (rollMeter > 0 && productionMeter > rollMeter * 1.5) {
       noteParts.push("Slit / 2-web laminated output");
     } else if (netWeightAfter > 0 && netWeightBefore > 0 && netWeightAfter < netWeightBefore) {
@@ -433,7 +464,12 @@ async function main() {
   }
 
   console.log(`Parsed PP + LPP Loom rolls: ${loomRows.length} (deduped ${skippedLoomDupes})`);
-  console.log(`Parsed Laminated rolls: ${lamRows.length} (deduped ${skippedLamDupes})`);
+  console.log(
+    `Parsed Laminated rolls: ${lamRows.length} (deduped ${skippedLamDupes}, skipped consumption/blank: ${skippedLamConsumption.length})`
+  );
+  if (skippedLamConsumption.length > 0) {
+    console.log("  Skipped consumption rows:", skippedLamConsumption);
+  }
   console.log(`Cross-sheet roll overlap: ${overlapCount}`);
   console.log(`Distinct canonical qualities across Excel: ${qualityCollector.size}`);
 
@@ -449,6 +485,18 @@ async function main() {
     });
     console.log(`Dry Run: ${existingQuals.length} QualityMaster exist; ${toCreate.length} new canonical qualities would be added:`);
     for (const c of toCreate.sort()) console.log(`  + ${c}`);
+    if (syncLam) {
+      const plan = await planLamReconciliation(lamRows);
+      console.log("Dry Run --sync-lam plan:", {
+        targetExcelLamRolls: lamRows.length,
+        existingOpeningLamEntries: plan.existingOpeningCount,
+        toInsert: plan.toInsert.length,
+        toUpdate: plan.toUpdate.length,
+        toMoveDate: plan.toUpdate.filter((u) => u.dateChanged).length,
+        toDelete: plan.toDelete.length,
+        blockedDeletesDueToDownstreamUse: plan.blockedDeletes.length,
+      });
+    }
     process.exit(0);
   }
 
@@ -586,7 +634,13 @@ async function main() {
   }
   console.log(`Loom Roll Stock seeded: ${loomInserted} rolls across ${loomReportsTouched} date buckets.`);
 
-  // 4. Upsert Lamination Opening Stock grouped by lamination date
+  // 4. Upsert or Reconcile Lamination Opening Stock grouped by lamination date
+  if (syncLam) {
+    await executeLamReconciliation(lamRows, filePath);
+    console.log("=== Opening Roll Stock Seeder (--sync-lam) Finished Successfully ===");
+    return;
+  }
+
   const lamByDate = new Map<string, LamSeedRow[]>();
   for (const r of lamRows) {
     if (existingLamSet.has(r.rollNumber.toUpperCase())) continue;
@@ -598,29 +652,12 @@ async function main() {
   let lamInserted = 0;
   let lamReportsTouched = 0;
   for (const [date, items] of Array.from(lamByDate.entries()).sort((a, b) => a[0].localeCompare(b[0]))) {
-    let report = await db.laminationProductionReport.findUnique({
-      where: { date_shiftName: { date, shiftName: OPENING_SHIFT_NAME } },
-      include: { entries: { select: { sequence: true } } },
-    });
-
-    if (!report) {
-      report = await db.laminationProductionReport.create({
-        data: {
-          date,
-          shiftName: OPENING_SHIFT_NAME,
-          operatorName: "Opening Stock Import",
-          supervisorName: "Opening Stock Import",
-          status: "APPROVED",
-          remarks: "Imported from ALL ROLL DATA DEBOSMITH.xlsx (LAMINATED ROLLS)",
-        },
-        include: { entries: { select: { sequence: true } } },
-      });
-    }
+    const report = await getOrCreateOpeningLamReport(date, filePath);
 
     let nextSeq = report.entries.reduce((m, e) => Math.max(m, e.sequence), 0) + 1;
     await db.laminationProductionEntry.createMany({
       data: items.map((r) => ({
-        reportId: report!.id,
+        reportId: report.id,
         sequence: nextSeq++,
         quality: r.canonicalQuality,
         size: r.size || null,
@@ -639,48 +676,285 @@ async function main() {
       })),
     });
 
-    // Recompute authoritative lamination header totals
-    const allLamEntries = await db.laminationProductionEntry.findMany({
-      where: { reportId: report.id },
-      select: {
-        rollMeter: true,
-        netWeightBefore: true,
-        productionMeter: true,
-        netWeightAfter: true,
-        weightDiffKg: true,
-      },
-    });
-    const totalRollMtrs = Math.round(allLamEntries.reduce((s, x) => s + x.rollMeter, 0) * 100) / 100;
-    const totalNetWtBefore = Math.round(allLamEntries.reduce((s, x) => s + x.netWeightBefore, 0) * 100) / 100;
-    const avgWtBefore = totalRollMtrs > 0 ? Math.round(((totalNetWtBefore * 1000) / totalRollMtrs) * 100) / 100 : 0;
-    const totalProductionMtrs = Math.round(allLamEntries.reduce((s, x) => s + x.productionMeter, 0) * 100) / 100;
-    const totalNetWtAfter = Math.round(allLamEntries.reduce((s, x) => s + x.netWeightAfter, 0) * 100) / 100;
-    const totalWeightDiffKg = Math.round(allLamEntries.reduce((s, x) => s + x.weightDiffKg, 0) * 100) / 100;
-    const avgWtAfter =
-      totalProductionMtrs > 0 ? Math.round(((totalNetWtAfter * 1000) / totalProductionMtrs) * 100) / 100 : 0;
-    const avgCoating =
-      totalProductionMtrs > 0 ? Math.round(((totalWeightDiffKg * 1000) / totalProductionMtrs) * 100) / 100 : 0;
-
-    await db.laminationProductionReport.update({
-      where: { id: report.id },
-      data: {
-        totalRollMtrs,
-        totalNetWtBefore,
-        avgWtBefore,
-        totalProductionMtrs,
-        totalNetWtAfter,
-        totalWeightDiffKg,
-        avgWtAfter,
-        avgCoating,
-        status: "APPROVED",
-      },
-    });
-
+    await recomputeLamReportTotals(report.id);
     lamInserted += items.length;
     lamReportsTouched++;
   }
   console.log(`Lam Roll Stock seeded: ${lamInserted} rolls across ${lamReportsTouched} date buckets.`);
   console.log("=== Opening Roll Stock Seeder Finished Successfully ===");
+}
+
+async function getOrCreateOpeningLamReport(date: string, filePath: string) {
+  let report = await db.laminationProductionReport.findUnique({
+    where: { date_shiftName: { date, shiftName: OPENING_SHIFT_NAME } },
+    include: { entries: { select: { sequence: true } } },
+  });
+
+  if (!report) {
+    report = await db.laminationProductionReport.create({
+      data: {
+        date,
+        shiftName: OPENING_SHIFT_NAME,
+        operatorName: "Opening Stock Import",
+        supervisorName: "Opening Stock Import",
+        status: "APPROVED",
+        remarks: `Imported from ${path.basename(filePath)} (LAMINATED ROLLS)`,
+      },
+      include: { entries: { select: { sequence: true } } },
+    });
+  }
+  return report;
+}
+
+async function recomputeLamReportTotals(reportId: string): Promise<number> {
+  const allLamEntries = await db.laminationProductionEntry.findMany({
+    where: { reportId },
+    select: {
+      rollMeter: true,
+      netWeightBefore: true,
+      productionMeter: true,
+      netWeightAfter: true,
+      weightDiffKg: true,
+    },
+  });
+
+  if (allLamEntries.length === 0) {
+    await db.laminationProductionReport.delete({ where: { id: reportId } });
+    return 0;
+  }
+
+  const totalRollMtrs = Math.round(allLamEntries.reduce((s, x) => s + x.rollMeter, 0) * 100) / 100;
+  const totalNetWtBefore = Math.round(allLamEntries.reduce((s, x) => s + x.netWeightBefore, 0) * 100) / 100;
+  const avgWtBefore = totalRollMtrs > 0 ? Math.round(((totalNetWtBefore * 1000) / totalRollMtrs) * 100) / 100 : 0;
+  const totalProductionMtrs = Math.round(allLamEntries.reduce((s, x) => s + x.productionMeter, 0) * 100) / 100;
+  const totalNetWtAfter = Math.round(allLamEntries.reduce((s, x) => s + x.netWeightAfter, 0) * 100) / 100;
+  const totalWeightDiffKg = Math.round(allLamEntries.reduce((s, x) => s + x.weightDiffKg, 0) * 100) / 100;
+  const avgWtAfter =
+    totalProductionMtrs > 0 ? Math.round(((totalNetWtAfter * 1000) / totalProductionMtrs) * 100) / 100 : 0;
+  const avgCoating =
+    totalProductionMtrs > 0 ? Math.round(((totalWeightDiffKg * 1000) / totalProductionMtrs) * 100) / 100 : 0;
+
+  await db.laminationProductionReport.update({
+    where: { id: reportId },
+    data: {
+      totalRollMtrs,
+      totalNetWtBefore,
+      avgWtBefore,
+      totalProductionMtrs,
+      totalNetWtAfter,
+      totalWeightDiffKg,
+      avgWtAfter,
+      avgCoating,
+      status: "APPROVED",
+    },
+  });
+  return allLamEntries.length;
+}
+
+async function getDownstreamUsedRollSet(): Promise<Set<string>> {
+  const [printEntries, convEntries, valvEntries] = await Promise.all([
+    db.printingDailyReportEntry.findMany({ where: { rollNumber: { not: "" } }, select: { rollNumber: true } }),
+    db.convertexDailyReportEntry.findMany({ where: { rollNumber: { not: "" } }, select: { rollNumber: true } }),
+    db.valvomaticDailyReportEntry.findMany({ where: { rollNumber: { not: "" } }, select: { rollNumber: true } }),
+  ]);
+  const used = new Set<string>();
+  for (const row of [...printEntries, ...convEntries, ...valvEntries]) {
+    const key = (row.rollNumber || "").trim().toUpperCase();
+    if (key) used.add(key);
+  }
+  return used;
+}
+
+function approxEq(a: number, b: number): boolean {
+  return Math.abs(a - b) < 0.005;
+}
+
+async function planLamReconciliation(lamRows: LamSeedRow[]) {
+  const [openingEntries, nonOpeningEntries, downstreamUsed] = await Promise.all([
+    db.laminationProductionEntry.findMany({
+      where: { report: { shiftName: OPENING_SHIFT_NAME } },
+      include: { report: { select: { id: true, date: true } } },
+    }),
+    db.laminationProductionEntry.findMany({
+      where: { report: { shiftName: { not: OPENING_SHIFT_NAME } } },
+      select: { rollNumber: true },
+    }),
+    getDownstreamUsedRollSet(),
+  ]);
+
+  const nonOpeningRollSet = new Set(nonOpeningEntries.map((e) => e.rollNumber.trim().toUpperCase()));
+  const openingByRoll = new Map(openingEntries.map((e) => [e.rollNumber.trim().toUpperCase(), e]));
+  const targetByRoll = new Map(lamRows.map((r) => [r.rollNumber.trim().toUpperCase(), r]));
+
+  const toInsert: LamSeedRow[] = [];
+  const toUpdate: Array<{
+    existing: (typeof openingEntries)[number];
+    target: LamSeedRow;
+    dateChanged: boolean;
+  }> = [];
+  const toDelete: Array<(typeof openingEntries)[number]> = [];
+  const blockedDeletes: Array<(typeof openingEntries)[number]> = [];
+
+  for (const r of lamRows) {
+    const key = r.rollNumber.trim().toUpperCase();
+    if (nonOpeningRollSet.has(key)) continue; // never overwrite live production shift records
+    const existing = openingByRoll.get(key);
+    if (!existing) {
+      toInsert.push(r);
+      continue;
+    }
+    const dateChanged = existing.report.date !== r.lamDate;
+    const fieldsChanged =
+      existing.quality !== r.canonicalQuality ||
+      (existing.size || "") !== (r.size || "") ||
+      existing.loomNumber !== r.loomNumber ||
+      !approxEq(existing.rollMeter, r.rollMeter) ||
+      !approxEq(existing.netWeightBefore, r.netWeightBefore) ||
+      !approxEq(existing.avgWeightBefore, r.avgWeightBefore) ||
+      !approxEq(existing.productionMeter, r.productionMeter) ||
+      !approxEq(existing.netWeightAfter, r.netWeightAfter) ||
+      !approxEq(existing.weightDiffKg, r.weightDiffKg) ||
+      !approxEq(existing.avgWeightAfter, r.avgWeightAfter) ||
+      !approxEq(existing.coating, r.coating) ||
+      (existing.remarks || "") !== r.remarks;
+
+    if (dateChanged || fieldsChanged) {
+      toUpdate.push({ existing, target: r, dateChanged });
+    }
+  }
+
+  for (const existing of openingEntries) {
+    const key = existing.rollNumber.trim().toUpperCase();
+    if (!targetByRoll.has(key)) {
+      if (downstreamUsed.has(key)) {
+        blockedDeletes.push(existing);
+      } else {
+        toDelete.push(existing);
+      }
+    }
+  }
+
+  return {
+    existingOpeningCount: openingEntries.length,
+    toInsert,
+    toUpdate,
+    toDelete,
+    blockedDeletes,
+  };
+}
+
+async function executeLamReconciliation(lamRows: LamSeedRow[], filePath: string) {
+  const plan = await planLamReconciliation(lamRows);
+  console.log("Reconciling Opening Lam Stock:", {
+    existingOpeningCount: plan.existingOpeningCount,
+    targetExcelCount: lamRows.length,
+    toInsert: plan.toInsert.length,
+    toUpdate: plan.toUpdate.length,
+    toDelete: plan.toDelete.length,
+    blockedDeletes: plan.blockedDeletes.length,
+  });
+
+  if (plan.blockedDeletes.length > 0) {
+    console.warn(
+      "WARNING: Skipped deleting rolls referenced in downstream production:",
+      plan.blockedDeletes.map((d) => d.rollNumber)
+    );
+  }
+
+  const touchedReportIds = new Set<string>();
+
+  if (plan.toDelete.length > 0) {
+    for (const d of plan.toDelete) touchedReportIds.add(d.reportId);
+    await db.laminationProductionEntry.deleteMany({
+      where: { id: { in: plan.toDelete.map((d) => d.id) } },
+    });
+  }
+
+  for (const { existing, target, dateChanged } of plan.toUpdate) {
+    touchedReportIds.add(existing.reportId);
+    let targetReportId = existing.reportId;
+    let nextSequence = existing.sequence;
+
+    if (dateChanged) {
+      const targetReport = await getOrCreateOpeningLamReport(target.lamDate, filePath);
+      targetReportId = targetReport.id;
+      nextSequence = targetReport.entries.reduce((m, e) => Math.max(m, e.sequence), 0) + 1;
+      touchedReportIds.add(targetReportId);
+    }
+
+    await db.laminationProductionEntry.update({
+      where: { id: existing.id },
+      data: {
+        reportId: targetReportId,
+        sequence: nextSequence,
+        quality: target.canonicalQuality,
+        size: target.size || null,
+        loomNumber: target.loomNumber,
+        rollMeter: target.rollMeter,
+        netWeightBefore: target.netWeightBefore,
+        avgWeightBefore: target.avgWeightBefore,
+        productionMeter: target.productionMeter,
+        netWeightAfter: target.netWeightAfter,
+        weightDiffKg: target.weightDiffKg,
+        avgWeightAfter: target.avgWeightAfter,
+        coating: target.coating,
+        remarks: target.remarks,
+      },
+    });
+  }
+
+  const insertByDate = new Map<string, LamSeedRow[]>();
+  for (const r of plan.toInsert) {
+    const bucket = insertByDate.get(r.lamDate) || [];
+    bucket.push(r);
+    insertByDate.set(r.lamDate, bucket);
+  }
+
+  for (const [date, items] of Array.from(insertByDate.entries()).sort((a, b) => a[0].localeCompare(b[0]))) {
+    const report = await getOrCreateOpeningLamReport(date, filePath);
+    touchedReportIds.add(report.id);
+    let nextSeq = report.entries.reduce((m, e) => Math.max(m, e.sequence), 0) + 1;
+
+    await db.laminationProductionEntry.createMany({
+      data: items.map((r) => ({
+        reportId: report.id,
+        sequence: nextSeq++,
+        quality: r.canonicalQuality,
+        size: r.size || null,
+        loomNumber: r.loomNumber,
+        rollNumber: r.rollNumber,
+        rollMeter: r.rollMeter,
+        netWeightBefore: r.netWeightBefore,
+        avgWeightBefore: r.avgWeightBefore,
+        productionMeter: r.productionMeter,
+        netWeightAfter: r.netWeightAfter,
+        weightDiffKg: r.weightDiffKg,
+        avgWeightAfter: r.avgWeightAfter,
+        coating: r.coating,
+        remarks: r.remarks,
+        loomRollCuttingEntryId: null,
+      })),
+    });
+  }
+
+  // Also ensure any pre-existing Opening Stock reports have accurate headers (and prune empty ones)
+  const allOpeningReports = await db.laminationProductionReport.findMany({
+    where: { shiftName: OPENING_SHIFT_NAME },
+    select: { id: true },
+  });
+  for (const r of allOpeningReports) touchedReportIds.add(r.id);
+
+  let deletedEmptyReports = 0;
+  let updatedReports = 0;
+  for (const rid of touchedReportIds) {
+    const count = await recomputeLamReportTotals(rid);
+    if (count === 0) deletedEmptyReports++;
+    else updatedReports++;
+  }
+
+  console.log(
+    `Lam Reconciliation complete: deleted=${plan.toDelete.length}, updated=${plan.toUpdate.length}, inserted=${plan.toInsert.length}, updatedReports=${updatedReports}, prunedEmptyReports=${deletedEmptyReports}.`
+  );
 }
 
 main()
